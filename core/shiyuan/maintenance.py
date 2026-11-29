@@ -11,7 +11,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from . import budget, db, embeddings, indexer, knowledge, scanner, store
+from . import budget, db, embeddings, indexer, knowledge, scanner, sections, store
 
 ACTIONS = {"reindex", "retry", "ocr", "cleanup", "embed", "knowledge"}
 
@@ -116,11 +116,17 @@ def _artifact_ids(conn: sqlite3.Connection, source_id: str, *,
 
 def _delete_artifacts(conn: sqlite3.Connection, artifact_ids: list[str]) -> int:
     for artifact_id in artifact_ids:
+        version = conn.execute(
+            "SELECT version_id FROM parse_artifacts WHERE artifact_id = ?",
+            (artifact_id,)).fetchone()
         conn.execute(
             "DELETE FROM chunk_fts WHERE rowid IN"
             " (SELECT rowid FROM chunks WHERE artifact_id = ?)", (artifact_id,))
         conn.execute("DELETE FROM chunks WHERE artifact_id = ?", (artifact_id,))
         conn.execute("DELETE FROM parse_artifacts WHERE artifact_id = ?", (artifact_id,))
+        if version is not None:
+            # 层级映射随 chunk 触发器清理；章节表按版本整体重建。
+            sections.purge_version(conn, version["version_id"])
     return len(artifact_ids)
 
 

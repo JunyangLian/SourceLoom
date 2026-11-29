@@ -27,6 +27,8 @@ from typing import Any, BinaryIO
 
 from . import (__version__, config, db, embeddings, external, families, projects,
                search, store)
+from . import sections as doc_sections
+from . import topics as doc_topics
 
 SERVER_NAME = "shiyuan-mcp"
 DEFAULT_PROTOCOL = "2025-06-18"
@@ -277,7 +279,8 @@ class MCPServer:
                     "evidence range (page number or character offsets). "
                     "This is the recommended first step for content questions. "
                     "Results are a limited top-k sample, not the complete corpus; "
-                    "the response includes coverage, truncated and stale flags, and "
+                    "the response includes coverage, truncated, stale and stale_filtered "
+                    "flags. Expired evidence is excluded from formal results by default; "
                     "knowledge_stats reports file counts and coverage."
                 ),
                 "inputSchema": {
@@ -347,6 +350,84 @@ class MCPServer:
                         },
                     },
                     "anyOf": [{"required": ["location_id"]}, {"required": ["path"]}],
+                },
+                "annotations": readonly,
+            },
+            {
+                "name": "list_sections",
+                "title": "List document sections",
+                "description": (
+                    "List the chapter/section tree recovered from a document's parsed "
+                    "content. Use after search_knowledge when an answer needs the full "
+                    "section, page range or a stable section_id for get_section."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "location_id": {"type": "string"},
+                        "path": {"type": "string"},
+                    },
+                    "anyOf": [{"required": ["location_id"]}, {"required": ["path"]}],
+                },
+                "annotations": readonly,
+            },
+            {
+                "name": "get_section",
+                "title": "Read one section",
+                "description": (
+                    "Read a section's original text and locators by section_id. "
+                    "Sections come from the document's headings/sheets and keep page, "
+                    "sheet and character offsets for traceability."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "section_id": {"type": "string"},
+                        "max_chars": {
+                            "type": "integer",
+                            "minimum": 100,
+                            "maximum": MAX_MAX_CHARS,
+                            "default": DEFAULT_MAX_CHARS,
+                        },
+                    },
+                    "required": ["section_id"],
+                },
+                "annotations": readonly,
+            },
+            {
+                "name": "list_topics",
+                "title": "List document topics",
+                "description": (
+                    "List lightweight document topics (folders, repeated filename/"
+                    "section terms, version families) with coverage counts and "
+                    "representative documents. Topic labels are lexical, not generated."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string",
+                                  "description": "Optional topic keyword."},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 50,
+                                  "default": 10},
+                    },
+                },
+                "annotations": readonly,
+            },
+            {
+                "name": "get_topic",
+                "title": "Read a topic",
+                "description": (
+                    "Return one topic with its documents and representative items. "
+                    "Counts are scoped when the interface is bound to a project."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "topic_id": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 200,
+                                  "default": 50},
+                    },
+                    "required": ["topic_id"],
                 },
                 "annotations": readonly,
             },
@@ -552,6 +633,14 @@ class MCPServer:
                 payload = self._search(arguments)
             elif name == "get_document_text":
                 payload = self._document_text(arguments)
+            elif name == "list_sections":
+                payload = self._list_sections(arguments)
+            elif name == "get_section":
+                payload = self._get_section(arguments)
+            elif name == "list_topics":
+                payload = self._list_topics(arguments)
+            elif name == "get_topic":
+                payload = self._get_topic(arguments)
             elif name == "list_sources":
                 payload = self._list_sources()
             elif name == "knowledge_stats":
@@ -609,6 +698,7 @@ class MCPServer:
             source_id=source_id, ext=ext,
             allowed_assets=allowed, excluded_assets=excluded,
             priority_assets=priority,
+            drop_stale=True,
         )
         memberships: dict[str, str] = {}
         if project_id:
@@ -632,6 +722,10 @@ class MCPServer:
                 "page": item["page"],
                 "sheet": item["sheet"],
                 "range": item.get("range"),
+                "section_id": item.get("section_id"),
+                "section_title": item.get("section_title"),
+                "section_level": item.get("section_level"),
+                "section_context": item.get("section_context"),
                 "stale": item.get("stale", False),
                 "index_level": item["index_level"],
                 "match": item["match"],
@@ -662,6 +756,7 @@ class MCPServer:
             "coverage": "ranked_sample" if not result.get("truncated") else "truncated",
             "truncated": result.get("truncated", False),
             "stale": result.get("stale", False),
+            "stale_filtered": result.get("stale_filtered", 0),
             "rewritten": result.get("rewritten"),
             "vector_used": result.get("vector_used", False),
             "vector_error": result.get("vector_error"),
@@ -851,6 +946,143 @@ class MCPServer:
             "artifacts": artifacts,
         }
 
+    def _list_sections(self, args: dict) -> dict:
+        location = self._resolve_location(args)
+        self._ensure_visible(location["asset_id"])
+        version = self.conn.execute(
+            "SELECT * FROM content_versions WHERE asset_id = ? AND is_current = 1"
+            " ORDER BY observed_at DESC LIMIT 1",
+            (location["asset_id"],),
+        ).fetchone()
+        if version is None:
+            raise ToolError("该文件还没有内容版本，请先在桌面端扫描")
+        rows = self.conn.execute(
+            "SELECT section_id, parent_section_id, title, level, ordinal,"
+            " page_start, page_end, sheet, chunk_count"
+            " FROM document_sections WHERE version_id = ? ORDER BY ordinal",
+            (version["version_id"],),
+        ).fetchall()
+        return {
+            "location": {
+                "location_id": location["location_id"],
+                "asset_id": location["asset_id"],
+                "name": Path(location["path"]).name,
+                "path": location["path"],
+                "rel_path": location["rel_path"],
+                "ext": location["ext"],
+            },
+            "version_id": version["version_id"],
+            "total": len(rows),
+            "coverage": "indexed_sections" if rows else "no_sections",
+            "items": [
+                {
+                    "section_id": row["section_id"],
+                    "parent_section_id": row["parent_section_id"],
+                    "title": row["title"],
+                    "level": row["level"],
+                    "ordinal": row["ordinal"],
+                    "page_start": row["page_start"],
+                    "page_end": row["page_end"],
+                    "sheet": row["sheet"],
+                    "chunk_count": row["chunk_count"],
+                }
+                for row in rows
+            ],
+        }
+
+    def _get_section(self, args: dict) -> dict:
+        section_id = _string(args, "section_id")
+        max_chars = _integer(args, "max_chars", DEFAULT_MAX_CHARS, 100, MAX_MAX_CHARS)
+        section = self.conn.execute(
+            "SELECT s.*, l.location_id, l.path, l.rel_path, l.ext, l.source_id,"
+            " l.size, l.mtime_ns, l.availability, src.label AS source_label,"
+            " src.root_uri AS source_root"
+            " FROM document_sections s"
+            " JOIN asset_locations l ON l.asset_id = s.asset_id"
+            " JOIN sources src ON src.source_id = l.source_id"
+            " WHERE s.section_id = ?", (section_id,)).fetchone()
+        if section is None:
+            raise ToolError("未找到该章节；请先用 list_sections 获取 section_id")
+        self._ensure_visible(section["asset_id"])
+        if section["availability"] != "AVAILABLE":
+            raise ToolError("该章节所属文件当前不可用")
+
+        chunks = self.conn.execute(
+            "SELECT c.page, c.sheet, c.text, c.char_start, c.char_end, cs.section_ordinal"
+            " FROM chunk_sections cs JOIN chunks c ON c.chunk_id = cs.chunk_id"
+            " WHERE cs.section_id = ? ORDER BY cs.section_ordinal",
+            (section_id,)).fetchall()
+        parts: list[str] = []
+        total_chars = 0
+        previous = None
+        for chunk in chunks:
+            text = chunk["text"] or ""
+            if previous is not None:
+                same_place = (previous["page"], previous["sheet"]) == (
+                    chunk["page"], chunk["sheet"])
+                if (same_place and previous["char_end"] > chunk["char_start"] > 0
+                        and chunk["char_start"] >= previous["char_start"]):
+                    overlap = previous["char_end"] - chunk["char_start"]
+                    if 0 < overlap < len(text):
+                        text = text[overlap:]
+            parts.append(text)
+            total_chars += len(text)
+            previous = chunk
+        full = "\n".join(parts)
+        truncated = len(full) > max_chars
+        return {
+            "section": {
+                "section_id": section["section_id"],
+                "parent_section_id": section["parent_section_id"],
+                "title": section["title"],
+                "level": section["level"],
+                "ordinal": section["ordinal"],
+                "page_start": section["page_start"],
+                "page_end": section["page_end"],
+                "sheet": section["sheet"],
+                "chunk_count": section["chunk_count"],
+            },
+            "location": {
+                "location_id": section["location_id"],
+                "asset_id": section["asset_id"],
+                "name": Path(section["path"]).name,
+                "path": section["path"],
+                "rel_path": section["rel_path"],
+                "ext": section["ext"],
+                "size": section["size"],
+                "source_id": section["source_id"],
+                "source_label": section["source_label"],
+                "source_root": section["source_root"],
+            },
+            "chars": total_chars,
+            "truncated": truncated,
+            "coverage": "section_text" if chunks else "section_without_chunks",
+            "text": full[:max_chars] if truncated else full,
+        }
+
+    def _list_topics(self, args: dict) -> dict:
+        query = _string(args, "query", required=False) or ""
+        limit = _integer(args, "limit", 10, 1, 50)
+        project_id = _string(args, "project_id", required=False)
+        project_id, _scope = self._bound_scope(project_id, None)
+        if project_id:
+            self._project(project_id, require_external=True)
+        return doc_topics.search(self.conn, query, limit=limit,
+                                 project_id=project_id)
+
+    def _get_topic(self, args: dict) -> dict:
+        topic_id = _string(args, "topic_id")
+        limit = _integer(args, "limit", 50, 1, 200)
+        project_id = _string(args, "project_id", required=False)
+        project_id, _scope = self._bound_scope(project_id, None)
+        if project_id:
+            self._project(project_id, require_external=True)
+        try:
+            return doc_topics.get_topic(self.conn, topic_id,
+                                        project_id=project_id, limit=limit)
+        except KeyError as exc:
+            raise ToolError("未找到该主题；请先用 list_topics 获取 topic_id") from exc
+
     @staticmethod
     def _select_chunks(ext: str, chunks: list[dict]) -> list[dict]:
         """PDF 优先使用 OCR 补页，PPTX 合并正文与图片 OCR，其余优先 L1。"""
@@ -995,6 +1227,14 @@ class MCPServer:
             " ORDER BY (c.page IS NULL), c.page, c.ordinal LIMIT 8"
         )
         rows = self.conn.execute(sql, params).fetchall()
+        raw_count = len(rows)
+        if self.bound_project_id:
+            # 已知 chunk_id 也不能绕过项目绑定；未授权资产直接拒绝。
+            allowed = self._visible_assets("expanded")
+            if allowed is not None:
+                rows = [row for row in rows if row["asset_id"] in allowed]
+            if raw_count and not rows:
+                raise ToolError("该资产不在当前接口的分享范围内")
 
         project_id = _string(args, "project_id", required=False)
         scope = _string(args, "scope", required=False)

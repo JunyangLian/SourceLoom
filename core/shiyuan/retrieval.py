@@ -11,7 +11,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 
-from . import families, query
+from . import families, profiling, query, shortwords
 
 CANDIDATE_LIMIT = 600
 PATH_MATCH_LIMIT = 20000
@@ -183,6 +183,13 @@ _JOINS = (
 )
 _JOINS_NO_FTS = (
     " FROM chunks c"
+    " LEFT JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
+    " LEFT JOIN content_versions cv ON cv.version_id = c.version_id"
+    " JOIN asset_locations l ON l.asset_id = c.asset_id"
+    " JOIN sources s ON s.source_id = l.source_id"
+)
+_JOINS_BIGRAM = (
+    " JOIN chunks c ON c.rowid = chunk_bigram.rowid"
     " LEFT JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
     " LEFT JOIN content_versions cv ON cv.version_id = c.version_id"
     " JOIN asset_locations l ON l.asset_id = c.asset_id"
@@ -518,7 +525,8 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
                 allowed_assets: set[str] | None = None,
                 excluded_assets: set[str] | None = None,
                 path_index: dict[str, PathMatch] | None = None,
-                mtime_after_ns: int | None = None) -> list[ChunkHit]:
+                mtime_after_ns: int | None = None,
+                profile: dict | None = None) -> list[ChunkHit]:
     analysis = analysis or query.analyze(text)
     variants: list[str] = analysis["variants"]
     identifiers = query.query_identifiers(text)
@@ -552,6 +560,7 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
     short_units = [variant for variant in variants
                    if len(variant) < 3 or _ascii_short_unit(variant)]
     rows: list[sqlite3.Row] = []
+    fts_started = profiling.now()
     if fts_units:
         match = " OR ".join('"' + unit.replace('"', '""') + '"' for unit in fts_units)
         # ORDER BY rank：按 bm25 相关性取前 limit 条。裸 LIMIT 按插入序截断，
@@ -562,6 +571,8 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             + " AND ".join(where) + f" ORDER BY rank LIMIT {limit}"
         )
         rows = conn.execute(sql, [*scope_params, match, *params]).fetchall()
+        profiling.add_ms(profile, "fts_retrieval_ms", fts_started)
+    fallback_started = profiling.now()
     if short_units and (not fts_units or len(rows) < FALLBACK_MIN_ROWS):
         # FTS5 trigram 只索引 ≥3 字符的子串；两字词（如“物种”）需要 LIKE 兜底，
         # 否则同时含长短变体的问题会漏掉短词。
@@ -573,32 +584,58 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
         fallback_units = (ascii_units
                           + [unit for unit in short_units if unit not in ascii_units]
                           )[:LIKE_FALLBACK_UNITS]
-        # 中文没有大小写：直接 instr(text, ?) 即可，避免对每个短词重复 lower()
-        # 整个正文（60 万 chunk × 800 字，实测占兜底耗时的一半以上）。
-        clauses = " OR ".join(
-            "instr(lower(c.text), ?) > 0" if unit.isascii() else "instr(c.text, ?) > 0"
-            for unit in fallback_units
-        )
-        order = ""
-        if analysis.get("howto") or analysis.get("intro"):
-            # 说明类文档的候选可能被大量数据文件挤出候选上限，优先保留它们。
-            order = (" ORDER BY (instr(lower(l.path), 'readme') > 0"
-                     " OR instr(lower(l.path), 'quickstart') > 0) DESC")
-        # LIKE 兜底不能用与 FTS 相同的小上限：instr 按插入序返回，前几百条
-        # 会被早索引的源占满，晚索引的源里只命中 2 字词的块（如「注释」）
-        # 会整块消失。放宽到能覆盖常见 2 字词的全量匹配（实测 ~4k 行、
-        # 全表扫描 3-4s、Python 评分 0.04s）；库规模显著增长时需改用索引方案。
+        # 兜底优先走 bigram 倒排（CJK 2-gram + 2–3 字符 ASCII 词）；
+        # 表不存在或没有命中时才退回 instr 全表扫描，兼容旧库与尚未回填的索引。
         like_limit = max(limit, LIKE_FALLBACK_LIMIT)
-        sql = (
-            f"{scope_prefix}{_SELECT}{_JOINS_NO_FTS} WHERE "
-            + " AND ".join(where + [f"({clauses})"])
-            + f"{order} LIMIT {like_limit}"
-        )
-        extra = conn.execute(
-            sql,
-            [*scope_params, *params,
-             *(unit.lower() if unit.isascii() else unit for unit in fallback_units)],
-        ).fetchall()
+        extra: list[sqlite3.Row] = []
+        bigram_started = profiling.now()
+        bigram_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+            " AND name = 'chunk_bigram' LIMIT 1").fetchone()
+        if bigram_table is not None and fallback_units:
+            # ASCII 2–3 字符也走 bigram：建库与查询使用同一套切分（连续 2–3 字符
+            # 词），后处理还会按词边界过滤，语义与 instr 一致；bigram 没有命中时
+            # 仍会回退 instr，保证「fe/ont 出现在更长词里」这类情况不漏。
+            try:
+                match = shortwords.match_query(fallback_units)
+                sql = (
+                    f"{scope_prefix}{_SELECT} FROM chunk_bigram{_JOINS_BIGRAM} WHERE "
+                    + " AND ".join(["chunk_bigram MATCH ?"] + where)
+                    + f" ORDER BY rank LIMIT {like_limit}"
+                )
+                extra = conn.execute(
+                    sql, [*scope_params, match, *params]).fetchall()
+            except sqlite3.OperationalError:
+                extra = []
+        profiling.add_ms(profile, "bigram_fallback_ms", bigram_started)
+        if not extra:
+            # 中文没有大小写：直接 instr(text, ?) 即可，避免对每个短词重复 lower()
+            # 整个正文（60 万 chunk × 800 字，实测占兜底耗时的一半以上）。
+            instr_started = profiling.now()
+            clauses = " OR ".join(
+                "instr(lower(c.text), ?) > 0" if unit.isascii() else "instr(c.text, ?) > 0"
+                for unit in fallback_units
+            )
+            order = ""
+            if analysis.get("howto") or analysis.get("intro"):
+                # 说明类文档的候选可能被大量数据文件挤出候选上限，优先保留它们。
+                order = (" ORDER BY (instr(lower(l.path), 'readme') > 0"
+                         " OR instr(lower(l.path), 'quickstart') > 0) DESC")
+            # LIKE 兜底不能用与 FTS 相同的小上限：instr 按插入序返回，前几百条
+            # 会被早索引的源占满，晚索引的源里只命中 2 字词的块（如「注释」）
+            # 会整块消失。放宽到能覆盖常见 2 字词的全量匹配（实测 ~4k 行、
+            # 全表扫描 3-4s、Python 评分 0.04s）；库规模显著增长时需改用索引方案。
+            sql = (
+                f"{scope_prefix}{_SELECT}{_JOINS_NO_FTS} WHERE "
+                + " AND ".join(where + [f"({clauses})"])
+                + f"{order} LIMIT {like_limit}"
+            )
+            extra = conn.execute(
+                sql,
+                [*scope_params, *params,
+                 *(unit.lower() if unit.isascii() else unit for unit in fallback_units)],
+            ).fetchall()
+            profiling.add_ms(profile, "instr_fallback_ms", instr_started)
         if not fts_units:
             rows = extra
         else:
@@ -606,7 +643,9 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             for row in extra:
                 merged.setdefault((row["chunk_id"], row["location_id"]), row)
             rows = list(merged.values())
+    profiling.add_ms(profile, "short_term_fallback_ms", fallback_started)
 
+    postprocess_started = profiling.now()
     ascii_short = [unit for unit in variants
                    if re.fullmatch(r"[a-z0-9_]{2,3}", unit)]
     if ascii_short:
@@ -789,4 +828,8 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             -len(hit.text),
         ))
     # 重复段落合并为一条并保留全部来源；各版本独有段落继续保留。
-    return families.dedupe_chunk_hits(conn, hits, path_only=path_only)
+    profiling.add_ms(profile, "content_postprocess_ms", postprocess_started)
+    dedupe_started = profiling.now()
+    result = families.dedupe_chunk_hits(conn, hits, path_only=path_only)
+    profiling.add_ms(profile, "chunk_dedupe_ms", dedupe_started)
+    return result

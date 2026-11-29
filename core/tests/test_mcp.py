@@ -93,7 +93,8 @@ def test_tools_list_exposes_readonly_tools(server):
         "search_knowledge", "get_document_text", "list_sources", "knowledge_stats",
         "list_projects", "get_project", "search_assets", "get_evidence",
         "get_document_family", "list_document_families", "compare_versions",
-        "get_related_documents", "get_source_status",
+        "get_related_documents", "get_source_status", "list_sections", "get_section",
+        "list_topics", "get_topic",
     }
     assert tools["search_knowledge"]["annotations"]["readOnlyHint"] is True
     assert "query" in tools["search_knowledge"]["inputSchema"]["required"]
@@ -125,6 +126,20 @@ def test_search_and_read_document(server, seeded):
     assert "NovaSeq" in document["text"]
     assert document["sections"][0]["stage"] == "L1"
     assert document["artifacts"][0]["state"] == "ok"
+
+
+def test_mcp_search_excludes_stale_evidence(server, seeded):
+    """索引后文件又变过时，正式 MCP 结果不返回过期证据。"""
+    root, _ = seeded
+    server.conn.execute(
+        "UPDATE asset_locations SET mtime_ns = mtime_ns + 1000000000")
+    server.conn.commit()
+
+    result, payload = _call(server, "search_knowledge", {"query": "NovaSeq"})
+
+    assert result["isError"] is False
+    assert payload["items"] == []
+    assert payload["stale_filtered"] >= 1
 
 
 def test_document_path_lookup_and_truncation(server, seeded):

@@ -10,7 +10,8 @@ import re
 import sqlite3
 from datetime import datetime
 
-from . import embeddings, families, indexer, ingest, maintenance, query, retrieval
+from . import (embeddings, families, indexer, ingest, maintenance, profiling,
+               query, retrieval, sections)
 
 MAX_CANDIDATES = 5000
 SNIPPET_WIDTH = 120
@@ -99,16 +100,31 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
                   path_index: dict | None = None,
                   identifiers: list[str] | None = None,
                   keep_text: bool = False,
-                  mtime_after_ns: int | None = None) -> dict[str, dict]:
+                  mtime_after_ns: int | None = None,
+                  use_sections: bool = False,
+                  profile: dict | None = None) -> dict[str, dict]:
     hits: dict[str, dict] = {}
     maximal = query.maximal_terms(analysis)
     total = max(1, len(maximal))
-    for hit in retrieval.find_chunks(
-            conn, text, analysis=analysis, source_id=source_id, ext=ext,
-            allowed_assets=allowed_assets, excluded_assets=excluded_assets,
-            path_index=path_index, mtime_after_ns=mtime_after_ns):
+    found = list(retrieval.find_chunks(
+        conn, text, analysis=analysis, source_id=source_id, ext=ext,
+        allowed_assets=allowed_assets, excluded_assets=excluded_assets,
+        path_index=path_index, mtime_after_ns=mtime_after_ns,
+        profile=profile))
+    owners: dict[str, dict] = {}
+    contexts: dict[str, str] = {}
+    if use_sections and found:
+        chunk_ids = [hit.chunk_id for hit in found]
+        owners = sections.sections_for_chunks(conn, chunk_ids)
+        contexts = sections.contexts_for(conn, chunk_ids)
+    for hit in found:
         if hit.location_id in hits:
             continue
+        owner = owners.get(hit.chunk_id) or {}
+        title = owner.get("section_title") or ""
+        title_hits = sum(
+            1 for variant in analysis["variants"]
+            if len(variant) >= 2 and variant.lower() in title.lower())
         entry = {
             "snippet": _snippet(hit.text, analysis["variants"]),
             "page": hit.page,
@@ -128,6 +144,11 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
             # 但真正含数值的是正文恰好命中编号的统计文件。
             "identifier_hits": retrieval.hit_identifier_hits(
                 hit.text, "", identifiers or []),
+            "section_id": owner.get("section_id"),
+            "section_title": title or None,
+            "section_level": owner.get("section_level"),
+            "section_context": contexts.get(hit.chunk_id),
+            "section_title_hits": title_hits,
         }
         if keep_text:
             # 第二轮线索提取需要完整一点的正文（snippet 只有 120 字符）；
@@ -195,6 +216,10 @@ def _to_item(row: sqlite3.Row, *, match: str, content: dict | None,
         "sheet": content["sheet"] if content else None,
         "bbox": content.get("bbox") if content else None,
         "range": _evidence_range(content),
+        "section_id": content.get("section_id") if content else None,
+        "section_title": content.get("section_title") if content else None,
+        "section_level": content.get("section_level") if content else None,
+        "section_context": content.get("section_context") if content else None,
         "source_id": row["source_id"],
         "source_label": row["source_label"],
         "matched_folder": matched_folder,
@@ -252,8 +277,15 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
            use_vector: bool = True, use_family: bool = True,
            fusion: str = "weighted", use_bridge: bool = False,
            use_routing: bool = False,
-           mtime_after_ns: int | None = None) -> dict:
-    """检索入口。use_vector / use_family / fusion / use_bridge / use_routing 仅用于消融实验。"""
+           use_sections: bool = False,
+           mtime_after_ns: int | None = None,
+           profile: dict | None = None,
+           drop_stale: bool = False) -> dict:
+    """检索入口。use_vector / use_family / fusion / use_bridge / use_routing 仅用于消融实验。
+
+    `profile` 传入字典时记录分阶段耗时（毫秒），默认 None 零开销。
+    """
+    total_started = profiling.now()
     text = (q or "").strip()
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
@@ -267,6 +299,7 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 "content_hits": 0, "truncated": False, "stale": False, "rewritten": None,
                 "vector_used": False, "vector_model": None, "vector_error": None}
 
+    normalize_started = profiling.now()
     analysis = query.analyze(text, synonyms=query.synonym_map(conn))
     maximal = query.maximal_terms(analysis)
     identifiers = query.query_identifiers(text)
@@ -297,26 +330,35 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
         else:
             routing = "natural"
     skip_family_grouping = routing == "natural"
+    profiling.add_ms(profile, "query_normalization_ms", normalize_started)
     # 路径（文件夹名 + 文件名）和正文使用同一套查询概念，避免只搜正文漏掉目录信息。
+    path_started = profiling.now()
     path_index = retrieval.path_matches(
         conn, analysis, source_id=source_id, ext=ext,
         allowed_assets=allowed_assets, excluded_assets=excluded_assets,
         mtime_after_ns=mtime_after_ns)
     name_rows = _fetch_locations(conn, list(path_index))
+    profiling.add_ms(profile, "path_retrieval_ms", path_started)
 
+    content_started = profiling.now()
     content_hits = _content_hits(conn, text, analysis, source_id=source_id, ext=ext,
                                  allowed_assets=allowed_assets,
                                  excluded_assets=excluded_assets,
                                  path_index=path_index,
                                  identifiers=identifiers,
                                  keep_text=use_bridge,
-                                 mtime_after_ns=mtime_after_ns)
+                                 mtime_after_ns=mtime_after_ns,
+                                 use_sections=use_sections,
+                                 profile=profile)
+    profiling.add_ms(profile, "content_retrieval_ms", content_started)
 
     vector_hits: dict[str, dict] = {}
     vector_used = False
     vector_model: str | None = None
     vector_error: str | None = None
     embed_settings = embeddings.load_settings(conn)
+    embedding_before = float(profile.get("query_embedding_ms", 0.0)) if profile else 0.0
+    vector_started = profiling.now()
     if embeddings.enabled(embed_settings) and not lookup and use_vector:
         try:
             # 向量模型对自然语言整句更敏感；去掉疑问词后的关键词串反而会丢语境。
@@ -325,7 +367,8 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 top_k=max(10, embed_settings["top_k"] * 4),
                 allowed_assets=allowed_assets,
                 excluded_assets=excluded_assets,
-                mtime_after_ns=mtime_after_ns)
+                mtime_after_ns=mtime_after_ns,
+                profile=profile)
             vector_used = True
             vector_model = embed_settings["model"]
             for hit in hits:
@@ -349,10 +392,18 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 }
         except embeddings.EmbeddingError as exc:
             vector_error = str(exc)
+    profiling.add_ms(profile, "vector_retrieval_ms", vector_started)
+    if profile is not None:
+        # vector_retrieval_ms 里包含了查询向量化，拆出来单列，避免重复计时。
+        embedding_used = float(profile.get("query_embedding_ms", 0.0)) - embedding_before
+        profile["vector_retrieval_ms"] = round(
+            max(0.0, profile.get("vector_retrieval_ms", 0.0) - embedding_used), 2)
 
+    fetch_started = profiling.now()
     extra_ids = [location_id for location_id in {**content_hits, **vector_hits}
                  if location_id not in name_rows]
     name_rows.update(_fetch_locations(conn, extra_ids))
+    profiling.add_ms(profile, "fetch_locations_ms", fetch_started)
 
     if allowed_assets is not None or excluded_assets:
         name_rows = {
@@ -379,7 +430,8 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 allowed_assets=allowed_assets, excluded_assets=excluded_assets,
                 path_index={},
                 identifiers=query.query_identifiers(bridge_text),
-                mtime_after_ns=mtime_after_ns)
+                mtime_after_ns=mtime_after_ns,
+                use_sections=use_sections)
             name_rows.update(_fetch_locations(
                 conn, [loc for loc in bridge_hits if loc not in name_rows]))
             for location_id, info in bridge_hits.items():
@@ -396,7 +448,9 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 merged["bridge"] = True
                 content_hits[location_id] = merged
 
+    family_started = profiling.now()
     family_info = families.family_map(conn) if use_family else {}
+    profiling.add_ms(profile, "family_expansion_ms", family_started)
     use_rrf = (fusion or "").lower() == "rrf"
     rrf_rank: dict[str, dict[str, int]] = {}
     if use_rrf:
@@ -418,6 +472,7 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
         ):
             for rank, (location_id, _) in enumerate(entries, start=1):
                 rrf_rank.setdefault(location_id, {})[channel] = rank
+    scoring_started = profiling.now()
     scored = []
     for location_id, row in name_rows.items():
         path_match = path_index.get(location_id)
@@ -469,6 +524,11 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 # 覆盖率奖励“问题里的概念被答全了”，而不是某个词重复很多次。
                 coverage = float(content.get("coverage") or 0.0)
                 score += int(COVERAGE_WEIGHT * coverage ** 1.5)
+                if use_sections:
+                    # 章节标题命中主题时，整节内容比零散片段更可信（Task 16）。
+                    title_hits = int(content.get("section_title_hits") or 0)
+                    if title_hits:
+                        score += 40 * min(title_hits, 3)
         if semantic and not use_rrf:
             z_score = max(0.0, min(float(semantic.get("z") or 0.0), SEMANTIC_Z_CAP))
             score += SEMANTIC_BASE + int(SEMANTIC_Z_WEIGHT * z_score)
@@ -508,6 +568,8 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
         match = "both" if (content and name_matched) else "content" if content \
             else "semantic" if semantic else "name"
         scored.append((score, row, match, merged))
+    profiling.add_ms(profile, "ranking_ms", scoring_started)
+
     def _inject(targets: dict[str, dict], base: int = 700) -> None:
         """把漏召回的目标资产补进候选，已作为路径候选出现的则提分。"""
         index_by_asset: dict[str, list[int]] = {}
@@ -630,6 +692,7 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 if asset_id in keep
             }
         _inject(targets, base=1200)
+    dedupe_started = profiling.now()
     # 同分同 mtime 的候选按路径/位置排序，保证两次运行结果可复现
     # （否则依赖 SQL 返回顺序，Benchmark 会在 1–2 题上抖动）。
     def _rank_key(entry):
@@ -668,8 +731,10 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
             ).get("family_id")
             aggregated.append((*representative, family_id))
         scored = sorted(aggregated, key=_rank_key)
+    profiling.add_ms(profile, "deduplication_ms", dedupe_started)
     # 证据门槛：问题里出现连续短语时，散落的 2-gram 命中不算证据；
     # 编号、路径中的具体词与正文短语命中才算。用于无答案问题的拒答。
+    evidence_started = profiling.now()
     maximal_terms = query.maximal_terms(analysis)
     total_terms = max(1, len(maximal_terms))
     # 纯数字短语（「2022」）不算主题短语，否则「2022 年冬奥会…」会被
@@ -712,6 +777,8 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
     ]
     # 与最高分差距过大的结果只是“沾边”，单独标记，前端/外部调用可以折叠。
     strong = sum(1 for flag in strong_flags if flag)
+    profiling.add_ms(profile, "evidence_validation_ms", evidence_started)
+    serialize_started = profiling.now()
     window = scored[offset: offset + limit]
     items = []
     for index, entry in enumerate(window):
@@ -726,6 +793,15 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
         if len(entry) == 5:
             item["family_versions"] = families.family_members(conn, entry[4])
         items.append(item)
+    stale_filtered = 0
+    if drop_stale:
+        # 正式 MCP 证据默认不返回索引已过期的片段；桌面端仍展示并标记 stale。
+        kept = [item for item in items if not item.get("stale")]
+        stale_filtered = len(items) - len(kept)
+        items = kept
+    profiling.add_ms(profile, "serialization_ms", serialize_started)
+    if profile is not None:
+        profile["total_ms"] = round((profiling.now() - total_started) * 1000, 2)
     return {
         "query": text,
         "total": len(scored),
@@ -735,6 +811,7 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
         "content_hits": len(content_hits),
         "truncated": len(path_index) >= MAX_CANDIDATES,
         "stale": any(item.get("stale") for item in items),
+        "stale_filtered": stale_filtered,
         "rewritten": rewritten,
         "vector_used": vector_used,
         "vector_model": vector_model,

@@ -328,6 +328,14 @@ def test_external_token_is_bound_to_one_project(conn, tmp_path):
     assert result["isError"] is True
     assert "分享范围" in result["content"][0]["text"]
 
+    chunk_b = conn.execute(
+        "SELECT chunk_id FROM chunks WHERE asset_id = ("
+        " SELECT asset_id FROM asset_locations WHERE source_id = ? LIMIT 1)",
+        (source_b["source_id"],)).fetchone()["chunk_id"]
+    result, _ = _call(bound, "get_evidence", {"chunk_id": chunk_b})
+    assert result["isError"] is True
+    assert "分享范围" in result["content"][0]["text"]
+
     global_client = external.create_client(
         conn, preset="codex", project_id=projects.GLOBAL_PROJECT_ID)
     assert global_client["project_id"] == projects.GLOBAL_PROJECT_ID

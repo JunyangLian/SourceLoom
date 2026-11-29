@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import budget, db, extractors, ingest, inventory, knowledge, ocr, store
+from . import (budget, db, extractors, ingest, inventory, knowledge, ocr, store,
+               shortwords)
+from . import sections as section_index
 
 # 解析器与切块策略的版本签名；改动提取逻辑或分块参数时必须同步升级。
 PARSER_SIGNATURE = (
@@ -116,6 +118,7 @@ def _purge_old_versions(conn: sqlite3.Connection, asset_id: str, keep_version: s
         conn.execute("DELETE FROM chunk_fts WHERE version_id = ?", (version_id,))
         conn.execute("DELETE FROM chunks WHERE version_id = ?", (version_id,))
         conn.execute("DELETE FROM parse_artifacts WHERE version_id = ?", (version_id,))
+        section_index.purge_version(conn, version_id)
 
 
 def _write_artifact(conn: sqlite3.Connection, row: sqlite3.Row, *, state: str, quality: str,
@@ -144,6 +147,10 @@ def _write_artifact(conn: sqlite3.Connection, row: sqlite3.Row, *, state: str, q
         conn.execute(
             "INSERT INTO chunk_fts (rowid, text, chunk_id, version_id) VALUES (?, ?, ?, ?)",
             (cursor.lastrowid, chunk.text, chunk_id, row["version_id"]),
+        )
+        conn.execute(
+            "INSERT INTO chunk_bigram (rowid, tokens) VALUES (?, ?)",
+            (cursor.lastrowid, shortwords.tokens(chunk.text)),
         )
     return state
 
@@ -242,6 +249,7 @@ def index_version(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
     if state == "ok":
         # 解析完成即入队：文档级摘要（OCR 阶段完成时会再次重置任务，
         # 用合并后的完整内容重新生成）。
+        section_index.rebuild_version(conn, row["version_id"], force=True)
         knowledge.enqueue(conn, "summary", "document", row["asset_id"])
     return state
 
@@ -636,6 +644,8 @@ def index_ocr_version(conn: sqlite3.Connection, row, engine: str | None = None) 
                     message=message, chunks=chunks, signature=signature)
     _job_update(conn, row, "l2", "done" if state != "failed" else "failed", error=message)
     if state == "ok":
+        # OCR 追加了新的 chunk：重建层级，让扫描页也能按章节定位。
+        section_index.rebuild_version(conn, row["version_id"], force=True)
         knowledge.enqueue(conn, "summary", "document", row["asset_id"])
     return state
 

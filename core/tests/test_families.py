@@ -514,6 +514,36 @@ def test_latest_versions_prefers_explicit_final_over_date_label():
     assert latest["asset_id"] == "b"
 
 
+def test_family_pagination_has_no_duplicates_or_gaps(conn, tmp_path):
+    """家族归并后的分页仍要稳定：两页拼起来等于一次取满，且不重复同一家族。"""
+    root = tmp_path / "分页族"
+    root.mkdir()
+    for index in range(3):
+        for version in ("v0.1", "v0.2"):
+            (root / f"手稿{index}_{version}.md").write_text(
+                f"第 {index} 份手稿 {version}，样本量 42。\n", encoding="utf-8")
+    for index in range(3):
+        (root / f"独立记录{index}.md").write_text(
+            f"独立记录 {index}，样本量 42。\n", encoding="utf-8")
+    source = store.add_source(conn, root)
+    scanner.scan_source(conn, source["source_id"])
+    indexer.index_pending(conn, source["source_id"])
+    families.rebuild(conn)
+
+    full = search.search(conn, "样本量", limit=20, use_vector=False)["items"]
+    assert len(full) == 6  # 3 个家族各留一个代表 + 3 个独立文件
+    family_ids = [item.get("family_id") for item in full if item.get("family_id")]
+    assert len(family_ids) == len(set(family_ids)) == 3
+
+    pages = [
+        search.search(conn, "样本量", limit=2, offset=offset, use_vector=False)["items"]
+        for offset in (0, 2, 4)
+    ]
+    keys = [item["location_id"] for page in pages for item in page]
+    assert keys == [item["location_id"] for item in full]
+    assert len(keys) == len(set(keys))
+
+
 def test_unlabeled_duplicate_family_has_unknown_latest(conn, tmp_path):
     """只有重复副本、没有版本标记的家族不能声称存在“最新版本”。"""
     root = tmp_path / "重复"

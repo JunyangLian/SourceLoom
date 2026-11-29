@@ -188,6 +188,78 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING fts5(
     tokenize = 'trigram'
 );
 
+-- 两字词兜底：CJK 2-gram + 2–3 字符 ASCII 词的独立倒排。
+-- rowid 与 chunks.rowid 对齐，避免再存一份 chunk_id / 路径。
+CREATE VIRTUAL TABLE IF NOT EXISTS chunk_bigram USING fts5(
+    tokens,
+    tokenize = 'unicode61'
+);
+
+-- 删除 chunk 时同步清理 bigram，覆盖重索引、撤销授权和家族清理等所有路径。
+CREATE TRIGGER IF NOT EXISTS chunks_bigram_cleanup AFTER DELETE ON chunks
+BEGIN
+    DELETE FROM chunk_bigram WHERE rowid = OLD.rowid;
+END;
+
+-- 文档层级：Section 从现有 chunk 顺序恢复，不重新解析原文。
+CREATE TABLE IF NOT EXISTS document_sections (
+    section_id        TEXT PRIMARY KEY,
+    version_id        TEXT NOT NULL,
+    asset_id          TEXT NOT NULL,
+    parent_section_id TEXT,
+    title             TEXT NOT NULL,
+    level             INTEGER NOT NULL,
+    ordinal           INTEGER NOT NULL,
+    page_start        INTEGER,
+    page_end          INTEGER,
+    sheet             TEXT,
+    chunk_count       INTEGER NOT NULL DEFAULT 0,
+    built_at          TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sections_version
+    ON document_sections(version_id, ordinal);
+CREATE INDEX IF NOT EXISTS idx_sections_asset
+    ON document_sections(asset_id);
+
+CREATE TABLE IF NOT EXISTS chunk_sections (
+    chunk_id        TEXT PRIMARY KEY,
+    section_id      TEXT NOT NULL,
+    section_ordinal INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chunk_sections_section
+    ON chunk_sections(section_id);
+
+-- chunk 被删除时同步清理层级映射，覆盖重索引与维护清理。
+CREATE TRIGGER IF NOT EXISTS chunks_sections_cleanup AFTER DELETE ON chunks
+BEGIN
+    DELETE FROM chunk_sections WHERE chunk_id = OLD.chunk_id;
+END;
+
+-- 主题索引：文档级轻量主题（文件夹 / 文件名主题词），不依赖模型。
+CREATE TABLE IF NOT EXISTS document_topics (
+    topic_id        TEXT PRIMARY KEY,
+    label           TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    parent_topic_id TEXT,
+    doc_count       INTEGER NOT NULL DEFAULT 0,
+    built_at        TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_topics_kind ON document_topics(kind, doc_count);
+
+CREATE TABLE IF NOT EXISTS topic_documents (
+    topic_id          TEXT NOT NULL,
+    asset_id          TEXT NOT NULL,
+    weight            REAL NOT NULL DEFAULT 0,
+    is_representative INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (topic_id, asset_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_topic_documents_asset
+    ON topic_documents(asset_id);
+
 -- M4：回答设置（提供商、模型、密钥等）。密钥只在本机数据库里，接口永不回显。
 CREATE TABLE IF NOT EXISTS app_settings (
     key   TEXT PRIMARY KEY,

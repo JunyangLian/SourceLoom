@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import db, secrets_store, store
+from . import db, profiling, secrets_store, store
 
 SETTINGS_KEY = "embedding"
 ERROR_KEY = "embedding_last_error"
@@ -831,17 +831,21 @@ def semantic_chunks(conn: sqlite3.Connection, text: str, *, source_id: str | Non
                     ext: str | None = None, top_k: int = 30,
                     allowed_assets: set[str] | None = None,
                     excluded_assets: set[str] | None = None,
-                    mtime_after_ns: int | None = None) -> list[dict]:
+                    mtime_after_ns: int | None = None,
+                    profile: dict | None = None) -> list[dict]:
     settings = load_settings(conn)
     if not enabled(settings):
         return []
     if allowed_assets is not None and not allowed_assets:
         return []
+    embed_started = profiling.now()
     try:
         query_vector = _query_vector(settings, text)
     except EmbeddingError as exc:
         _set_last_error(conn, str(exc))
         raise
+    finally:
+        profiling.add_ms(profile, "query_embedding_ms", embed_started)
     # 查询成功说明接口已恢复，不能让旧的“无法连接”一直挂在设置页上。
     _set_last_error(conn, None)
 

@@ -274,6 +274,103 @@ def test_api_pause_and_events(client, tree):
     assert client.post(f"/api/sources/{source_id}/state", params={"state": "bogus"}).status_code == 422
 
 
+def test_bigram_fallback_matches_instr_and_cleans_up(conn, tmp_path):
+    """两字词优先走 bigram 倒排；索引缺失时回退 instr，结果保持一致。"""
+    from shiyuan import indexer
+
+    root = tmp_path / "短词"
+    root.mkdir()
+    (root / "样本记录.md").write_text("本次样本量 42，物种为褐篮子鱼。\n", encoding="utf-8")
+    source = store.add_source(conn, root)
+    _scan(conn, source["source_id"])
+    indexer.index_pending(conn, source["source_id"])
+
+    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] > 0
+    bigram = search.search(conn, "物种", use_vector=False)
+    names = [item["name"] for item in bigram["items"]]
+    assert "样本记录.md" in names
+
+    # 删除 bigram 行，强制走 instr 兜底；结果应与 bigram 路径一致。
+    conn.execute("DELETE FROM chunk_bigram")
+    conn.commit()
+    instr = search.search(conn, "物种", use_vector=False)
+    assert [item["name"] for item in instr["items"]] == names
+
+    # 删除 chunk 时触发器清理 bigram，避免留下孤儿行。
+    conn.execute("DELETE FROM chunks")
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] == 0
+
+
+def test_bigram_backfill_rebuilds_existing_chunks(conn, tmp_path):
+    """升级已有库时，回填脚本能把缺失的 bigram 行补齐。"""
+    from benchmarks import build_bigram
+    from shiyuan import indexer
+
+    root = tmp_path / "回填"
+    root.mkdir()
+    (root / "记录.md").write_text("样本量 42，物种为褐篮子鱼。\n", encoding="utf-8")
+    source = store.add_source(conn, root)
+    _scan(conn, source["source_id"])
+    indexer.index_pending(conn, source["source_id"])
+    conn.execute("DELETE FROM chunk_bigram")
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] == 0
+
+    build_bigram.backfill(tmp_path / "test.db", batch=2)
+
+    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] > 0
+
+
+def test_mixed_ascii_short_terms_use_bigram(conn, tmp_path):
+    """ASCII 短词（S2）与中文短词混合时也走 bigram，不再触发 instr 全表扫描。"""
+    from shiyuan import indexer
+
+    root = tmp_path / "混合短词"
+    root.mkdir()
+    (root / "流程.md").write_text("S2 当前候选由规则流程筛出，样本量 42。\n",
+                                  encoding="utf-8")
+    source = store.add_source(conn, root)
+    _scan(conn, source["source_id"])
+    indexer.index_pending(conn, source["source_id"])
+
+    profile: dict = {}
+    result = search.search(conn, "S2 流程", use_vector=False, profile=profile)
+
+    assert result["items"] and result["items"][0]["name"] == "流程.md"
+    assert profile.get("bigram_fallback_ms") is not None
+    assert "instr_fallback_ms" not in profile
+
+    # bigram 没有命中时仍回退 instr，保证子串语义的量级退化有兜底。
+    conn.execute("DELETE FROM chunk_bigram")
+    conn.commit()
+    fallback: dict = {}
+    search.search(conn, "S2 流程", use_vector=False, profile=fallback)
+    assert fallback.get("instr_fallback_ms") is not None
+
+
+def test_search_offset_pages_are_consistent(conn, tmp_path):
+    """分页不能重复或跳过：两页合起来应与一次取满的顺序一致。"""
+    from shiyuan import indexer
+
+    root = tmp_path / "分页"
+    root.mkdir()
+    for index in range(12):
+        (root / f"记录{index:02d}.md").write_text(
+            f"样本量 42，记录编号 {index:02d}。\n", encoding="utf-8")
+    source = store.add_source(conn, root)
+    _scan(conn, source["source_id"])
+    indexer.index_pending(conn, source["source_id"])
+
+    first = search.search(conn, "样本量", limit=5, offset=0, use_vector=False)
+    second = search.search(conn, "样本量", limit=5, offset=5, use_vector=False)
+    keys = [item["location_id"] for item in first["items"] + second["items"]]
+    assert len(keys) == len(set(keys)) == 10
+
+    full = search.search(conn, "样本量", limit=10, use_vector=False)
+    assert keys == [item["location_id"] for item in full["items"]]
+
+
 def test_phrase_query_requires_phrase_hit_for_strong_evidence(conn, tmp_path):
     """问题里有连续短语时，只命中零散 2-gram 不能算强证据（拒答门槛）。"""
     from shiyuan import indexer
