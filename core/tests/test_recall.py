@@ -182,6 +182,18 @@ def test_chromosome_and_gene_expand_to_english_table_columns():
     assert "chr" in analysis["variants"]
 
 
+def test_go_accession_prefers_go_mapping_file(conn, tmp_path):
+    """含 GO: 登录号的问题应优先落在 GO_ 映射表，而不是碰巧有同一串数字的表格。"""
+    _source(conn, tmp_path, {
+        "GO_TERM2GENE.tsv": "go_id\tgene\nGO:0001234\tgene1\n",
+        "普通数据.csv": "note\n" + "GO:0001234 出现\n" * 8,
+    })
+
+    hits = search.search(conn, "GO:0001234 对应哪个基因")
+
+    assert hits["items"][0]["name"] == "GO_TERM2GENE.tsv"
+
+
 def test_long_run_3gram_does_not_shadow_core_word():
     """长句切出的 3-gram 是跨词噪声，不能把真正的 2 字核心词挤出语义单元。"""
     analysis = query.analyze("引物设计产生了多少对引物")

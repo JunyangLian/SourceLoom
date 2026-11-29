@@ -50,6 +50,14 @@ _VERSION_MENTION_SUFFIX = re.compile(r"(\d+(?:\.\d+)?)\s*版本", re.IGNORECASE)
 # 成稿 / 净稿 / 终稿通常比工作笔记更适合作为事实依据。
 _AUTHORITY_PATH = re.compile(
     r"(净稿|定稿|终稿|clean|manuscript|final)", re.IGNORECASE)
+# 登录号型问题：GO:0001614 / ko03015 的答案通常在 GO_* / KEGG_* 映射表里，
+# 而不是恰好含有同样数字的普通表格。只按文件名整词匹配，避免 go→logo 误伤。
+_GO_ACCESSION = re.compile(r"GO[:：]\d+", re.IGNORECASE)
+_GO_NAME = re.compile(r"(^|[_\s-])go([_\s.-]|$)", re.IGNORECASE)
+_KEGG_ACCESSION = re.compile(
+    r"(?<![A-Za-z0-9])(?:ko\d{4,}|K\d{5})(?![A-Za-z0-9])", re.IGNORECASE)
+_KEGG_NAME = re.compile(r"(^|[_\s-])kegg([_\s.-]|$)", re.IGNORECASE)
+ACCESSION_NAME_BONUS = 300
 
 
 def _is_lookup(text: str) -> bool:
@@ -519,6 +527,13 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 score += 600 * content_ids + 250 * path_ids
             else:
                 score -= 900 * len(identifiers)
+        go_query = bool(_GO_ACCESSION.search(text))
+        kegg_query = bool(_KEGG_ACCESSION.search(text))
+        if go_query or kegg_query:
+            name = (row["path"] or "").rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
+            if ((go_query and _GO_NAME.search(name))
+                    or (kegg_query and _KEGG_NAME.search(name))):
+                score += ACCESSION_NAME_BONUS
         if content and not use_rrf:
             if content.get("bridge"):
                 # 桥接命中只保证“同一编号/版本”，不能按原问题覆盖率加分。
