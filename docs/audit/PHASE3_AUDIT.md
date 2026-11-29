@@ -11,7 +11,7 @@
 | --- | --- |
 | 最新 Commit | `1bc2255 fix: v0.4.1 修复冷启动首屏数据未加载` |
 | 历史测试 | 后端 322 passed / 前端 21 passed（v0.4.1 交付时） |
-| 当前测试 | 后端 **355 passed**（bigram、stale、越权、分页、评测指标、层级、主题、实体、结构化） |
+| 当前测试 | 后端 **359 passed**（bigram、stale、越权、分页、指标、层级、主题、实体、结构化、证据选择） |
 | 历史评测报告 | `data/evals/reports/` 共 67 个 JSON（本地，不入库） |
 | 未提交改动 | 本轮 Phase 2.1 工作，见第三节；不是用户遗留改动 |
 | 外部占用 | 用户本地模型评测任务 `training\evaluate_adapter.py` 正在运行，影响大索引构建 |
@@ -148,6 +148,20 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 - 新增 `tests/test_structured.py`；后端 **355 passed**。
 - 报告：[`docs/research/structured_query_v0_5.md`](../research/structured_query_v0_5.md)。
 
+### 2.10 证据选择与 MCP 增强（Task 20–21 完成）
+
+- 新增 `shiyuan/evidence.py`：检索 → 章节聚合 → 家族去重 → 动态预算 →
+  主题覆盖；弱证据保留并标记，不直接丢弃。
+- 输出 `primary_evidence` / `alternatives` / `related_resources` / `budget` /
+  `coverage`；原文证据与主题、实体、版本替代明确分离。
+- 122 题评测：2,000 / 4,000 / 6,000 字符预算下 hit@1 0.5328、hit@8 0.8689，
+  与普通检索 top-1/top-8 完全一致；32.8% 的题依赖家族替代版本命中。
+  初版丢弃弱证据时 hit@8 只有 0.7951，已作为负结果记录并修正。
+- MCP 新增 `collect_evidence`，与 `get_section` / `get_evidence` /
+  `get_document_text` 组成渐进式上下文链路；主题、实体、结构化查询工具齐备。
+- 新增 `tests/test_evidence.py`；后端 **359 passed**。
+- 报告：[`docs/research/evidence_selection_v0_5.md`](../research/evidence_selection_v0_5.md)。
+
 ## 三、当前工作区改动（未提交）
 
 | 文件 | 内容 |
@@ -171,7 +185,9 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 | `core/shiyuan/entities.py`、`core/benchmarks/{build_entities,entity_eval,ner_compare}.py` | 实体与关系索引 |
 | `core/tests/test_entities.py` | 实体模式、别名、关系、项目范围、MCP 测试 |
 | `core/shiyuan/structured.py`、`core/tests/test_structured.py` | 结构化查询与测试 |
-| `docs/research/{v0_5_baseline,shortword_index,real_eval_v0_5,open_source_study_v0_5,document_hierarchy_v0_5,topic_index_v0_5,entity_index_v0_5,structured_query_v0_5}.md` | 新增报告 |
+| `core/shiyuan/evidence.py`、`core/benchmarks/evidence_eval.py` | 证据选择与评测 |
+| `core/tests/test_evidence.py` | 家族去重、预算、项目范围、MCP 证据测试 |
+| `docs/research/{v0_5_baseline,shortword_index,real_eval_v0_5,open_source_study_v0_5,document_hierarchy_v0_5,topic_index_v0_5,entity_index_v0_5,structured_query_v0_5,evidence_selection_v0_5}.md` | 新增报告 |
 | `docs/V2_IMPROVEMENTS.md` | v2 总结（尚未提交） |
 
 ## 四、可复用模块
@@ -202,5 +218,6 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 6. Task 17：已完成主题索引与覆盖评测；主题不作为默认检索通道，只提供浏览/覆盖能力。
 7. Task 18：已完成实体与共现关系；编号题精确但覆盖面小，作为引用/关系辅助。
 8. Task 19：已完成结构化查询（字段、过滤、计数、分组、排名、交集）。
-9. Task 20：证据选择（层级聚合、家族去重、动态预算、多主题覆盖）。
-10. Task 21–24：MCP 增强、真实 Agent Benchmark、增量维护、集成交付。
+9. Task 20–21：已完成证据选择与 MCP 渐进式上下文；召回与普通检索一致。
+10. Task 22：真实 Agent Benchmark（最终答案、Token、工具调用、A2/A3 可运行性）。
+11. Task 23–24：增量维护、完整消融、安装包与 v2 总结。

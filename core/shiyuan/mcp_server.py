@@ -29,6 +29,7 @@ from . import (__version__, config, db, embeddings, external, families, projects
                search, store)
 from . import sections as doc_sections
 from . import entities as doc_entities
+from . import evidence as doc_evidence
 from . import structured as doc_structured
 from . import topics as doc_topics
 
@@ -434,6 +435,34 @@ class MCPServer:
                 "annotations": readonly,
             },
             {
+                "name": "collect_evidence",
+                "title": "Collect budgeted evidence",
+                "description": (
+                    "One call that searches, deduplicates document families, merges "
+                    "sections, and returns primary evidence within a character budget, "
+                    "plus alternative versions and related topics/entities. Prefer this "
+                    "before answering; follow up with get_section or get_document_text "
+                    "when the snippet is not enough. Related resources are navigation "
+                    "aids, not original evidence. Items with weak=true are below the "
+                    "evidence threshold: treat them as leads, not as the answer."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 20,
+                                  "default": 8},
+                        "max_chars": {"type": "integer", "minimum": 200,
+                                      "maximum": 40000, "default": 6000},
+                        "project_id": {"type": "string"},
+                        "scope": {"type": "string",
+                                  "enum": ["project", "expanded", "global"]},
+                    },
+                    "required": ["query"],
+                },
+                "annotations": readonly,
+            },
+            {
                 "name": "search_entities",
                 "title": "Search entities",
                 "description": (
@@ -748,6 +777,8 @@ class MCPServer:
                 payload = self._list_topics(arguments)
             elif name == "get_topic":
                 payload = self._get_topic(arguments)
+            elif name == "collect_evidence":
+                payload = self._collect_evidence(arguments)
             elif name == "search_entities":
                 payload = self._search_entities(arguments)
             elif name == "get_entity":
@@ -837,6 +868,7 @@ class MCPServer:
                 "page": item["page"],
                 "sheet": item["sheet"],
                 "range": item.get("range"),
+                "chunk_id": item.get("chunk_id"),
                 "section_id": item.get("section_id"),
                 "section_title": item.get("section_title"),
                 "section_level": item.get("section_level"),
@@ -1197,6 +1229,29 @@ class MCPServer:
                                         project_id=project_id, limit=limit)
         except KeyError as exc:
             raise ToolError("未找到该主题；请先用 list_topics 获取 topic_id") from exc
+
+    def _collect_evidence(self, args: dict) -> dict:
+        query = _string(args, "query") or ""
+        limit = _integer(args, "limit", 8, 1, 20)
+        max_chars = _integer(args, "max_chars", 6000, 200, 40000)
+        project_id = _string(args, "project_id", required=False)
+        scope = _string(args, "scope", required=False)
+        project_id, scope = self._bound_scope(project_id, scope)
+        allowed = excluded = priority = None
+        used_scope = "global"
+        if project_id:
+            self._project(project_id, require_external=True)
+            used_scope = projects.scope_for(self.conn, project_id, scope)
+            allowed, excluded = projects.asset_filter(
+                self.conn, project_id, used_scope)
+            priority = projects.asset_filter(
+                self.conn, project_id, "project")[0]
+        result = doc_evidence.collect(
+            self.conn, query, project_id=project_id,
+            allowed_assets=allowed, excluded_assets=excluded,
+            priority_assets=priority, limit=limit, max_chars=max_chars)
+        result["scope"] = {"project_id": project_id, "used": used_scope}
+        return result
 
     def _search_entities(self, args: dict) -> dict:
         query = _string(args, "query") or ""
