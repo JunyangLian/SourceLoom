@@ -463,6 +463,13 @@ export interface OverviewStats {
     ocr_message: string | null;
   };
   maintenance: MaintenanceInfo;
+  derived: {
+    entities_stale: boolean;
+    topics_stale: boolean;
+    entities_built: boolean;
+    topics_built: boolean;
+    statement: string;
+  };
   ingest: IngestSettings;
   full_coverage: FullCoverage;
 }

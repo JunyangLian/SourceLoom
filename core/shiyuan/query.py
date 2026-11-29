@@ -196,18 +196,42 @@ MAX_TERM_LEN = 32
 # 不含该标识符的文档即使命中更多中文泛词，也不该压过含它的数据文件。
 _IDENTIFIER = re.compile(
     r"(?<![a-z0-9])([a-z][a-z0-9_]{1,15}\d[a-z0-9_]*)(?![a-z0-9])")
+# 表格查询里常见「4394011」「15796」「125754.35」这类纯数字锚点；
+# 4 位年份（2022/2024）太泛，不作为标识符。
+_NUMERIC_IDENTIFIER = re.compile(
+    r"(?<![\d.])(\d[\d,]{4,}(?:\.\d+)?)(?![\d.])")
 # N10-N90 是每份组装统计都有的通用指标名，不构成区分。
 _IDENTIFIER_GENERIC = {"n10", "n20", "n30", "n40", "n50", "n60", "n70", "n80", "n90"}
 IDENTIFIER_BONUS = 400
 MAX_IDENTIFIERS = 6
 
 
+def _is_year(token: str) -> bool:
+    cleaned = token.replace(",", "")
+    return len(cleaned) == 4 and cleaned.isdigit() and 1900 <= int(cleaned) <= 2099
+
+
+def is_numeric_identifier(token: str) -> bool:
+    cleaned = (token or "").replace(",", "").replace(".", "")
+    return bool(cleaned) and cleaned.isdigit()
+
+
 def query_identifiers(text: str) -> list[str]:
-    """抽取查询里的编号型标识符；纯数字、纯字母与通用指标名都排除。"""
+    """抽取查询里的编号型标识符；纯字母与通用指标名都排除。
+
+    除 JL1 / Chr41 / GCF_000951615 外，也把 5 位以上的纯数字（含小数/千分位）
+    当作锚点，例如 4394011、15796、125754.35；4 位年份仍视为普通词。
+    """
+    normalized = normalize(text)
     found: list[str] = []
-    for match in _IDENTIFIER.finditer(normalize(text)):
+    for match in _IDENTIFIER.finditer(normalized):
         token = match.group(1)
         if token in _IDENTIFIER_GENERIC or token in found:
+            continue
+        found.append(token)
+    for match in _NUMERIC_IDENTIFIER.finditer(normalized):
+        token = match.group(1)
+        if _is_year(token) or token in found:
             continue
         found.append(token)
     return found[:MAX_IDENTIFIERS]

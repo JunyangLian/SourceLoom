@@ -31,6 +31,13 @@ export default function HealthView() {
   const [retrying, setRetrying] = useState<string | null>(null);
   const [knowledge, setKnowledge] = useState<MaintenanceInfo["knowledge"] | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [derived, setDerived] = useState<{
+    entities_stale: boolean;
+    topics_stale: boolean;
+    entities_built: boolean;
+    topics_built: boolean;
+  } | null>(null);
+  const [organizing, setOrganizing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -44,8 +51,14 @@ export default function HealthView() {
     }
     api
       .stats()
-      .then((data) => setKnowledge(data.maintenance.knowledge))
-      .catch(() => setKnowledge(null));
+      .then((data) => {
+        setKnowledge(data.maintenance.knowledge);
+        setDerived(data.derived);
+      })
+      .catch(() => {
+        setKnowledge(null);
+        setDerived(null);
+      });
   }, []);
 
   useEffect(() => {
@@ -146,6 +159,20 @@ export default function HealthView() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const organizeIndexes = async () => {
+    setOrganizing(true);
+    setError(null);
+    setNote(null);
+    try {
+      await api.maintenance("organize");
+      setNote("已开始重建实体与主题索引；完成后脏标记会自动清除。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOrganizing(false);
     }
   };
 
@@ -377,6 +404,55 @@ export default function HealthView() {
           <div>
             <span>生成失败</span>
             <strong>{knowledge?.failed ?? 0}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel update-control">
+        <div className="update-control-main">
+          <div>
+            <h2>实体与主题索引</h2>
+            <p className="muted small-text">
+              正文变化后实体/主题索引会标记为落后；重建期间不会与扫描并发写库。
+              {derived
+                ? derived.entities_stale || derived.topics_stale
+                  ? " 当前有索引落后，建议重建。"
+                  : " 当前索引与正文一致。"
+                : ""}
+            </p>
+          </div>
+          <button
+            className="ghost small"
+            disabled={organizing}
+            onClick={() => void organizeIndexes()}
+          >
+            {organizing ? "提交中…" : "重建实体与主题"}
+          </button>
+        </div>
+        <div className="inventory-summary">
+          <div>
+            <span>实体索引</span>
+            <strong>
+              {derived
+                ? derived.entities_stale
+                  ? "待重建"
+                  : derived.entities_built
+                    ? "已就绪"
+                    : "未构建"
+                : "—"}
+            </strong>
+          </div>
+          <div>
+            <span>主题索引</span>
+            <strong>
+              {derived
+                ? derived.topics_stale
+                  ? "待重建"
+                  : derived.topics_built
+                    ? "已就绪"
+                    : "未构建"
+                : "—"}
+            </strong>
           </div>
         </div>
       </section>

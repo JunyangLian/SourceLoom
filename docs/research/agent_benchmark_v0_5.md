@@ -66,17 +66,20 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | QMD | `npx --registry=https://registry.npmjs.org -y @tobilu/qmd --version` | `qmd 2.9.0 (aa247d0)` |
-| QMD | 同上 `--help` | 正常输出本地索引/查询用法 |
+| QMD | `qmd init` → `qmd collection add .` → `qmd search "N50"` | 2 个 md 建索引成功，检索命中 `beta.md` |
 | zvec-grep | `npx --registry=https://registry.npmjs.org -y @zvec/zvec-grep --version` | `0.3.1` |
-| zvec-grep | 同上 `--help` | 正常输出 `zg <query>` 与管理命令 |
+| zvec-grep | `zg --index <dir> --device cpu` → `zg "N50"` | 下载 `local/bekko-256-int8`（54 MiB），2 文件建索引 24 s，检索命中 `data.md` |
 
-说明：
+端到端细节：
 
-- 两个 CLI 均能启动并解析参数，属于“可运行性已验证”；
-- **未做端到端跑题**：QMD 需要配置本地模型与索引目录，zvec-grep 需要 embedding
-  后端与自己的索引；它们不会读取 SourceLoom 的 SQLite 快照，不能与 A4/A5 直接同题对比；
-- 淘宝 npm 镜像证书过期（`CERT_HAS_EXPIRED`），以上命令必须显式指定官方 registry；
-- 因此 A2/A3 在汇总表中标记为 `untested (CLI runnable only)`，不计入 A0–A5 排名。
+- QMD 在临时目录初始化索引，2 个 Markdown 文件成功入库，`qmd search "N50"` 返回
+  `beta.md`；`qmd query` 的向量/重排模型未下载，因此只验证了 BM25 端到端。
+- zvec-grep 用本地 `bekko-256-int8` 嵌入模型建立 `.zvec-grep/index`，
+  `zg "N50"` 返回两条结果（`data.md`、`auth.md`），Coverage 100%，FTS 分词为 jieba；
+  索引与查询均在本机完成，不依赖云端。
+- 两者都没有接入 SourceLoom 的 SQLite 快照，不能与 A4/A5 直接同题对比；
+  A2/A3 在汇总表中仍标记为 `CLI + 小语料端到端可运行`，不计入 A0–A5 排名。
+- 淘宝 npm 镜像证书过期（`CERT_HAS_EXPIRED`），以上命令必须显式指定官方 registry。
 
 ## 五、可复现命令
 

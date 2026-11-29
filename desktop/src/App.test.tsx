@@ -794,6 +794,27 @@ describe("页面整合", () => {
       expect(mocks.saveIngestSettings).toHaveBeenCalledWith({ auto_parse: false }),
     );
   });
+
+  it("更新页展示实体与主题索引状态并可重建", async () => {
+    mocks.stats.mockResolvedValue({
+      ...STATS,
+      derived: {
+        entities_stale: false,
+        topics_stale: true,
+        entities_built: true,
+        topics_built: true,
+      },
+    });
+    mocks.maintenance.mockResolvedValue({ state: "running" });
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^更新/ }));
+    await settle();
+
+    expect(await screen.findByRole("heading", { name: "实体与主题索引" })).toBeTruthy();
+    expect(await screen.findByText("待重建")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "重建实体与主题" }));
+    await waitFor(() => expect(mocks.maintenance).toHaveBeenCalledWith("organize"));
+  });
 });
 
 describe("固定对话输入框", () => {

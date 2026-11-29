@@ -1,6 +1,6 @@
 # SourceLoom v2 提升总结
 
-> 版本：v0.5.0（Phase 3 完成；Task 01–24）  
+> 版本：v0.5.1（Phase 3 完成；Task 01–24）  
 > 日期：2026-11-29  
 > 范围：Task 01–24，对应 Phase 0–3；Phase 4（动态知识飞轮）未开始。  
 > 说明：第 1–9 节保留 v0.4.1 的 Phase 0–2 总结；第 10 节是 v0.5 的 Phase 3
@@ -221,7 +221,7 @@ python -m benchmarks.storage_bench --db D:/ShiyuanData/shiyuan.db --sizes 20000 
 
 ## 10. v0.5 补充：Phase 3 与交付状态
 
-> 版本：v0.5.0  
+> 版本：v0.5.1  
 > 日期：2026-11-29  
 > 范围：Task 11–24（短词索引、真实评测、层级/主题/实体、结构化查询、
 > 证据选择、Agent 复测、Zvec 可靠性、增量维护、消融与生产选型）。
@@ -236,8 +236,8 @@ python -m benchmarks.storage_bench --db D:/ShiyuanData/shiyuan.db --sizes 20000 
 | 126 题 hit@10 | 0.877 | 0.877 | 延迟优化未牺牲召回 |
 | 126 题 Recall@10 | 0.724 | 0.720 | 基本持平 |
 | 无答案准确率 | 1.0 | 1.0 | 保持 |
-| 后端测试 | 322 | **367** | 新增 45 项 |
-| 前端测试 | 21 | 21 | 通过 |
+| 后端测试 | 322 | **368** | 新增 46 项 |
+| 前端测试 | 21 | **22** | 通过 |
 
 ### 10.2 新增能力
 
@@ -265,7 +265,9 @@ python -m benchmarks.storage_bench --db D:/ShiyuanData/shiyuan.db --sizes 20000 
 
 真实 `qwen2.5-coder:1.5b-local` 6 题：A4 成功 0.333，A5 0.167，A0/A1 为 0。
 A5 证据命中更高但最终答案没有更好，属于负结果；小模型瓶颈在工具使用与数值抽取。
-A2 QMD 2.9.0、A3 zvec-grep 0.3.1 仅验证 CLI 可运行，未做同题对照。
+A2 QMD 2.9.0、A3 zvec-grep 0.3.1 已补齐端到端验证：QMD 对 2 份文档建 BM25
+索引并命中；zvec-grep 下载本地嵌入 `bekko-256-int8`（54 MiB），24 s 建 2 文件
+索引后 `zg "N50"` 命中。两者均为本地可运行，未接入主检索链路。
 
 ### 10.4 可靠性、迁移与消融
 
@@ -282,9 +284,12 @@ A2 QMD 2.9.0、A3 zvec-grep 0.3.1 仅验证 CLI 可运行，未做同题对照�
 - 按用户要求，用火山方舟 `deepseek-v4-1-flash-261017` 从 120 条待标注队列
   生成 **100 可答 + 20 无答案**，全部标记 `llm_verified`；
 - 自动校验：`required_facts` 100/100 在原文引文中，无答案独特词 20/20 全库 0 命中；
-- 真实基线：hit@1 0.3700、hit@10 0.6600、MRR 0.4722、无答案准确率 0.8000、
-  Fact Coverage 0.3383；P50 861.7 ms / P95 2,412.7 ms（关闭桌面端后测量）；
-- 失败归因：F06 19、F04 9、F08 9、F05 6、F12 1；**排序过低仍是最大问题**；
+- 真实基线（排序/延迟迭代后）：hit@1 **0.4200**、hit@10 **0.7400**、MRR 0.5313、
+  无答案准确率 **0.9500**、Fact Coverage 0.3550；P50 745.9 ms / P95 **1,390.3 ms**；
+- 126 题回归：hit@1 0.5656、hit@10 0.8770、MRR 0.6698，无答案 1.0，未回退；
+- 失败归因：F06 12、F04 8、F05 6、F08 5、F12 1；**排序过低仍是最大问题**；
+- hit@1 目标 0.45 未达成（实际 0.42）；剩余失败主要是无表头 TSV 的标注歧义，
+  没有通过删除失败题或放宽 gold 匹配来凑指标。
 - 这是 LLM 出题 + 自动校验，不是人工核验；问题自然度与无答案拒答仍需人工抽检。
 
 报告：[`docs/research/real_eval_deepseek_v0_5.md`](research/real_eval_deepseek_v0_5.md)。
@@ -293,25 +298,26 @@ A2 QMD 2.9.0、A3 zvec-grep 0.3.1 仅验证 CLI 可运行，未做同题对照�
 
 - **真实评测集**：已用 DeepSeek Flash 生成 100 可答 + 20 无答案并完成自动校验；
   但它不是人工核验，问题自然度与无答案拒答仍需人工抽检，不能直接等同真实用户基线。
-- **A2/A3**：只验证 CLI 可运行，未做端到端索引与同题对照。
+- **A2/A3**：已补齐本地端到端索引与检索验证；未做同题 Agent 对照。
 - **真实 Agent**：仅 6 题、1.5B 本地模型；不能外推为总体最终答案能力。
 - **安装包**：v0.5.0 构建与安装验证见第 10.7 节；安装后仍需在用户机器上复跑一次
   检索与 MCP 冒烟。
 
 ### 10.7 交付与验证
 
-- 后端测试：**367 passed**；前端：**21 passed**；`tsc --noEmit` + `vite build` 通过。
-- 安装包：`SourceLoom_0.5.0_x64-setup.exe`（138.65 MiB，构建产物在
+- 后端测试：**368 passed**；前端：**22 passed**；`tsc --noEmit` + `vite build` 通过。
+- 安装包：`SourceLoom_0.5.1_x64-setup.exe`（138.64 MiB，构建产物在
   `D:\tmp\sl-target\release\bundle\nsis\`）。
-- 安装后验证：`/api/health` 返回 `0.5.0`；安装版核心与构建产物大小/时间一致。
-- 首次启动检测到派生索引未构建，自动在后台执行 `organize`；约 6 分钟后
-  `entities_built=true`、`topics_built=true`、`running=false`，未出现 `database is locked`。
-- 安装版 MCP `shiyuan-core.exe --mcp`：`serverInfo.version=0.5.0`，共 **22** 个工具，
+- 安装后验证：`/api/health` 返回 `0.5.1`；安装版核心与构建产物哈希一致。
+- 安装版 MCP `shiyuan-core.exe --mcp`：`serverInfo.version=0.5.1`，共 **22** 个工具，
   含 `list_sections/get_section`、`list_topics/get_topic`、`collect_evidence`、
   `search_entities/get_entity`、`query_table/intersect_tables`。
-- 安装版 `collect_evidence` 实调返回 `primary_evidence=3`、`budget.used_chars=2000`。  
-- 安装版 `/api/search?q=SSR 在 CDS 区域有多少个` 返回 185 条，首条命中
-  `stats_cds_motif.py`；冷启动耗时 1.5 s（含查询向量化）。
+- 安装版 `/api/stats.derived`：`entities_stale=false`、`topics_stale=false`、
+  `entities_built=true`、`topics_built=true`；更新页新增“实体与主题索引”面板与
+  “重建实体与主题”按钮（前端测试覆盖）。
+- 覆盖安装注意：旧安装目录若残留 `binaries\shiyuan-core\shiyuan-core\` 嵌套目录，
+  安装器可能在复制 sidecar 可执行文件时静默中断；清理旧的 `binaries` 后再安装即可。
+  本次验证即在清理后重装通过，`binaries\shiyuan-core\shiyuan-core.exe` 哈希与构建产物一致。
 
 ### 10.8 结论
 
@@ -321,7 +327,8 @@ v0.5 把 v2 遗留的“P95 3 秒、没有知识组织、没有真实 Agent 数�
 - 章节/主题/实体/结构化查询/证据选择全部落地，但只把有正收益的部分接入默认链路；
 - Agent 与 Zvec 的负结果被如实记录，没有为了“看起来完成”而扩大无效模块；
 - 100 可答 + 20 无答案的真实文档评测集已由 DeepSeek Flash 生成并自动校验，
-  真实基线为 hit@1 0.37 / hit@10 0.66；
+  真实基线为 hit@1 0.42 / hit@10 0.74，无答案准确率 0.95；
+- 仍未达成 hit@1 0.45 的目标，剩余差距主要来自 LLM 表格题标注歧义；
 - 仍需人工抽检问题自然度与无答案拒答，但不再阻塞交付。
 
 

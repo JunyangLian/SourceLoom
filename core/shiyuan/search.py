@@ -144,6 +144,12 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
             # 但真正含数值的是正文恰好命中编号的统计文件。
             "identifier_hits": retrieval.hit_identifier_hits(
                 hit.text, "", identifiers or []),
+            # 记录具体命中哪些标识符：纯数字锚点单独用于证据门槛，
+            # 避免 5 位通用编号把无关文档判成强证据。
+            "identifier_matches": [
+                token for token in (identifiers or [])
+                if token in (hit.text or "").lower()
+            ],
             "chunk_id": hit.chunk_id,
             "section_id": owner.get("section_id"),
             "section_title": title or None,
@@ -758,7 +764,15 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
             # 桥接命中只证明编号一致，不能单独作为原问题的强证据。
             return False
         if int(content.get("identifier_hits") or 0) > 0:
-            return True
+            matches = content.get("identifier_matches") or []
+            if any(not query.is_numeric_identifier(token) for token in matches):
+                return True
+            # 纯数字锚点只有 6 位以上（或带小数）才算强证据；
+            # 5 位数字（如标准号 23053）在无关表格里也可能出现。
+            if any(query.is_numeric_identifier(token)
+                   and len(token.replace(",", "").split(".")[0]) >= 6
+                   for token in matches):
+                return True
         path_match = path_index.get(row["location_id"])
         if (path_match is not None and path_match.specific
                 and int(path_match.concepts) >= need_terms):

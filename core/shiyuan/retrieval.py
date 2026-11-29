@@ -17,7 +17,7 @@ CANDIDATE_LIMIT = 600
 PATH_MATCH_LIMIT = 20000
 PATH_ONLY_LIMIT = 8
 # LIKE 兜底的候选上限：见 find_chunks 里的说明。
-LIKE_FALLBACK_LIMIT = 5000
+LIKE_FALLBACK_LIMIT = 1000
 # 一次兜底最多扫描多少个短词：instr 是全表扫描，短词越多线性越慢
 # （20 个短词实测 12 s，1 个约 0.3 s）。多余的 2-gram 通常已被 FTS 的长片段覆盖。
 LIKE_FALLBACK_UNITS = 3
@@ -592,6 +592,14 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
         bigram_table = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table'"
             " AND name = 'chunk_bigram' LIMIT 1").fetchone()
+        bigram_complete = False
+        if bigram_table is not None:
+            # bigram 完整覆盖时，短词的 2-gram 已全部入索引；它 0 命中意味着
+            # instr 也不可能命中，跳过全表扫描（无答案问题的主要慢路径）。
+            chunks_n = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+            bigram_n = conn.execute(
+                "SELECT COUNT(*) FROM chunk_bigram").fetchone()[0]
+            bigram_complete = chunks_n > 0 and bigram_n >= chunks_n
         if bigram_table is not None and fallback_units:
             # ASCII 2–3 字符也走 bigram：建库与查询使用同一套切分（连续 2–3 字符
             # 词），后处理还会按词边界过滤，语义与 instr 一致；bigram 没有命中时
@@ -607,8 +615,9 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
                     sql, [*scope_params, match, *params]).fetchall()
             except sqlite3.OperationalError:
                 extra = []
+                bigram_complete = False
         profiling.add_ms(profile, "bigram_fallback_ms", bigram_started)
-        if not extra:
+        if not extra and not bigram_complete:
             # 中文没有大小写：直接 instr(text, ?) 即可，避免对每个短词重复 lower()
             # 整个正文（60 万 chunk × 800 字，实测占兜底耗时的一半以上）。
             instr_started = profiling.now()

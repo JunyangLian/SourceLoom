@@ -320,6 +320,13 @@ def test_generic_metric_names_are_not_identifiers():
     assert query.query_identifiers("JL1 hap1 的 N50") == ["jl1", "hap1"]
 
 
+def test_long_numeric_values_are_identifiers_but_years_are_not():
+    """表格查询里的长数字是区分锚点；4 位年份仍按普通词处理。"""
+    assert query.query_identifiers("编号 4394011 后面的数值") == ["4394011"]
+    assert query.query_identifiers("数值 125754.35 后面的数值") == ["125754.35"]
+    assert query.query_identifiers("广州 2021 年的 R&D 经费") == []
+
+
 def test_answer_citation_includes_version_and_mtime(conn, tmp_path):
     _source(conn, tmp_path, {"记录.md": "本次样本量 42 例\n"})
 

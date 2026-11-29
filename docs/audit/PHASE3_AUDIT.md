@@ -91,12 +91,17 @@ P95 达 3,879 ms；待用户任务结束后补跑确认。
 - 按用户要求，新增 `benchmarks/generate_real_eval.py`，用火山方舟
   `deepseek-v4-1-flash-261017` 根据预填引文生成 100 可答 + 20 无答案，
   自动校验 `required_facts` 与无答案独特词，标记 `llm_verified`（非人工核验）。
-- 真实集基线：hit@1 0.3700、hit@10 0.6600、Recall@10 0.6600、
+- 真实集初版基线：hit@1 0.3700、hit@10 0.6600、Recall@10 0.6600、
   Evidence Recall@10 0.2100、MRR 0.4722、无答案 0.8000、Fact Coverage 0.3383；
   失败归因 F06 19 / F04 9 / F08 9 / F05 6 / F12 1，F06 仍是最大失败类型。
-- 回归集 126 题新基线（同快照，`--diagnose`）：
-  hit@1 0.5574、hit@10 0.8770、Recall@10 0.7242、MRR 0.6600、无答案 1.0；
-  失败归因 F04 2 / F05 3 / F06 10 / F08 1。
+- v0.5.1 排序修复后（同快照、同题集，`--diagnose`）：hit@1 0.4200、
+  hit@10 0.7400、MRR 0.5313、无答案 0.9500、P50 745.9 ms、P95 1390.3 ms；
+  失败归因 F06 12 / F04 8 / F05 6 / F08 5 / F12 1。hit@1 目标 0.45 仍未达成，
+  剩余失败多为表格题标注歧义（无表头 TSV 列义、同名不同内容副本），
+  如实记录，不通过删题或放宽 gold 凑指标。
+- 回归集 126 题（v0.5.1，同快照，`--diagnose`）：
+  hit@1 0.5656、hit@10 0.8770、Recall@10 0.7263、MRR 0.6698、无答案 1.0、
+  P50 576.3 ms、P95 1103.1 ms；相对初版 0.5574 不降。
 - 报告：[`docs/research/real_eval_v0_5.md`](../research/real_eval_v0_5.md)、
   [`docs/research/real_eval_deepseek_v0_5.md`](../research/real_eval_deepseek_v0_5.md)。
 
@@ -176,8 +181,10 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 - 真实 Ollama 模型（`qwen2.5-coder:1.5b-local`）6 题：A4 成功 0.3333，
   A5 0.1667；A0/A1 均为 0。A5 证据命中 0.3333 高于 A4 0.1667，但最终答案
   没有更好，属于负结果。Token、工具调用、P50/P95 见报告。
-- A2 QMD `2.9.0 (aa247d0)`、A3 zvec-grep `0.3.1`：CLI 版本与 `--help` 均可用；
-  未做端到端同题对照，标记 `untested (CLI runnable only)`。
+- A2 QMD `2.9.0 (aa247d0)`、A3 zvec-grep `0.3.1`：v0.5.1 已补齐端到端验证。
+  QMD 用 `init` / `collection add` / `search` 对 2 份文档建 BM25 索引并命中；
+  zvec-grep 下载本地嵌入模型 `bekko-256-int8`（54 MiB），24 s 建 2 文件索引，
+  `zg "N50"` 命中。两者均为本地单机可运行，未接入主检索链路。
 - 报告：[`docs/research/agent_benchmark_v0_5.md`](../research/agent_benchmark_v0_5.md)。
 
 ### 2.12 增量维护与升级补齐（Task 23 完成）
@@ -194,7 +201,7 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
   未再出现 `database is locked`（维护期间占用所有活动数据源的同步权 + 锁冲突重试）。
 - 报告：[`docs/research/incremental_maintenance_v0_5.md`](../research/incremental_maintenance_v0_5.md)。
 
-### 2.13 数据迁移实测（Task 24 进行中）
+### 2.13 数据迁移实测（Task 24 完成）
 
 - 用 2026-11-26 的真实备份（schema v2，2.1 GB，382,678 chunk）复制后执行迁移：
   schema v2 → v3，chunks / FTS / 资产 / 版本计数完全不变，自动创建全局项目，
@@ -211,7 +218,11 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 | `core/shiyuan/db.py` | `chunk_bigram` 表与删除触发器 |
 | `core/shiyuan/indexer.py` | 写入 bigram |
 | `core/shiyuan/retrieval.py` | 短词兜底走 bigram、回退 instr、profile 参数 |
-| `core/shiyuan/search.py` | 分阶段 profile |
+| `core/shiyuan/search.py` | 分阶段 profile、数字锚点证据门槛、`identifier_matches` |
+| `core/shiyuan/query.py` | 长数字/小数/千分位标识符抽取，排除 4 位年份 |
+| `core/tests/test_recall.py` | 长数字标识符与年份排除测试 |
+| `desktop/src/api.ts` | `OverviewStats.derived` 与 `organize` 维护动作 |
+| `desktop/src/views/HealthView.tsx` | 实体与主题索引状态面板、重建入口 |
 | `core/shiyuan/embeddings.py` | 查询向量化计时 |
 | `core/tests/test_core.py` | bigram 回退/清理/回填、ASCII 混合短词、分页测试 |
 | `core/tests/test_families.py` | 家族聚合分页一致性测试 |
@@ -258,13 +269,15 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 2. Task 13：已完成（stale 过滤、派生缓存核对、项目权限、MCP 越权、分页/家族一致性）。
 3. Task 14：已完成指标定义、真实评测格式、失败归因与 126 题基线；
    120 条真实文档评测集已用 DeepSeek Flash 生成并自动校验（`llm_verified`），
-   人工抽检仍待做。
+   v0.5.1 完成首轮排序修复（hit@1 0.42、无答案 0.95），人工抽检仍待做。
 4. Task 15：已完成（PageIndex / QMD / MiniRAG / Foundry IQ / LazyGraphRAG 公开资料）。
 5. Task 16：已完成层级构建与章节读取；检索排序消融为负，默认不启用。
 6. Task 17：已完成主题索引与覆盖评测；主题不作为默认检索通道，只提供浏览/覆盖能力。
 7. Task 18：已完成实体与共现关系；编号题精确但覆盖面小，作为引用/关系辅助。
 8. Task 19：已完成结构化查询（字段、过滤、计数、分组、排名、交集）。
 9. Task 20–21：已完成证据选择与 MCP 渐进式上下文；召回与普通检索一致。
-10. Task 22：已完成确定性 24 题与真实模型 6 题复测；A2/A3 仅 CLI 可运行性验证。
+10. Task 22：已完成确定性 24 题与真实模型 6 题复测；A2/A3 已补齐端到端验证。
 11. Task 23：已完成增量维护、脏标记、升级补齐与测试。
-12. Task 24：进行中。数据迁移已实测；待完成完整消融、生产选型、安装包与 v2 总结。
+12. Task 24：已完成。数据迁移已实测；消融与生产选型结论已写入 v2 总结；
+    安装包 `SourceLoom_0.5.1_x64-setup.exe` 已构建并在清理旧 sidecar 残留后重装验证
+    （`/api/health=0.5.1`、MCP 22 工具、派生索引状态已就绪）。
