@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import (__version__, answer, chat, config, db, embeddings, external, families,
                indexer, ingest, inventory, knowledge, maintenance, ocr, projects, query,
-               scanner, search, secrets_store, store, updates, watcher)
+               scanner, search, secrets_store, store, updates, upgrade, watcher)
 from .config import db_path
 
 
@@ -76,7 +76,11 @@ async def lifespan(app: FastAPI):
             secrets_store.migrate_app_settings(conn)
         except Exception:
             pass  # 迁移失败不应阻止核心启动；下次启动会重试
+    # 旧库升级后新表是空的：在后台补齐 bigram / 章节 / 实体 / 主题。
+    pending_upgrade = upgrade.pending(conn)
     conn.close()
+    if any(pending_upgrade[key] for key in ("bigram", "sections", "topics", "entities")):
+        maintenance.start("organize", None, db_path())
     _prepare_api_token(app)
     manager = None
     if config.watch_enabled():
@@ -1214,3 +1218,10 @@ def maintenance_knowledge(source_id: str | None = None,
                           conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     """立即跑一轮衍生知识（摘要/实体/FAQ）生成队列。"""
     return _start_maintenance("knowledge", source_id, conn)
+
+
+@app.post("/api/maintenance/organize", status_code=202)
+def maintenance_organize(source_id: str | None = None,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """重建实体与主题索引，清除正文变化留下的脏标记。"""
+    return _start_maintenance("organize", source_id, conn)

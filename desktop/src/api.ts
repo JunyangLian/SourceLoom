@@ -1231,7 +1231,7 @@ export const api = {
     request<ExternalTestResult>(`/api/external/clients/${id}/test`, { method: "POST" }),
   events: (limit = 30) => request<{ items: MaintenanceEvent[] }>(`/api/events?limit=${limit}`),
   maintenance: (
-    action: "reindex" | "retry" | "ocr" | "cleanup" | "embed" | "knowledge",
+    action: "reindex" | "retry" | "ocr" | "cleanup" | "embed" | "knowledge" | "organize",
     sourceId?: string,
   ) =>
     request<{ kind: string }>(

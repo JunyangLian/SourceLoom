@@ -21,47 +21,23 @@ if str(ROOT) not in sys.path:
 
 from shiyuan import db, shortwords  # noqa: E402
 
-WATERMARK_KEY = "bigram_backfill_rowid"
+WATERMARK_KEY = shortwords.WATERMARK_KEY
 
 
 def backfill(db_path: Path, *, batch: int = 500, limit: int = 0) -> int:
     conn = db.connect(db_path)
     db.init_db(conn)
     total = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
-    row = conn.execute(
-        "SELECT value FROM app_settings WHERE key = ?", (WATERMARK_KEY,)).fetchone()
-    start = int(row[0]) if row and str(row[0]).isdigit() else 0
-    done = 0
     started = time.perf_counter()
+
+    def progress(done: int, seconds: float) -> None:
+        print(f"  {done}/{total} chunks · {seconds:.1f}s", flush=True)
+
     try:
-        while True:
-            rows = conn.execute(
-                "SELECT rowid, text FROM chunks WHERE rowid > ?"
-                " ORDER BY rowid LIMIT ?", (start, batch)).fetchall()
-            if not rows:
-                break
-            first, last = int(rows[0][0]), int(rows[-1][0])
-            conn.execute(
-                "DELETE FROM chunk_bigram WHERE rowid BETWEEN ? AND ?", (first, last))
-            conn.executemany(
-                "INSERT INTO chunk_bigram(rowid, tokens) VALUES (?, ?)",
-                [(int(row[0]), shortwords.tokens(row[1] or "")) for row in rows],
-            )
-            start = last
-            conn.execute(
-                "INSERT INTO app_settings(key, value) VALUES (?, ?)"
-                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (WATERMARK_KEY, str(start)),
-            )
-            conn.commit()
-            done += len(rows)
-            print(f"  {done}/{total} chunks · {time.perf_counter() - started:.1f}s",
-                  flush=True)
-            if limit and done >= limit:
-                break
+        return shortwords.backfill(conn, batch=batch, limit=limit,
+                                   progress=progress)
     finally:
         conn.close()
-    return done
 
 
 def main(argv: list[str] | None = None) -> int:

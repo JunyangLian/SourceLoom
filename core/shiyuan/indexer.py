@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import (budget, db, extractors, ingest, inventory, knowledge, ocr, store,
-               shortwords)
+from . import (budget, db, derived, extractors, ingest, inventory, knowledge, ocr,
+               store, shortwords)
 from . import sections as section_index
 
 # 解析器与切块策略的版本签名；改动提取逻辑或分块参数时必须同步升级。
@@ -250,6 +250,7 @@ def index_version(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
         # 解析完成即入队：文档级摘要（OCR 阶段完成时会再次重置任务，
         # 用合并后的完整内容重新生成）。
         section_index.rebuild_version(conn, row["version_id"], force=True)
+        derived.mark_dirty(conn)
         knowledge.enqueue(conn, "summary", "document", row["asset_id"])
     return state
 
@@ -646,6 +647,7 @@ def index_ocr_version(conn: sqlite3.Connection, row, engine: str | None = None) 
     if state == "ok":
         # OCR 追加了新的 chunk：重建层级，让扫描页也能按章节定位。
         section_index.rebuild_version(conn, row["version_id"], force=True)
+        derived.mark_dirty(conn)
         knowledge.enqueue(conn, "summary", "document", row["asset_id"])
     return state
 

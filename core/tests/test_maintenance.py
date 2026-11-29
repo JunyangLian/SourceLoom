@@ -224,6 +224,12 @@ def test_api_maintenance_actions(client, tmp_path):
     info = client.get("/api/stats").json()["maintenance"]
     assert "knowledge" in info
 
+    assert client.post("/api/maintenance/organize").status_code == 202
+    _wait_maintenance(client)
+    stats = client.get("/api/stats").json()
+    assert stats["derived"]["entities_stale"] is False
+    assert stats["derived"]["topics_stale"] is False
+
     events = client.get("/api/events", params={"limit": 20}).json()["items"]
     assert any(event["type"].startswith("maintenance_") for event in events)
 

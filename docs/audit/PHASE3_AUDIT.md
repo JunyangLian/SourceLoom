@@ -9,9 +9,9 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 最新 Commit | `1bc2255 fix: v0.4.1 修复冷启动首屏数据未加载` |
+| 最新 Commit | `1c87611 feat: 证据选择与 MCP 渐进式上下文（Task 20-21）` |
 | 历史测试 | 后端 322 passed / 前端 21 passed（v0.4.1 交付时） |
-| 当前测试 | 后端 **359 passed**（bigram、stale、越权、分页、指标、层级、主题、实体、结构化、证据选择） |
+| 当前测试 | 后端 **367 passed**（bigram、stale、越权、分页、指标、层级、主题、实体、结构化、证据选择、增量维护、升级补齐） |
 | 历史评测报告 | `data/evals/reports/` 共 67 个 JSON（本地，不入库） |
 | 未提交改动 | 本轮 Phase 2.1 工作，见第三节；不是用户遗留改动 |
 | 外部占用 | 用户本地模型评测任务 `training\evaluate_adapter.py` 正在运行，影响大索引构建 |
@@ -162,6 +162,40 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 - 新增 `tests/test_evidence.py`；后端 **359 passed**。
 - 报告：[`docs/research/evidence_selection_v0_5.md`](../research/evidence_selection_v0_5.md)。
 
+### 2.11 Agent A0–A5 对照（Task 22 完成）
+
+- 确定性工具策略 24 题复测：A5 任务成功 0.9167、hit@1 0.6957；
+  A4 0.6667 / 0.3478；A0/A1 均为 0.1250 / 0.0870。A5 用 3 倍上下文换取
+  +25 pt 任务成功；A4 用约 1/29 输出字符、约 1/10 延迟达到 A0 的 5.3 倍成功。
+- 真实 Ollama 模型（`qwen2.5-coder:1.5b-local`）6 题：A4 成功 0.3333，
+  A5 0.1667；A0/A1 均为 0。A5 证据命中 0.3333 高于 A4 0.1667，但最终答案
+  没有更好，属于负结果。Token、工具调用、P50/P95 见报告。
+- A2 QMD `2.9.0 (aa247d0)`、A3 zvec-grep `0.3.1`：CLI 版本与 `--help` 均可用；
+  未做端到端同题对照，标记 `untested (CLI runnable only)`。
+- 报告：[`docs/research/agent_benchmark_v0_5.md`](../research/agent_benchmark_v0_5.md)。
+
+### 2.12 增量维护与升级补齐（Task 23 完成）
+
+- 新增 `shiyuan/derived.py`：正文变化写实体/主题脏标记，维护完成后清除；
+  `search.stats()["derived"]` 可查询 `entities_stale` / `topics_stale` 与构建状态。
+- `db.py` 新增 `chunks_entity_mentions_cleanup` 触发器：删除 chunk 立即清理实体提及。
+- `maintenance` 新增 `organize`：补齐 bigram / 章节 / 实体 / 主题并清标记；
+  API `POST /api/maintenance/organize` 可用。
+- 新增 `shiyuan/upgrade.py`：旧库升级后检查缺失派生索引，核心启动时后台自动补齐，
+  不阻塞启动；构建标记区分“从未构建”和“构建过但为空”。
+- 新增 `tests/test_derived.py`（7 项）与维护 API `organize` 测试；后端 **367 passed**。
+- 安装版首次启动自动 `organize`：约 6 分钟完成，`entities_built/topics_built=true`，
+  未再出现 `database is locked`（维护期间占用所有活动数据源的同步权 + 锁冲突重试）。
+- 报告：[`docs/research/incremental_maintenance_v0_5.md`](../research/incremental_maintenance_v0_5.md)。
+
+### 2.13 数据迁移实测（Task 24 进行中）
+
+- 用 2026-11-26 的真实备份（schema v2，2.1 GB，382,678 chunk）复制后执行迁移：
+  schema v2 → v3，chunks / FTS / 资产 / 版本计数完全不变，自动创建全局项目，
+  `quick_check ok`、外键 0 违规，耗时 75.0 s。
+- 升级后新表为空，由 `upgrade.pending` + 后台 `organize` 补齐。
+- 报告：[`docs/research/migration_v0_5.md`](../research/migration_v0_5.md)。
+
 ## 三、当前工作区改动（未提交）
 
 | 文件 | 内容 |
@@ -187,7 +221,11 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 | `core/shiyuan/structured.py`、`core/tests/test_structured.py` | 结构化查询与测试 |
 | `core/shiyuan/evidence.py`、`core/benchmarks/evidence_eval.py` | 证据选择与评测 |
 | `core/tests/test_evidence.py` | 家族去重、预算、项目范围、MCP 证据测试 |
-| `docs/research/{v0_5_baseline,shortword_index,real_eval_v0_5,open_source_study_v0_5,document_hierarchy_v0_5,topic_index_v0_5,entity_index_v0_5,structured_query_v0_5,evidence_selection_v0_5}.md` | 新增报告 |
+| `core/benchmarks/real_agent_eval.py` | 真实 Ollama Agent A0/A1/A4/A5 评测 |
+| `core/shiyuan/derived.py`、`core/shiyuan/upgrade.py` | 脏标记、升级补齐 |
+| `core/tests/test_derived.py` | 增量维护、升级补齐测试 |
+| `core/benchmarks/zvec_reliability.py` | Zvec 增量/并发/崩溃恢复测试 |
+| `docs/research/{v0_5_baseline,shortword_index,real_eval_v0_5,open_source_study_v0_5,document_hierarchy_v0_5,topic_index_v0_5,entity_index_v0_5,structured_query_v0_5,evidence_selection_v0_5,agent_benchmark_v0_5,incremental_maintenance_v0_5,migration_v0_5,zvec_reliability}.md` | 新增报告 |
 | `docs/V2_IMPROVEMENTS.md` | v2 总结（尚未提交） |
 
 ## 四、可复用模块
@@ -219,5 +257,6 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 7. Task 18：已完成实体与共现关系；编号题精确但覆盖面小，作为引用/关系辅助。
 8. Task 19：已完成结构化查询（字段、过滤、计数、分组、排名、交集）。
 9. Task 20–21：已完成证据选择与 MCP 渐进式上下文；召回与普通检索一致。
-10. Task 22：真实 Agent Benchmark（最终答案、Token、工具调用、A2/A3 可运行性）。
-11. Task 23–24：增量维护、完整消融、安装包与 v2 总结。
+10. Task 22：已完成确定性 24 题与真实模型 6 题复测；A2/A3 仅 CLI 可运行性验证。
+11. Task 23：已完成增量维护、脏标记、升级补齐与测试。
+12. Task 24：进行中。数据迁移已实测；待完成完整消融、生产选型、安装包与 v2 总结。

@@ -10,8 +10,8 @@ import re
 import sqlite3
 from datetime import datetime
 
-from . import (embeddings, families, indexer, ingest, maintenance, profiling,
-               query, retrieval, sections)
+from . import (derived, embeddings, families, indexer, ingest, maintenance,
+               profiling, query, retrieval, sections)
 
 MAX_CANDIDATES = 5000
 SNIPPET_WIDTH = 120
@@ -983,6 +983,7 @@ def stats(conn: sqlite3.Connection, project_id: str | None = None) -> dict:
             "ocr_message": content["ocr_message"],
         },
         "maintenance": maintenance.stats(conn),
+        "derived": derived.status(conn),
         "ingest": ingest.public_settings(conn),
         "full_coverage": indexer.full_coverage(conn),
         "freshness": index_freshness(conn, project_id),

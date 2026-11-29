@@ -190,6 +190,29 @@ def purge_version(conn: sqlite3.Connection, version_id: str) -> None:
     conn.execute("DELETE FROM document_sections WHERE version_id = ?", (version_id,))
 
 
+def rebuild_missing(conn: sqlite3.Connection, *, limit: int = 0,
+                    progress=None) -> dict:
+    """为升级前已有 chunk 但尚无层级的版本补建 Section。"""
+    versions = [row["version_id"] for row in conn.execute(
+        "SELECT v.version_id FROM content_versions v"
+        " WHERE EXISTS (SELECT 1 FROM chunks c WHERE c.version_id = v.version_id)"
+        " AND NOT EXISTS (SELECT 1 FROM document_sections s"
+        "  WHERE s.version_id = v.version_id)"
+        " ORDER BY v.observed_at")]
+    if limit:
+        versions = versions[:limit]
+    totals = {"versions": 0, "sections": 0, "chunks": 0}
+    for index, version_id in enumerate(versions, start=1):
+        result = rebuild_version(conn, version_id, force=False)
+        conn.commit()
+        totals["versions"] += 1
+        totals["sections"] += result.get("sections", 0)
+        totals["chunks"] += result.get("chunks", 0)
+        if progress is not None and (index % 200 == 0 or index == len(versions)):
+            progress(index, len(versions), totals)
+    return totals
+
+
 def sections_for_chunks(conn: sqlite3.Connection,
                         chunk_ids: list[str]) -> dict[str, dict]:
     """批量取 chunk 所属章节。"""

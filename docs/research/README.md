@@ -320,3 +320,22 @@ hit@10 0.705 → 0.861，MRR 0.534 → 0.673；两次快照逐题 `rank`/`top` �
 5. ~~Task 09 检索工作台 / Task 10 Agent 对照 / source 级新鲜度~~（已完成，见上文）；
    下一步：2 字词 P95 延迟优化，并在有 Agent 模型时补 A2/A3 与 Token 指标。
 6. 延迟改进候选：2 字词 bigram 倒排或按需分片，目标 P95 < 1 s。
+
+## 七、v0.5 新增报告（Phase 3）
+
+| 报告 | 结论 |
+| --- | --- |
+| [v0_5_baseline.md](v0_5_baseline.md) | 基线分阶段延迟；向量开 126 题 P95 从 4,464 ms 降到 **751 ms** |
+| [shortword_index.md](shortword_index.md) | bigram 短词索引；60 万规模 P95 92.7 ms，真实库回填 +437.9 MB |
+| [real_eval_v0_5.md](real_eval_v0_5.md) | 真实评测指标与失败归因；120 条真实问题待人工标注 |
+| [open_source_study_v0_5.md](open_source_study_v0_5.md) | PageIndex / QMD / MiniRAG / Foundry IQ 源码研究 |
+| [document_hierarchy_v0_5.md](document_hierarchy_v0_5.md) | 章节索引；纯词法消融为负，混合检索下 +3.3 pt 但 P95 +79% |
+| [topic_index_v0_5.md](topic_index_v0_5.md) | 主题索引；覆盖 95.49%，只作浏览/证据辅助 |
+| [entity_index_v0_5.md](entity_index_v0_5.md) | 确定性实体与共现；4,636 实体 / 707,180 提及，编号题精确 |
+| [structured_query_v0_5.md](structured_query_v0_5.md) | Excel/CSV/TSV 字段、过滤、计数、排名、交集 |
+| [evidence_selection_v0_5.md](evidence_selection_v0_5.md) | 证据预算与家族替代；hit@8 0.8689，弱证据保留 |
+| [agent_benchmark_v0_5.md](agent_benchmark_v0_5.md) | A0–A5 确定性 24 题 + 真实模型 6 题；A2/A3 仅 CLI 可运行 |
+| [incremental_maintenance_v0_5.md](incremental_maintenance_v0_5.md) | 脏标记、触发器清理、organize、升级补齐 |
+| [migration_v0_5.md](migration_v0_5.md) | v2 → v3 真实库迁移 75 s，计数不变、完整性 ok |
+| [ablation_v0_5.md](ablation_v0_5.md) | 完整消融与生产选型；章节默认关闭、加权融合保留 |
+| [zvec_reliability.md](zvec_reliability.md) | Zvec 增量/并发/崩溃恢复全部通过，但仍不迁移 |

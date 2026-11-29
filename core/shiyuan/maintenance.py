@@ -9,11 +9,13 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
-from . import budget, db, embeddings, indexer, knowledge, scanner, sections, store
+from . import (budget, db, derived, embeddings, indexer, knowledge, ocr,
+               scanner, sections, store, upgrade)
 
-ACTIONS = {"reindex", "retry", "ocr", "cleanup", "embed", "knowledge"}
+ACTIONS = {"reindex", "retry", "ocr", "cleanup", "embed", "knowledge", "organize"}
 
 _state = {"running": False, "kind": None, "source_id": None,
           "message": None, "started_at": None}
@@ -55,6 +57,39 @@ def _run(kind: str, source_id: str | None, store_path) -> None:
                             detail=json.dumps(result, ensure_ascii=False),
                             outcome="ok")
             conn.commit()
+            return
+        if kind == "organize":
+            # 补齐升级后缺失的派生索引，并重建实体/主题；耗时与库规模线性相关。
+            # 先占用所有活动数据源的同步权，避免与扫描/增量解析争用写锁。
+            locked = []
+            deadline = time.time() + 120
+            for target in targets:
+                while time.time() < deadline:
+                    if scanner.request_scan(target):
+                        locked.append(target)
+                        break
+                    time.sleep(0.5)
+            try:
+                result = None
+                for attempt in range(3):
+                    try:
+                        result = upgrade.run(conn)
+                        break
+                    except sqlite3.OperationalError as exc:
+                        if "locked" not in str(exc) or attempt == 2:
+                            raise
+                        conn.rollback()
+                        time.sleep(5)
+                derived.clear_entities(conn)
+                derived.clear_topics(conn)
+                conn.commit()
+                store.log_event(conn, "maintenance_organize", source_id,
+                                detail=json.dumps(result, ensure_ascii=False),
+                                outcome="ok")
+                conn.commit()
+            finally:
+                for target in locked:
+                    scanner.release_scan(target)
             return
         totals = {"sources": 0, "artifacts": 0, "chunks": 0, "requeued": 0,
                   "indexed": 0, "failed": 0, "skipped": 0}
@@ -127,6 +162,7 @@ def _delete_artifacts(conn: sqlite3.Connection, artifact_ids: list[str]) -> int:
         if version is not None:
             # 层级映射随 chunk 触发器清理；章节表按版本整体重建。
             sections.purge_version(conn, version["version_id"])
+        derived.mark_dirty(conn)
     return len(artifact_ids)
 
 

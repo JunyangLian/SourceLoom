@@ -237,6 +237,12 @@ BEGIN
     DELETE FROM chunk_sections WHERE chunk_id = OLD.chunk_id;
 END;
 
+-- 实体提及随 chunk 删除失效；关系与计数由下一次全量重建修正。
+CREATE TRIGGER IF NOT EXISTS chunks_entity_mentions_cleanup AFTER DELETE ON chunks
+BEGIN
+    DELETE FROM doc_entity_mentions WHERE chunk_id = OLD.chunk_id;
+END;
+
 -- 主题索引：文档级轻量主题（文件夹 / 文件名主题词），不依赖模型。
 CREATE TABLE IF NOT EXISTS document_topics (
     topic_id        TEXT PRIMARY KEY,

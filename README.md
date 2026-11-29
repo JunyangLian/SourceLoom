@@ -296,6 +296,10 @@ $env:TEMP = $env:TMP
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $root ".tmp\pyinstaller"
 New-Item -ItemType Directory -Path $env:TMP, $env:PYINSTALLER_CONFIG_DIR -Force | Out-Null
 python -m PyInstaller shiyuan-core.spec --noconfirm
+# 目标目录必须整体替换；直接 Copy-Item 到已存在目录会多套一层 shiyuan-core\
+if (Test-Path ..\desktop\src-tauri\binaries\shiyuan-core) {
+  Remove-Item -Recurse -Force ..\desktop\src-tauri\binaries\shiyuan-core
+}
 Copy-Item .\dist\shiyuan-core ..\desktop\src-tauri\binaries\shiyuan-core -Recurse -Force
 
 # 2. 构建 NSIS 安装包
@@ -319,8 +323,8 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q          # 297 passed（另需 pip install pytest httpx）
-cd desktop; npm test                  # 18 passed（Vitest + jsdom）
+cd core; python -m pytest -q          # 367 passed（另需 pip install pytest httpx）
+cd desktop; npm test                  # 21 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
 ```

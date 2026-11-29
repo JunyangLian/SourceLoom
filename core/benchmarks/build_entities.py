@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from shiyuan import db, entities  # noqa: E402
+from shiyuan import db, derived, entities  # noqa: E402
 
 
 def build(db_path: Path) -> dict:
@@ -34,6 +34,8 @@ def build(db_path: Path) -> dict:
 
     try:
         result = entities.rebuild(conn, progress=progress)
+        derived.clear_entities(conn)
+        conn.commit()
         result["coverage"] = entities.coverage(conn)
     finally:
         conn.close()

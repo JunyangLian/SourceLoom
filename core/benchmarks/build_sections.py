@@ -25,28 +25,14 @@ from shiyuan import db, sections  # noqa: E402
 def backfill(db_path: Path, *, limit: int = 0) -> dict:
     conn = db.connect(db_path)
     db.init_db(conn)
-    sql = (
-        "SELECT v.version_id FROM content_versions v"
-        " WHERE EXISTS (SELECT 1 FROM chunks c WHERE c.version_id = v.version_id)"
-        " AND NOT EXISTS (SELECT 1 FROM document_sections s"
-        "  WHERE s.version_id = v.version_id)"
-        " ORDER BY v.observed_at"
-    )
-    versions = [row["version_id"] for row in conn.execute(sql)]
-    if limit:
-        versions = versions[:limit]
-    totals = {"versions": 0, "sections": 0, "chunks": 0}
     started = time.perf_counter()
+
+    def progress(index: int, total: int, totals: dict) -> None:
+        print(f"  {index}/{total} 版本 · {totals['sections']} 章节 · "
+              f"{time.perf_counter() - started:.1f}s", flush=True)
+
     try:
-        for index, version_id in enumerate(versions, start=1):
-            result = sections.rebuild_version(conn, version_id, force=False)
-            conn.commit()
-            totals["versions"] += 1
-            totals["sections"] += result.get("sections", 0)
-            totals["chunks"] += result.get("chunks", 0)
-            if index % 200 == 0 or index == len(versions):
-                print(f"  {index}/{len(versions)} 版本 · {totals['sections']} 章节 · "
-                      f"{time.perf_counter() - started:.1f}s", flush=True)
+        totals = sections.rebuild_missing(conn, limit=limit, progress=progress)
     finally:
         conn.close()
     totals["seconds"] = round(time.perf_counter() - started, 1)
