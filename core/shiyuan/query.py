@@ -201,6 +201,10 @@ _IDENTIFIER = re.compile(
 # 4 位年份（2022/2024）太泛，不作为标识符。
 _NUMERIC_IDENTIFIER = re.compile(
     r"(?<![\d.])(\d[\d,]{4,}(?:\.\d+)?)(?![\d.])")
+# 前缀式标识符：问题里写「以 nai: 开头」「GO:0001614」时，冒号前缀本身就是锚点。
+# 只收 2–4 位字母，并排除 http/www 这类通用前缀。
+_PREFIX_IDENTIFIER = re.compile(r"(?<![a-z0-9])([a-z]{2,4}):(?!//)")
+_PREFIX_GENERIC = {"http", "www", "ftp", "file", "mailto"}
 # N10-N90 是每份组装统计都有的通用指标名，不构成区分。
 _IDENTIFIER_GENERIC = {"n10", "n20", "n30", "n40", "n50", "n60", "n70", "n80", "n90"}
 IDENTIFIER_BONUS = 400
@@ -225,6 +229,11 @@ def query_identifiers(text: str) -> list[str]:
     """
     normalized = normalize(text)
     found: list[str] = []
+    for match in _PREFIX_IDENTIFIER.finditer(normalized):
+        token = match.group(1) + ":"
+        if match.group(1) in _PREFIX_GENERIC or token in found:
+            continue
+        found.append(token)
     for match in _IDENTIFIER.finditer(normalized):
         token = match.group(1)
         if token in _IDENTIFIER_GENERIC or token in found:

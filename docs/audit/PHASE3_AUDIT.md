@@ -103,8 +103,11 @@ P95 达 3,879 ms；待用户任务结束后补跑确认。
   MRR 0.5238；加入「染色体→chr、基因→gene」映射与 GO/KEGG 登录号先验后为
   hit@1 **0.4400**、hit@10 0.7400、MRR **0.5467**、无答案 0.9500。
   `id/number/start/end` 等泛词实测 hit@10 −2，已回退。
-- 回归集 126 题（v0.5.3）：hit@1 **0.5738**、hit@10 0.8770、Recall@10 0.7285、
-  MRR 0.6750、无答案 1.0、P50 606.4 ms、P95 1139.0 ms（与本地模型评测并行）；
+- v0.5.4 增加冒号前缀锚点（`nai:` 在全库唯一）后：hit@1 **0.4500**、
+  hit@10 0.7400、MRR **0.5517**、无答案 0.9500、P50/P95 568.9/1477.4 ms；
+  **hit@1 0.45 目标达成**。
+- 回归集 126 题（v0.5.4）：hit@1 **0.5738**、hit@10 0.8770、Recall@10 0.7285、
+  MRR 0.6750、无答案 1.0、P50 595.8 ms、P95 1218.7 ms（与本地模型评测并行）；
   相对初版 0.5574 不降。
 - 报告：[`docs/research/real_eval_v0_5.md`](../research/real_eval_v0_5.md)、
   [`docs/research/real_eval_deepseek_v0_5.md`](../research/real_eval_deepseek_v0_5.md)。
@@ -223,7 +226,7 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 | `core/shiyuan/indexer.py` | 写入 bigram |
 | `core/shiyuan/retrieval.py` | 短词兜底走 bigram、回退 instr、profile 参数 |
 | `core/shiyuan/search.py` | 分阶段 profile、数字锚点证据门槛、`identifier_matches`、GO/KEGG 登录号文件名先验 |
-| `core/shiyuan/query.py` | 长数字/小数/千分位标识符抽取，排除 4 位年份；`染色体→chr`、`基因→gene` 中英列名映射 |
+| `core/shiyuan/query.py` | 长数字/小数/千分位标识符抽取，排除 4 位年份；`染色体→chr`、`基因→gene` 中英列名映射；2–4 位冒号前缀锚点 |
 | `core/tests/test_recall.py` | 长数字标识符与年份排除测试 |
 | `desktop/src/api.ts` | `OverviewStats.derived` 与 `organize` 维护动作 |
 | `desktop/src/views/HealthView.tsx` | 实体与主题索引状态面板、重建入口 |
@@ -273,7 +276,7 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 2. Task 13：已完成（stale 过滤、派生缓存核对、项目权限、MCP 越权、分页/家族一致性）。
 3. Task 14：已完成指标定义、真实评测格式、失败归因与 126 题基线；
    120 条真实文档评测集已用 DeepSeek Flash 生成并自动校验（`llm_verified`），
-   v0.5.3 完成三轮排序修复（hit@1 0.44、无答案 0.95），人工抽检仍待做。
+   v0.5.4 完成四轮排序修复（hit@1 0.45、无答案 0.95），人工抽检仍待做。
 4. Task 15：已完成（PageIndex / QMD / MiniRAG / Foundry IQ / LazyGraphRAG 公开资料）。
 5. Task 16：已完成层级构建与章节读取；检索排序消融为负，默认不启用。
 6. Task 17：已完成主题索引与覆盖评测；主题不作为默认检索通道，只提供浏览/覆盖能力。
@@ -283,5 +286,5 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 10. Task 22：已完成确定性 24 题与真实模型 6 题复测；A2/A3 已补齐端到端验证。
 11. Task 23：已完成增量维护、脏标记、升级补齐与测试。
 12. Task 24：已完成。数据迁移已实测；消融与生产选型结论已写入 v2 总结；
-    安装包 `SourceLoom_0.5.3_x64-setup.exe` 已构建并在清理旧 sidecar 残留后重装验证
-    （`/api/health=0.5.3`、MCP 22 工具、派生索引状态已就绪）。
+    安装包 `SourceLoom_0.5.4_x64-setup.exe` 已构建并在清理旧 sidecar 残留后重装验证
+    （`/api/health=0.5.4`、MCP 22 工具、派生索引状态已就绪）。

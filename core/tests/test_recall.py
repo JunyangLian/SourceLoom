@@ -194,6 +194,18 @@ def test_go_accession_prefers_go_mapping_file(conn, tmp_path):
     assert hits["items"][0]["name"] == "GO_TERM2GENE.tsv"
 
 
+def test_prefix_identifier_prefers_exact_prefix_match(conn, tmp_path):
+    """「以 nai: 开头」里的冒号前缀是锚点，不能被 remaining 这类子串带偏。"""
+    _source(conn, tmp_path, {
+        "标识符记录.md": "标识符 nai:104919571，另见 lco:104919571。\n",
+        "说明.md": "原文片段中 remaining 的说明与标识符无关。" + "补充说明。" * 20,
+    })
+
+    hits = search.search(conn, "原文片段中以 nai: 开头的标识符是什么")
+
+    assert hits["items"][0]["name"] == "标识符记录.md"
+
+
 def test_long_run_3gram_does_not_shadow_core_word():
     """长句切出的 3-gram 是跨词噪声，不能把真正的 2 字核心词挤出语义单元。"""
     analysis = query.analyze("引物设计产生了多少对引物")
