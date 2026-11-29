@@ -10,11 +10,16 @@
 | 集合 | 内容 | 用途 | 状态 |
 | --- | --- | --- | --- |
 | Regression Set | 现有 126 题（29 curated + 97 auto） | 防退化、快速消融、同快照重复运行 | 已有 |
-| Real-world Set | 至少 100 可答 + 20 无答案，人工核验 | 产品效果主证据 | **待人工标注** |
+| Real-world Set | 至少 100 可答 + 20 无答案，人工核验 | 产品效果主证据 | **已用 DeepSeek Flash 生成（`llm_verified`，非人工）** |
 | 待标注队列 | `real_world_queue.jsonl` 120 条（100 可答 + 20 无答案占位） | 供人工补写问题与答案 | 已生成 |
 
 按任务书要求，缺少人工标注时不得编造真实问题来源。本轮生成的是**待标注队列**，
 记录统一标记 `annotation_status=pending`，不参与任何正式指标计算。
+
+在用户明确要求后，已用火山方舟 `deepseek-v4-1-flash-261017` 根据预填引文生成
+120 条评测集（100 可答 + 20 无答案），自动校验答案逐字落在引文中、无答案独特词
+全库 0 命中，标记为 `llm_verified`。它不是人工核验，但在当前环境下是可复现的
+真实文档基线。报告：[`real_eval_deepseek_v0_5.md`](real_eval_deepseek_v0_5.md)。
 
 队列生成方式（`python -m benchmarks.annotation_queue`）：
 

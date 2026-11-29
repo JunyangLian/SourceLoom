@@ -328,6 +328,7 @@ hit@10 0.705 → 0.861，MRR 0.534 → 0.673；两次快照逐题 `rank`/`top` �
 | [v0_5_baseline.md](v0_5_baseline.md) | 基线分阶段延迟；向量开 126 题 P95 从 4,464 ms 降到 **751 ms** |
 | [shortword_index.md](shortword_index.md) | bigram 短词索引；60 万规模 P95 92.7 ms，真实库回填 +437.9 MB |
 | [real_eval_v0_5.md](real_eval_v0_5.md) | 真实评测指标与失败归因；120 条真实问题待人工标注 |
+| [real_eval_deepseek_v0_5.md](real_eval_deepseek_v0_5.md) | DeepSeek Flash 生成 100 可答 + 20 无答案；hit@1 0.37、hit@10 0.66 |
 | [open_source_study_v0_5.md](open_source_study_v0_5.md) | PageIndex / QMD / MiniRAG / Foundry IQ 源码研究 |
 | [document_hierarchy_v0_5.md](document_hierarchy_v0_5.md) | 章节索引；纯词法消融为负，混合检索下 +3.3 pt 但 P95 +79% |
 | [topic_index_v0_5.md](topic_index_v0_5.md) | 主题索引；覆盖 95.49%，只作浏览/证据辅助 |

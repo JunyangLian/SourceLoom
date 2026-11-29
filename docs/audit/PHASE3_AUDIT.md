@@ -87,12 +87,18 @@ P95 达 3,879 ms；待用户任务结束后补跑确认。
   并新增 `--diagnose`：F01–F15 启发式失败归因 + 深召回复核。
 - 新增 `benchmarks/annotation_queue.py`：从真实库抽取 100 份不同文档，
   预填文件、页码/工作表、字符区间与原文引文，另加 20 条无答案占位，
-  共 120 条待人工补写；队列保存在 `D:/ShiyuanData/evals/real_world_queue.jsonl`，
-  全部标记 `pending`，不计入正式指标。
+  共 120 条；队列保存在 `D:/ShiyuanData/evals/real_world_queue.jsonl`。
+- 按用户要求，新增 `benchmarks/generate_real_eval.py`，用火山方舟
+  `deepseek-v4-1-flash-261017` 根据预填引文生成 100 可答 + 20 无答案，
+  自动校验 `required_facts` 与无答案独特词，标记 `llm_verified`（非人工核验）。
+- 真实集基线：hit@1 0.3700、hit@10 0.6600、Recall@10 0.6600、
+  Evidence Recall@10 0.2100、MRR 0.4722、无答案 0.8000、Fact Coverage 0.3383；
+  失败归因 F06 19 / F04 9 / F08 9 / F05 6 / F12 1，F06 仍是最大失败类型。
 - 回归集 126 题新基线（同快照，`--diagnose`）：
   hit@1 0.5574、hit@10 0.8770、Recall@10 0.7242、MRR 0.6600、无答案 1.0；
-  失败归因 F04 2 / F05 3 / F06 10 / F08 1，F06（排序过低）是最大失败类型。
-- 报告：[`docs/research/real_eval_v0_5.md`](../research/real_eval_v0_5.md)。
+  失败归因 F04 2 / F05 3 / F06 10 / F08 1。
+- 报告：[`docs/research/real_eval_v0_5.md`](../research/real_eval_v0_5.md)、
+  [`docs/research/real_eval_deepseek_v0_5.md`](../research/real_eval_deepseek_v0_5.md)。
 
 ### 2.5 开源研究（Task 15 完成）
 
@@ -222,6 +228,7 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 | `core/shiyuan/evidence.py`、`core/benchmarks/evidence_eval.py` | 证据选择与评测 |
 | `core/tests/test_evidence.py` | 家族去重、预算、项目范围、MCP 证据测试 |
 | `core/benchmarks/real_agent_eval.py` | 真实 Ollama Agent A0/A1/A4/A5 评测 |
+| `core/benchmarks/generate_real_eval.py` | DeepSeek Flash 生成真实评测集 |
 | `core/shiyuan/derived.py`、`core/shiyuan/upgrade.py` | 脏标记、升级补齐 |
 | `core/tests/test_derived.py` | 增量维护、升级补齐测试 |
 | `core/benchmarks/zvec_reliability.py` | Zvec 增量/并发/崩溃恢复测试 |
@@ -249,8 +256,9 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 
 1. Task 12：已完成（60 万实测、真实库回填、126 题集成回归）；待用户任务结束后复跑向量开一列。
 2. Task 13：已完成（stale 过滤、派生缓存核对、项目权限、MCP 越权、分页/家族一致性）。
-3. Task 14：进行中。指标定义、真实评测格式、失败归因与新基线已完成；
-   120 条真实问题待人工标注，未核验前不计入正式结果。
+3. Task 14：已完成指标定义、真实评测格式、失败归因与 126 题基线；
+   120 条真实文档评测集已用 DeepSeek Flash 生成并自动校验（`llm_verified`），
+   人工抽检仍待做。
 4. Task 15：已完成（PageIndex / QMD / MiniRAG / Foundry IQ / LazyGraphRAG 公开资料）。
 5. Task 16：已完成层级构建与章节读取；检索排序消融为负，默认不启用。
 6. Task 17：已完成主题索引与覆盖评测；主题不作为默认检索通道，只提供浏览/覆盖能力。
