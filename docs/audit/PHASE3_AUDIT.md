@@ -11,7 +11,7 @@
 | --- | --- |
 | 最新 Commit | `1bc2255 fix: v0.4.1 修复冷启动首屏数据未加载` |
 | 历史测试 | 后端 322 passed / 前端 21 passed（v0.4.1 交付时） |
-| 当前测试 | 后端 **345 passed**（bigram、stale、越权、分页、评测指标、层级、主题） |
+| 当前测试 | 后端 **350 passed**（bigram、stale、越权、分页、评测指标、层级、主题、实体） |
 | 历史评测报告 | `data/evals/reports/` 共 67 个 JSON（本地，不入库） |
 | 未提交改动 | 本轮 Phase 2.1 工作，见第三节；不是用户遗留改动 |
 | 外部占用 | 用户本地模型评测任务 `training\evaluate_adapter.py` 正在运行，影响大索引构建 |
@@ -124,6 +124,19 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 - MCP 新增只读工具 `list_topics` / `get_topic`，绑定项目时按项目范围重算计数。
 - 报告：[`docs/research/topic_index_v0_5.md`](../research/topic_index_v0_5.md)。
 
+### 2.8 实体与共现关系（Task 18 完成，辅助能力）
+
+- 新增 `shiyuan/entities.py`：确定性识别编号、版本、染色体、学名、文件代号与
+  文件名主题词；保存别名、原文提及与同章节共现关系。
+- 真实库：4,636 个实体、707,180 条提及、9,465 条共现关系；
+  有正文文档覆盖 39.46%（1,839 / 4,661），构建 238.6 s，磁盘 +194.1 MiB。
+- 126 题评测：仅 9 题含显式非主题词实体，Entity Hit@1 0.8889；含编号/版本题
+  2/2 命中。**实体路径不作为默认检索通道**，用于编号查找、引用与关系证据。
+- 本地 NER 对照（200 份文档）：确定性规则 431 个实体 / 0.17s；
+  jieba 词性 627 个 / 5.37s；交集为 0，两者互补，不引入训练型 NER。
+- MCP 新增 `search_entities` / `get_entity`，支持项目隔离与深度 ≤2 的有界遍历。
+- 报告：[`docs/research/entity_index_v0_5.md`](../research/entity_index_v0_5.md)。
+
 ## 三、当前工作区改动（未提交）
 
 | 文件 | 内容 |
@@ -144,7 +157,9 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 | `core/tests/test_sections.py` | 层级、上下文、MCP 章节读取测试 |
 | `core/shiyuan/topics.py`、`core/benchmarks/{build_topics,topic_eval}.py` | 主题索引与评测 |
 | `core/tests/test_topics.py` | 主题构建、稳定 ID、项目范围、MCP 工具测试 |
-| `docs/research/{v0_5_baseline,shortword_index,real_eval_v0_5,open_source_study_v0_5,document_hierarchy_v0_5,topic_index_v0_5}.md` | 新增报告 |
+| `core/shiyuan/entities.py`、`core/benchmarks/{build_entities,entity_eval,ner_compare}.py` | 实体与关系索引 |
+| `core/tests/test_entities.py` | 实体模式、别名、关系、项目范围、MCP 测试 |
+| `docs/research/{v0_5_baseline,shortword_index,real_eval_v0_5,open_source_study_v0_5,document_hierarchy_v0_5,topic_index_v0_5,entity_index_v0_5}.md` | 新增报告 |
 | `docs/V2_IMPROVEMENTS.md` | v2 总结（尚未提交） |
 
 ## 四、可复用模块
@@ -173,6 +188,6 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 4. Task 15：已完成（PageIndex / QMD / MiniRAG / Foundry IQ / LazyGraphRAG 公开资料）。
 5. Task 16：已完成层级构建与章节读取；检索排序消融为负，默认不启用。
 6. Task 17：已完成主题索引与覆盖评测；主题不作为默认检索通道，只提供浏览/覆盖能力。
-7. Task 18：实体与关系索引（确定性实体优先，模型抽取仅离线可选）。
-8. Task 19：结构化查询（Excel/CSV/TSV 字段、条件、计数、排名）。
+7. Task 18：已完成实体与共现关系；编号题精确但覆盖面小，作为引用/关系辅助。
+8. Task 19：结构化查询（Excel/CSV/TSV 字段、条件、计数、排名、交集）。
 9. Task 20–24：证据选择、MCP 增强、真实 Agent Benchmark、增量维护、集成交付。

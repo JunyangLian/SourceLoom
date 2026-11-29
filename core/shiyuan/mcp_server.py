@@ -28,6 +28,7 @@ from typing import Any, BinaryIO
 from . import (__version__, config, db, embeddings, external, families, projects,
                search, store)
 from . import sections as doc_sections
+from . import entities as doc_entities
 from . import topics as doc_topics
 
 SERVER_NAME = "shiyuan-mcp"
@@ -432,6 +433,46 @@ class MCPServer:
                 "annotations": readonly,
             },
             {
+                "name": "search_entities",
+                "title": "Search entities",
+                "description": (
+                    "Search deterministic entities (accessions such as GCA_/PRJNA_/"
+                    "SRR, versions, chromosomes, Latin species names, file codes and "
+                    "repeated filename terms). Returns mentions with page/path. "
+                    "Use get_entity for neighbours and relationship evidence."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 50,
+                                  "default": 10},
+                    },
+                    "required": ["query"],
+                },
+                "annotations": readonly,
+            },
+            {
+                "name": "get_entity",
+                "title": "Read an entity",
+                "description": (
+                    "Return one entity's aliases, original mentions and bounded "
+                    "co-occurrence neighbours (depth 1–2) with evidence snippets."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "entity_id": {"type": "string"},
+                        "depth": {"type": "integer", "minimum": 0, "maximum": 2,
+                                  "default": 1},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 100,
+                                  "default": 20},
+                    },
+                    "required": ["entity_id"],
+                },
+                "annotations": readonly,
+            },
+            {
                 "name": "list_sources",
                 "title": "List authorized sources",
                 "description": (
@@ -641,6 +682,10 @@ class MCPServer:
                 payload = self._list_topics(arguments)
             elif name == "get_topic":
                 payload = self._get_topic(arguments)
+            elif name == "search_entities":
+                payload = self._search_entities(arguments)
+            elif name == "get_entity":
+                payload = self._get_entity(arguments)
             elif name == "list_sources":
                 payload = self._list_sources()
             elif name == "knowledge_stats":
@@ -1082,6 +1127,31 @@ class MCPServer:
                                         project_id=project_id, limit=limit)
         except KeyError as exc:
             raise ToolError("未找到该主题；请先用 list_topics 获取 topic_id") from exc
+
+    def _search_entities(self, args: dict) -> dict:
+        query = _string(args, "query") or ""
+        limit = _integer(args, "limit", 10, 1, 50)
+        project_id = _string(args, "project_id", required=False)
+        project_id, _scope = self._bound_scope(project_id, None)
+        if project_id:
+            self._project(project_id, require_external=True)
+        return doc_entities.search(self.conn, query, limit=limit,
+                                   project_id=project_id)
+
+    def _get_entity(self, args: dict) -> dict:
+        entity_id = _string(args, "entity_id")
+        depth = _integer(args, "depth", 1, 0, 2)
+        limit = _integer(args, "limit", 20, 1, 100)
+        project_id = _string(args, "project_id", required=False)
+        project_id, _scope = self._bound_scope(project_id, None)
+        if project_id:
+            self._project(project_id, require_external=True)
+        try:
+            return doc_entities.get_entity(
+                self.conn, entity_id, project_id=project_id,
+                depth=depth, limit=limit)
+        except KeyError as exc:
+            raise ToolError("未找到该实体；请先用 search_entities 获取 entity_id") from exc
 
     @staticmethod
     def _select_chunks(ext: str, chunks: list[dict]) -> list[dict]:

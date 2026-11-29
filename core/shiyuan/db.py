@@ -260,6 +260,59 @@ CREATE TABLE IF NOT EXISTS topic_documents (
 CREATE INDEX IF NOT EXISTS idx_topic_documents_asset
     ON topic_documents(asset_id);
 
+-- 确定性实体与共现关系：编号、版本、染色体、拉丁名与文件名主题词。
+CREATE TABLE IF NOT EXISTS doc_entities (
+    entity_id     TEXT PRIMARY KEY,
+    kind          TEXT NOT NULL,
+    canonical     TEXT NOT NULL,
+    display       TEXT NOT NULL,
+    mention_count INTEGER NOT NULL DEFAULT 0,
+    doc_count     INTEGER NOT NULL DEFAULT 0,
+    built_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_doc_entities_kind
+    ON doc_entities(kind, doc_count);
+CREATE INDEX IF NOT EXISTS idx_doc_entities_canonical
+    ON doc_entities(canonical);
+
+CREATE TABLE IF NOT EXISTS doc_entity_aliases (
+    alias     TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    PRIMARY KEY (alias, entity_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_doc_entity_aliases_entity
+    ON doc_entity_aliases(entity_id);
+
+CREATE TABLE IF NOT EXISTS doc_entity_mentions (
+    entity_id   TEXT NOT NULL,
+    asset_id    TEXT NOT NULL,
+    chunk_id    TEXT NOT NULL,
+    page        INTEGER,
+    section_id  TEXT,
+    char_offset INTEGER,
+    PRIMARY KEY (entity_id, chunk_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_doc_entity_mentions_asset
+    ON doc_entity_mentions(asset_id);
+CREATE INDEX IF NOT EXISTS idx_doc_entity_mentions_entity
+    ON doc_entity_mentions(entity_id);
+
+-- 无向共现关系按 (src < dst) 存一份；遍历时双向查询。
+CREATE TABLE IF NOT EXISTS doc_entity_relations (
+    src_entity_id TEXT NOT NULL,
+    dst_entity_id TEXT NOT NULL,
+    weight        INTEGER NOT NULL DEFAULT 1,
+    doc_count     INTEGER NOT NULL DEFAULT 1,
+    sample_chunk_id TEXT,
+    PRIMARY KEY (src_entity_id, dst_entity_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_doc_entity_relations_dst
+    ON doc_entity_relations(dst_entity_id);
+
 -- M4：回答设置（提供商、模型、密钥等）。密钥只在本机数据库里，接口永不回显。
 CREATE TABLE IF NOT EXISTS app_settings (
     key   TEXT PRIMARY KEY,

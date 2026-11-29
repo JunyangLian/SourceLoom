@@ -94,7 +94,7 @@ def test_tools_list_exposes_readonly_tools(server):
         "list_projects", "get_project", "search_assets", "get_evidence",
         "get_document_family", "list_document_families", "compare_versions",
         "get_related_documents", "get_source_status", "list_sections", "get_section",
-        "list_topics", "get_topic",
+        "list_topics", "get_topic", "search_entities", "get_entity",
     }
     assert tools["search_knowledge"]["annotations"]["readOnlyHint"] is True
     assert "query" in tools["search_knowledge"]["inputSchema"]["required"]
