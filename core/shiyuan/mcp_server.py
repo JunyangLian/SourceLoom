@@ -29,6 +29,7 @@ from . import (__version__, config, db, embeddings, external, families, projects
                search, store)
 from . import sections as doc_sections
 from . import entities as doc_entities
+from . import structured as doc_structured
 from . import topics as doc_topics
 
 SERVER_NAME = "shiyuan-mcp"
@@ -473,6 +474,71 @@ class MCPServer:
                 "annotations": readonly,
             },
             {
+                "name": "query_table",
+                "title": "Query a spreadsheet or CSV",
+                "description": (
+                    "Filter, count, rank or aggregate one Excel/CSV/TSV table by field "
+                    "names. Returns scanned-row coverage; never present the result as "
+                    "a whole-library total. Use search_knowledge to find the file first."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "location_id": {"type": "string"},
+                        "path": {"type": "string"},
+                        "sheet": {"type": "string",
+                                  "description": "Worksheet name for Excel files."},
+                        "select": {"type": "array", "items": {"type": "string"}},
+                        "filters": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "field": {"type": "string"},
+                                    "op": {"type": "string",
+                                           "description": "eq/ne/gt/ge/lt/le/contains/in"},
+                                    "value": {},
+                                },
+                                "required": ["field", "value"],
+                            },
+                        },
+                        "group_by": {"type": "string"},
+                        "aggregate": {"type": "string",
+                                      "description": "count/count_distinct/sum/avg/min/max"},
+                        "order_by": {"type": "string"},
+                        "order": {"type": "string", "enum": ["asc", "desc"],
+                                  "default": "desc"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 1000,
+                                  "default": 100},
+                    },
+                    "anyOf": [{"required": ["location_id"]}, {"required": ["path"]}],
+                },
+                "annotations": readonly,
+            },
+            {
+                "name": "intersect_tables",
+                "title": "Intersect two table columns",
+                "description": (
+                    "Return the set intersection of one field from two tables, with "
+                    "distinct counts and row coverage for each side."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "location_a": {"type": "string"},
+                        "field_a": {"type": "string"},
+                        "location_b": {"type": "string"},
+                        "field_b": {"type": "string"},
+                        "sheet_a": {"type": "string"},
+                        "sheet_b": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 1000,
+                                  "default": 100},
+                    },
+                    "required": ["location_a", "field_a", "location_b", "field_b"],
+                },
+                "annotations": readonly,
+            },
+            {
                 "name": "list_sources",
                 "title": "List authorized sources",
                 "description": (
@@ -686,6 +752,10 @@ class MCPServer:
                 payload = self._search_entities(arguments)
             elif name == "get_entity":
                 payload = self._get_entity(arguments)
+            elif name == "query_table":
+                payload = self._query_table(arguments)
+            elif name == "intersect_tables":
+                payload = self._intersect_tables(arguments)
             elif name == "list_sources":
                 payload = self._list_sources()
             elif name == "knowledge_stats":
@@ -1152,6 +1222,46 @@ class MCPServer:
                 depth=depth, limit=limit)
         except KeyError as exc:
             raise ToolError("未找到该实体；请先用 search_entities 获取 entity_id") from exc
+
+    def _query_table(self, args: dict) -> dict:
+        location = self._resolve_location(args)
+        self._ensure_visible(location["asset_id"])
+        try:
+            return doc_structured.query_table(
+                self.conn,
+                location_id=location["location_id"],
+                sheet=_string(args, "sheet", required=False),
+                select=args.get("select") or None,
+                filters=args.get("filters") or None,
+                group_by=_string(args, "group_by", required=False),
+                aggregate=_string(args, "aggregate", required=False),
+                order_by=_string(args, "order_by", required=False),
+                order=_string(args, "order", required=False) or "desc",
+                limit=_integer(args, "limit", 100, 1, 1000),
+            )
+        except doc_structured.StructuredError as exc:
+            raise ToolError(str(exc)) from exc
+
+    def _intersect_tables(self, args: dict) -> dict:
+        location_a = self._resolve_location(
+            {"location_id": _string(args, "location_a")})
+        location_b = self._resolve_location(
+            {"location_id": _string(args, "location_b")})
+        self._ensure_visible(location_a["asset_id"])
+        self._ensure_visible(location_b["asset_id"])
+        try:
+            return doc_structured.intersect_tables(
+                self.conn,
+                location_a=location_a["location_id"],
+                field_a=_string(args, "field_a"),
+                location_b=location_b["location_id"],
+                field_b=_string(args, "field_b"),
+                sheet_a=_string(args, "sheet_a", required=False),
+                sheet_b=_string(args, "sheet_b", required=False),
+                limit=_integer(args, "limit", 100, 1, 1000),
+            )
+        except doc_structured.StructuredError as exc:
+            raise ToolError(str(exc)) from exc
 
     @staticmethod
     def _select_chunks(ext: str, chunks: list[dict]) -> list[dict]:
