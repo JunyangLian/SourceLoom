@@ -174,6 +174,14 @@ def test_custom_synonyms_are_used(conn, tmp_path):
     assert hits["items"][0]["name"] == "记录.md"
 
 
+def test_chromosome_and_gene_expand_to_english_table_columns():
+    """中文问题要能命中英文表头/文件名：染色体→chr、基因→gene。"""
+    analysis = query.analyze("基因ID 和染色体编号")
+
+    assert "gene" in analysis["variants"]
+    assert "chr" in analysis["variants"]
+
+
 def test_long_run_3gram_does_not_shadow_core_word():
     """长句切出的 3-gram 是跨词噪声，不能把真正的 2 字核心词挤出语义单元。"""
     analysis = query.analyze("引物设计产生了多少对引物")
