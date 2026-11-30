@@ -8,7 +8,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**401 passed / 3 deselected（共 404）**；
+- 后端测试：**402 passed / 3 deselected（共 405）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -118,6 +118,8 @@
 - 阈值校准（开发集选、测试集验）：margin 0.94 时测试集 Precision 1.0 但
   Recall 0.1304（默认 margin 0 时 P 0.8214 / R 1.0）；独立 44 为 P 1.0 /
   R 0.8571；95% 精度只能靠拒绝约 87% 支持证据换来，不可用；
+- 规则 + NLI 组合在真实测试 53 上 P/R/F1 均为 1.0，但这是负例构造偏差
+  （数字/年份改写）+ 正例复制，不能作为证据；独立 44 为 P 1.0 / R 0.9048；
 - 内嵌 Provider 门禁：`core/shiyuan/embedded.py` 接入 `/api/intelligence`；
   生产要求 production + Precision ≥ 0.95 + 人工 Gold + LICENSE + 校验和。
   当前探针模型打包后 `production_ready=false`（缺 LICENSE、experimental、

@@ -75,6 +75,14 @@ def evaluate_at(rows: list[dict], margin: float) -> dict:
     return {**base._metrics(scored), "margin": margin}
 
 
+def hybrid_at(rows: list[dict], det_rows: list[dict], margin: float) -> dict:
+    scored = [{**row, "pred": int(
+        bool(det["pred"]) and row["entail_prob"]
+        - row["contradiction_prob"] >= margin)}
+        for row, det in zip(rows, det_rows)]
+    return {**base._metrics(scored), "margin": margin}
+
+
 def run(models: Path, model: Path, atoms: Path, *,
         threads: int = 4) -> dict:
     atoms_rows = [json.loads(line) for line in
@@ -93,6 +101,10 @@ def run(models: Path, model: Path, atoms: Path, *,
 
     dev_sweep = sweep(dev)
     chosen = select(dev_sweep)
+    test_det = evidence.deterministic(test_pairs)
+    indep_det = [{"label": label,
+                  "pred": base.deterministic(independent.DOCS[doc], claim)[0]}
+                 for doc, claim, label, _ in independent.PAIRS]
     return {
         "model": str(model),
         "dev_pairs": len(dev),
@@ -100,10 +112,14 @@ def run(models: Path, model: Path, atoms: Path, *,
         "independent_pairs": len(indep),
         "dev": {"chosen": chosen, "default": evaluate_at(dev, 0.0)},
         "test": {"at_chosen": evaluate_at(test, chosen["margin"]),
-                 "default": evaluate_at(test, 0.0)},
+                 "default": evaluate_at(test, 0.0),
+                 "hybrid_default": hybrid_at(test, test_det, 0.0),
+                 "hybrid_chosen": hybrid_at(test, test_det, chosen["margin"])},
         "independent": {
             "at_chosen": evaluate_at(indep, chosen["margin"]),
-            "default": evaluate_at(indep, 0.0)},
+            "default": evaluate_at(indep, 0.0),
+            "hybrid_default": hybrid_at(indep, indep_det, 0.0),
+            "hybrid_chosen": hybrid_at(indep, indep_det, chosen["margin"])},
         "dev_curve": [{"margin": row["margin"],
                        "precision": row["precision"],
                        "recall": row["recall"], "f1": row["f1"]}
@@ -134,11 +150,21 @@ def _report(path: Path, result: dict) -> None:
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for name, data in (("默认", result["test"]["default"]),
-                       ("校准", result["test"]["at_chosen"])):
+                       ("校准", result["test"]["at_chosen"]),
+                       ("规则+NLI 默认", result["test"]["hybrid_default"]),
+                       ("规则+NLI 校准", result["test"]["hybrid_chosen"])):
         lines.append(
             f"| {name} | {data['margin']} | {data['accuracy']} | "
             f"{data['precision']} | {data['recall']} | {data['f1']} | "
             f"{data['fp']} | {data['fn']} |")
+    hybrid = result["test"]["hybrid_default"]
+    if hybrid["precision"] == 1.0 and hybrid["recall"] == 1.0:
+        lines.extend([
+            "",
+            "**注意：组合策略在测试集 1.0 是构造偏差**——真实负例由数字/年份改写，"
+            "确定性规则天然能拒；正例又是引文复制。不能据此宣称生产可用，"
+            "也不能说明模型学会了语义核验。",
+        ])
     lines.extend([
         "",
         "## 独立 44（开发集阈值迁移）",
@@ -147,7 +173,11 @@ def _report(path: Path, result: dict) -> None:
         "| --- | ---: | ---: | ---: | ---: | ---: |",
     ])
     for name, data in (("默认", result["independent"]["default"]),
-                       ("校准", result["independent"]["at_chosen"])):
+                       ("校准", result["independent"]["at_chosen"]),
+                       ("规则+NLI 默认",
+                        result["independent"]["hybrid_default"]),
+                       ("规则+NLI 校准",
+                        result["independent"]["hybrid_chosen"])):
         lines.append(
             f"| {name} | {data['margin']} | {data['accuracy']} | "
             f"{data['precision']} | {data['recall']} | {data['f1']} |")
