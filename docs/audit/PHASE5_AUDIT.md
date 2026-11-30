@@ -417,4 +417,37 @@ python -m benchmarks.agent_eval `
   - 30 条人工抽检清单仍为 LLM 预检，没有人工确认；
   - 开发集 **0** 题含 ≥2 条 `gold_evidence`，“多来源”不等于“多证据 Gold”；
   - 合成无答案题与规则同源，不能替代独立人工无答案测试；
-- 报告：[`frozen_splits_v0_7.md`](../benchmarks/frozen_splits_v0_7.md)。
+- 报告：[`frozen_splits_v0_7.md`](../benchmarks/frozen_splits_v0_7.md)；
+- 冻结回归集 K0（126 题，本机活库，未复制快照）：
+  hit@1 **0.5738**、hit@10 **0.8770**、Recall@10 0.7183、MRR **0.6741**、
+  无答案 **1.0**、P50 793 ms、P95 2,652 ms；
+  与 v0.5.5 记录的 0.5738 / 0.8770 / 0.6753 一致，
+  说明 Task 48 的性能优化没有造成可观测的召回退化。
+  逐题 JSON：`D:/ShiyuanData/evals/baseline_v0_7/frozen_regression_k0_v0_7.json`。
+
+### Task 50
+
+- 新增 `core/benchmarks/three_mode_eval.py` 与 `core/tests/test_three_mode_eval.py`：
+  自建 8 篇受控文本（无用户资料），统一 10 个知识管理任务；
+- Standalone（确定性）实测：
+
+  | 任务 | F1 | 说明 |
+  | --- | ---: | --- |
+  | numeric_fact | 1.00 | measurement 原子，含冲突值 |
+  | deduplication | 1.00 | 文档家族归并 |
+  | conflict_analysis | 1.00 | Pack 冲突检测 |
+  | knowledge_page | 1.00 | 章节覆盖与引用率 1.0 |
+  | query_constraint | 1.00 | 主体/谓词/年份/限定条件 |
+  | 文档分类 / 主题标签 / 限定条件 / 方法 / 关系 | — | 目前没有确定性实现 |
+
+- Local：Ollama 已安装 `qwen2.5-coder:3b-local`，但本机 GPU 正被 QLoRA 训练占用，
+  45 s 探测未返回；空闲时单次 28 Token 调用约 107 s。全量任务标记 **untested**；
+- External：配置的智谱 `glm-5.3-flashx` 探测返回 **HTTP 429**（限流或额度），
+  未执行任务，标记 **untested**；只记录状态码，不记录密钥；
+- 配置不一致：应用设置里 `provider=ollama` 但 `base_url` 指向云端；
+  评测按 OpenAI 协议覆盖 provider 才完成探测，设置页需要修正（Task 57）；
+- Mock 验证：`tests/test_three_mode_eval.py` 覆盖调用、JSON 解析、集合 F1、
+  Token 统计与策略判定链路，**Mock 分数不代表模型质量**；
+- 当前策略表（只由实测决定）：数值事实、去重、冲突、知识页、查询约束
+  → `deterministic_preferred`；其余 → `insufficient_evidence`；
+- 报告：[`three_modes_task50_v0_7.md`](../benchmarks/three_modes_task50_v0_7.md)。

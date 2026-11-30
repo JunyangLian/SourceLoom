@@ -73,7 +73,22 @@
       "backend_total": 362,
       "backend_passed": 359,
       "note": "Task 49 新增 5 项冻结切分/泄露检查测试"
+    },
+    "post_task50": {
+      "backend_total": 367,
+      "backend_passed": 364,
+      "note": "Task 50 新增 5 项三模式确定性/Mock 链路测试"
     }
+  },
+  "frozen_regression_k0": {
+    "dataset": "D:/ShiyuanData/evals/frozen_v0_7/regression_126.jsonl",
+    "hit@1": 0.5738,
+    "hit@10": 0.877,
+    "mrr": 0.6741,
+    "no_answer_accuracy": 1.0,
+    "latency_p50_ms": 793.2,
+    "latency_p95_ms": 2651.8,
+    "note": "与历史 126 题基线一致；证明 Task 48 性能优化未造成召回退化"
   },
   "performance": {
     "knowledge_pack_profile": {

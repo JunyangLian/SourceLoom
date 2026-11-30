@@ -250,7 +250,7 @@ core/                 Knowledge Core（Python + FastAPI + SQLite）
                       knowledge_atoms · knowledge_pack · intelligence · evidence
                       projects · query · retrieval · families · entities · topics
                       external · mcp_server · inventory · maintenance · upgrade · api
-  tests/              362 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线 / 冻结切分）
+  tests/              367 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线 / 冻结切分 / 三模式）
   benchmarks/         目录级扫描、三模式与知识飞轮基准
 desktop/              Tauri v2 + React + TypeScript
   src/                检索 · 知识库 · 数据 · 项目（含外部接口）· 更新 五个模块
@@ -329,7 +329,7 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q -m "not libreoffice"   # 359 passed / 3 deselected（LibreOffice 用 -m libreoffice 单独跑）
+cd core; python -m pytest -q -m "not libreoffice"   # 364 passed / 3 deselected（LibreOffice 用 -m libreoffice 单独跑）
 cd desktop; npm test                  # 17 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
@@ -417,3 +417,4 @@ md 提取全流程评测（真实库 13,012 资产 / 12 道真实问答对，逐
 - [docs/benchmarks/agent_e2e_v0_7.md](docs/benchmarks/agent_e2e_v0_7.md) — v0.7 A4–A7 对照
 - [docs/benchmarks/knowledge_pack_perf_v0_7.md](docs/benchmarks/knowledge_pack_perf_v0_7.md) — Knowledge Pack 分阶段性能
 - [docs/benchmarks/frozen_splits_v0_7.md](docs/benchmarks/frozen_splits_v0_7.md) — 冻结数据集划分与泄露检查
+- [docs/benchmarks/three_modes_task50_v0_7.md](docs/benchmarks/three_modes_task50_v0_7.md) — 三模式对照与模型阻塞记录
