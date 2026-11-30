@@ -39,11 +39,13 @@
 | 项目 | 结果 |
 | --- | --- |
 | `test_mcp.py` 新增 | 4 项：知识包结构、essential 档位、写开关默认关闭、开启后候选不晋升 + 幂等 |
-| 全量 | 见本次提交后的测试汇总（3 项 LibreOffice 环境用例除外） |
+| 全量 | 后端 333 passed / 3 deselected（共 336，3 项 LibreOffice 环境用例除外） |
+| MCP 工具数 | 默认 23；`SHIYUAN_MCP_ALLOW_WRITE=1` 时 24；essential 5 |
 
 ## 五、限制
 
 - 尚未实现候选提交频率限制、字段长度上限与管理员审核页；
 - 审计仅记录在 `knowledge_candidates`（source / agent / request_id / status / reason），
   没有独立审计表与使用情况统计；
-- 未做 Agent 同题对照（Task 40）。
+- 未做真实 Agent 同题对照（A6/A7 的确定性对照见 `agent_benchmark_v0_6.md`，
+  真实模型档标记 untested）。

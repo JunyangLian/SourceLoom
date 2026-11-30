@@ -51,7 +51,9 @@ PRESETS: dict[str, dict[str, Any]] = {
 TRANSPORT_LABEL = {"mcp": "MCP · stdio", "http": "HTTP API"}
 HTTP_ENDPOINTS = [
     {"method": "GET", "path": "/api/search?q=...", "description": "检索文件名、路径与正文"},
-    {"method": "POST", "path": "/api/ask", "description": "基于已建库内容回答问题"},
+    {"method": "GET", "path": "/api/knowledge/pack?q=...", "description": "知识包：事实、原文与证据"},
+    {"method": "GET", "path": "/api/knowledge/page", "description": "模板化知识页"},
+    {"method": "GET", "path": "/api/intelligence", "description": "三模式 Provider 与项目隐私状态"},
     {"method": "GET", "path": "/api/sources", "description": "列出授权数据源"},
     {"method": "GET", "path": "/api/stats", "description": "知识库覆盖率与维护状态"},
 ]

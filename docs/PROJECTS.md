@@ -71,7 +71,8 @@ external_clients(..., project_id)                 -- 令牌绑定的项目
   - 传入其他 `project_id` 直接报错，`scope=global` 不能把普通项目越权到全局；
   - `get_document_text`、`get_evidence`、`get_related_documents`、文档家族与版本对比
     都会校验资产是否在分享范围内。
-- HTTP 外部令牌同样按项目限权：`/api/search`、`/api/ask`、`/api/sources`、`/api/stats`
+- HTTP 外部令牌同样按项目限权：`/api/search`、`/api/knowledge/pack`、
+  `/api/knowledge/page`、`/api/intelligence`、`/api/sources`、`/api/stats`
   只看到绑定项目；不能读取 `/api/events`、`/api/jobs`、外部连接配置或修改接口。
 - 桌面端本机令牌不受项目限制，仍可管理全部项目。
 
@@ -159,7 +160,9 @@ external_clients(..., project_id)                 -- 令牌绑定的项目
 | GET | `/api/projects/{id}/knowledge` | 项目内摘要 / 实体 / 关系 / FAQ |
 | GET | `/api/assets` | 全局资产库，`unassigned=1` 只看未归属文件 |
 | GET | `/api/search` | 新增 `project_id`、`scope`，返回 `scope` |
-| POST | `/api/ask` · `/api/ask/stream` | 新增 `project_id`、`scope`，回答附带实际使用范围 |
+| GET | `/api/knowledge/pack` | 按项目范围返回事实、原文陈述、证据、关联对象与缺口 |
+| GET | `/api/knowledge/page` | 按项目范围生成模板化知识页 |
+| GET | `/api/intelligence` | 当前三模式 Provider、能力矩阵与项目隐私状态 |
 
 桌面端的项目操作与 MCP 使用同一组 Core 函数，不存在第二套检索或权限逻辑。
 
@@ -179,6 +182,8 @@ external_clients(..., project_id)                 -- 令牌绑定的项目
 | `get_related_documents` | 同一家族的其他版本，以及同项目内的其他资料 |
 | `compare_versions` | 家族内两个版本的段落差异 |
 | `get_source_status` | 数据源扫描与覆盖状态 |
+| `get_knowledge_pack` | 项目范围内的知识包：事实、原文陈述、证据、关联对象与缺口 |
+| `submit_knowledge_candidate` | 提交带逐字引文的候选知识；默认关闭，需 `SHIYUAN_MCP_ALLOW_WRITE=1` |
 
 权限：
 
@@ -187,6 +192,7 @@ external_clients(..., project_id)                 -- 令牌绑定的项目
   全局项目固定为 `global`；
 - `get_document_text` / `get_evidence` / 家族 / 版本对比都会校验资产是否在分享范围内；
 - MCP 默认只读；项目创建、删除与文件夹管理保留在桌面端；
+  候选知识提交需显式开启写权限，且只进入 `pending_review`；
 - 返回项带 `project_membership` 与 `scope`，证据保留 `location_id` / `path` / 页码，可回到原件核对。
 
 未来的 Privacy Gateway 入口固定在「检索结果 → 项目权限检查 → 数据分类 → 脱敏 → MCP 输出」
@@ -194,12 +200,14 @@ external_clients(..., project_id)                 -- 令牌绑定的项目
 
 ## 6. 数据库迁移
 
-- `SCHEMA_VERSION = 3`；没有 `schema_version` 记录但有 `app_settings` 的旧库视为 v1。
+- `SCHEMA_VERSION = 4`；没有 `schema_version` 记录但有 `app_settings` 的旧库视为 v1。
 - 升级前自动在线备份为同目录 `shiyuan.bak-YYYYmmdd-HHMMSS.db`，重复执行 `init_db` 不会重复备份。
 - 迁移只执行 `CREATE TABLE IF NOT EXISTS`、`ALTER TABLE ADD COLUMN` 与补数据，不删除、不改写旧表：
   - `projects.kind`：区分全局项目与普通项目；
   - `external_clients.project_id`：历史连接自动归入全局项目；
-  - `chunk_embeddings.asset_id`：从 `chunks` 回填，项目统计与范围过滤不再回表读 570MB 向量。
+  - `chunk_embeddings.asset_id`：从 `chunks` 回填，项目统计与范围过滤不再回表读 570MB 向量；
+  - v4 新增 `knowledge_atoms`、`knowledge_atom_evidence`、`knowledge_candidates`、
+    `knowledge_atom_assets`，旧库启动后后台分批抽取，不阻塞核心启动。
 - 新增列的索引在补列之后创建，旧库也能安全升级。
 - 历史资产默认不归属任何普通项目；原有 FTS / Chunk / Embedding / 摘要 / 家族全部复用。
 - 真实库（13,012 资产 / 382,678 chunk / 138,639 向量）v2 → v3 迁移耗时约 52 秒，

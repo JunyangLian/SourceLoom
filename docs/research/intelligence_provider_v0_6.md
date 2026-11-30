@@ -20,9 +20,9 @@
 
 ### 1.2 项目隐私（Task 34）
 
-- 修复审计发现的越权：`/api/ask` 选云端模型时，如果绑定项目 `privacy_policy=local_only`，
+- 修复审计发现的越权：旧 `/api/ask` 选云端模型时，如果绑定项目 `privacy_policy=local_only`，
   直接拒绝；未指定项目时，只要本次证据涉及 local_only 项目资产，也拒绝。
-  Ollama/本地模型不受影响。
+  Ollama/本地模型不受影响。Chat 已在 v0.6 退出，但知识增强沿用同一隐私策略。
 - `intelligence.resolve` 同样按项目策略降级：外部模型在 local_only 项目下不可用；
   若同时配置了本地模型，则降级为 `local`，否则为 `none`。
 
