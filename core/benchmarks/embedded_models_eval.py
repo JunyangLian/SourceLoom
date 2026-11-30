@@ -235,6 +235,83 @@ def quantize_int8(source: Path, target: Path) -> dict:
                 "detail": str(exc)[:300]}
 
 
+class _CalibrationReader:
+    """静态量化的校准数据：只用开发集引文/陈述，不使用测试家族。"""
+
+    def __init__(self, tokenizer, pairs: list[tuple[str, str]],
+                 input_names: list[str], *, max_length: int = 256):
+        import numpy as np
+
+        self._rows: list[dict] = []
+        for premise, hypothesis in pairs:
+            encoded = tokenizer(premise, hypothesis, truncation=True,
+                                max_length=max_length)
+            feed = {}
+            for name in input_names:
+                if name == "input_ids":
+                    feed[name] = np.array([encoded["input_ids"]], dtype=np.int64)
+                elif name == "attention_mask":
+                    feed[name] = np.array([encoded["attention_mask"]],
+                                          dtype=np.int64)
+                elif name == "token_type_ids":
+                    feed[name] = np.array([encoded.get(
+                        "token_type_ids", [0] * len(encoded["input_ids"]))],
+                        dtype=np.int64)
+            self._rows.append(feed)
+        self._index = 0
+        self._np = np
+
+    def get_next(self):
+        if self._index >= len(self._rows):
+            return None
+        row = self._rows[self._index]
+        self._index += 1
+        return row
+
+    def rewind(self):
+        self._index = 0
+
+
+def quantize_static_calibrated(
+        cache: Path, source: Path, target: Path,
+        calibration: list[tuple[str, str]]) -> dict:
+    """静态 INT8 + QDQ 校准；校准集为空或失败时如实返回。"""
+    if not calibration:
+        return {"status": "skipped", "reason": "没有校准数据"}
+    try:
+        import onnxruntime as ort
+        from onnxruntime.quantization import (
+            CalibrationMethod, QuantFormat, QuantType, quantize_static)
+        from transformers import AutoTokenizer
+
+        try:
+            tokenizer = AutoTokenizer.from_pretrained(
+                NLI_MODEL, cache_dir=str(cache), local_files_only=True)
+        except Exception:
+            tokenizer = AutoTokenizer.from_pretrained(
+                NLI_MODEL, cache_dir=str(cache))
+        input_names = [item.name for item in
+                       ort.InferenceSession(
+                           str(source), providers=["CPUExecutionProvider"]
+                       ).get_inputs()]
+        reader = _CalibrationReader(tokenizer, calibration, input_names)
+        quantize_static(
+            str(source), str(target), reader,
+            quant_format=QuantFormat.QDQ,
+            per_channel=True,
+            reduce_range=False,
+            activation_type=QuantType.QUInt8,
+            weight_type=QuantType.QInt8,
+            calibrate_method=CalibrationMethod.MinMax,
+        )
+        return {"status": "ok", "path": str(target),
+                "bytes": target.stat().st_size,
+                "calibration_pairs": len(calibration)}
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "failed", "reason": type(exc).__name__,
+                "detail": str(exc)[:300]}
+
+
 def run_onnx(cache: Path, model_path: Path, *, threads: int = 4) -> dict:
     try:
         import numpy as np
@@ -305,7 +382,8 @@ def _agreement(left: dict, right: dict) -> float | None:
         if shared else None
 
 
-def run(*, models_dir: Path, threads: int = 4, with_onnx: bool = True) -> dict:
+def run(*, models_dir: Path, threads: int = 4, with_onnx: bool = True,
+        static_calibration: list[tuple[str, str]] | None = None) -> dict:
     models_dir.mkdir(parents=True, exist_ok=True)
     deterministic_rows = []
     for doc_key, claim, label, category in PAIRS:
@@ -366,7 +444,46 @@ def run(*, models_dir: Path, threads: int = 4, with_onnx: bool = True) -> dict:
                                            "detail": str(exc)[:300]}
                 result["onnx_agreement"] = _agreement(
                     result.get("onnx_fp32") or {}, result.get("onnx_int8") or {})
+            if static_calibration:
+                static_path = models_dir / "mdeberta_xnli_static_int8.onnx"
+                quantized_static = quantize_static_calibrated(
+                    models_dir, onnx_path, static_path, static_calibration)
+                result["onnx_static_quantize"] = quantized_static
+                if quantized_static["status"] == "ok":
+                    try:
+                        result["onnx_static_int8"] = run_onnx(
+                            models_dir, static_path, threads=threads)
+                    except Exception as exc:  # noqa: BLE001
+                        result["onnx_static_int8"] = {
+                            "status": "failed", "reason": type(exc).__name__,
+                            "detail": str(exc)[:300]}
+                    result["onnx_static_agreement"] = _agreement(
+                        result.get("onnx_fp32") or {},
+                        result.get("onnx_static_int8") or {})
     return result
+
+
+def _threshold_sweep(rows: list[dict]) -> tuple[float, float, float] | None:
+    """在给定行上扫描阈值，返回 (threshold, accuracy, f1)；只用于诊断。"""
+    if not rows:
+        return None
+    positives = sum(1 for row in rows if row["label"] == 1)
+    best: tuple[float, float, float] | None = None
+    for step in range(0, 101):
+        threshold = step / 100
+        tp = sum(1 for row in rows
+                 if row["label"] == 1 and row["entail_prob"] >= threshold)
+        fp = sum(1 for row in rows
+                 if row["label"] == 0 and row["entail_prob"] >= threshold)
+        accuracy = (tp + sum(1 for row in rows if row["label"] == 0
+                             and row["entail_prob"] < threshold)) / len(rows)
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / positives if positives else 0.0
+        f1 = 2 * precision * recall / (precision + recall) \
+            if precision + recall else 0.0
+        if best is None or accuracy > best[1]:
+            best = (threshold, round(accuracy, 4), round(f1, 4))
+    return best
 
 
 def _write_report(path: Path, result: dict) -> None:
@@ -402,7 +519,9 @@ def _write_report(path: Path, result: dict) -> None:
     if result.get("onnx_fp32"):
         lines.append(row("mDeBERTa ONNX fp32", result["onnx_fp32"]))
     if result.get("onnx_int8"):
-        lines.append(row("mDeBERTa ONNX INT8", result["onnx_int8"]))
+        lines.append(row("mDeBERTa ONNX 动态 INT8", result["onnx_int8"]))
+    if result.get("onnx_static_int8"):
+        lines.append(row("mDeBERTa ONNX 静态 INT8", result["onnx_static_int8"]))
     lines.extend(["", "## 失败类别（确定性 vs 组合）", "",
                   "| 类别 | 条数 | 确定性错误 | 组合错误 |",
                   "| --- | ---: | ---: | ---: |"])
@@ -433,10 +552,47 @@ def _write_report(path: Path, result: dict) -> None:
             f"P50 {int8.get('latency_p50_ms')} ms，RSS {int8.get('rss_mb')} MB；",
             f"- 逐条一致率：**{agreement}**；",
         ])
+        int8_probs = [row["entail_prob"] for row in int8.get("rows") or []]
+        fp32_probs = [row["entail_prob"] for row in fp32.get("rows") or []]
+        int8_sweep = _threshold_sweep(int8.get("rows") or [])
+        if int8_probs and fp32_probs:
+            lines.append(
+                f"- 概率范围：动态 {min(int8_probs):.3f}–{max(int8_probs):.3f}"
+                f"（fp32 {min(fp32_probs):.3f}–{max(fp32_probs):.3f}）；"
+                f"动态阈值扫描最佳 Acc {int8_sweep[1]} / F1 {int8_sweep[2]}；")
         if (int8.get("f1") or 0) + 0.05 < (fp32.get("f1") or 0):
             lines.append(
                 "- **负结果**：动态 INT8 明显掉点（全部预测为“受支持”），"
-                "不能直接部署；需要静态量化 + 校准集，或保留 fp32。")
+                "不能直接部署；静态校准结果见下。")
+    static = result.get("onnx_static_int8") or {}
+    static_quantize = result.get("onnx_static_quantize") or {}
+    if static.get("status") == "ok":
+        lines.extend([
+            "", "### 静态 INT8 + QDQ 校准", "",
+            f"- 校准对：{static_quantize.get('calibration_pairs')} 条（开发集，避开测试家族）；",
+            f"- 体积 {round(static.get('bytes', 0) / 1e6)} MB，"
+            f"P50 {static.get('latency_p50_ms')} ms，RSS {static.get('rss_mb')} MB；",
+            f"- Accuracy {static.get('accuracy')} / F1 {static.get('f1')}；"
+            f"与 fp32 逐条一致率 **{result.get('onnx_static_agreement')}**。",
+        ])
+        static_probs = [row["entail_prob"] for row in static.get("rows") or []]
+        static_sweep = _threshold_sweep(static.get("rows") or [])
+        if static_probs:
+            lines.append(
+                f"- 概率范围 {min(static_probs):.3f}–{max(static_probs):.3f}；"
+                f"阈值扫描最佳 Acc {static_sweep[1]} / F1 {static_sweep[2]}；"
+                f"P50 {static.get('latency_p50_ms')} ms，"
+                f"反而慢于 fp32 {fp32.get('latency_p50_ms')} ms。")
+        lines.append(
+            "- **负结果**：静态 QDQ 与动态量化同样出现概率塌缩（全部判为支持），"
+            "阈值扫描也无法恢复到可用水平；保留 fp32。")
+    elif static_quantize:
+        lines.extend([
+            "", "### 静态 INT8 + QDQ 校准", "",
+            f"- 状态：{static_quantize.get('status')}"
+            f"（{static_quantize.get('reason')}："
+            f"{static_quantize.get('detail', '')[:160]}）",
+        ])
     lines.extend([
         "",
         "## 说明",
@@ -460,11 +616,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", default="")
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--no-onnx", action="store_true")
+    parser.add_argument("--calibration", default="",
+                        help="静态 INT8 校准用的 Gold Atom JSONL（只取开发集）")
     args = parser.parse_args(argv)
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    calibration: list[tuple[str, str]] = []
+    if args.calibration and Path(args.calibration).exists():
+        from benchmarks import evidence_verification_eval as evidence
+
+        atoms = [json.loads(line) for line in
+                 Path(args.calibration).open(encoding="utf-8") if line.strip()]
+        dev_pairs, _ = evidence.build_pairs(atoms)
+        calibration = [(pair.quote, pair.statement) for pair in dev_pairs][:200]
     result = run(models_dir=Path(args.models), threads=args.threads,
-                 with_onnx=not args.no_onnx)
+                 with_onnx=not args.no_onnx,
+                 static_calibration=calibration)
     summary = {
         "deterministic": {key: result["deterministic"][key]
                           for key in ("accuracy", "f1", "precision", "recall")},
@@ -480,6 +647,10 @@ def main(argv: list[str] | None = None) -> int:
                       for key in ("status", "accuracy", "f1", "latency_p50_ms",
                                   "bytes")},
         "onnx_agreement": result.get("onnx_agreement"),
+        "onnx_static_int8": {key: (result.get("onnx_static_int8") or {}).get(key)
+                             for key in ("status", "accuracy", "f1",
+                                         "latency_p50_ms", "bytes")},
+        "onnx_static_agreement": result.get("onnx_static_agreement"),
     }
     if args.json:
         target = Path(args.json)

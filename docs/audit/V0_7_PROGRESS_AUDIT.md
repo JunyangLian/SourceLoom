@@ -8,7 +8,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**378 passed / 3 deselected（共 381）**；
+- 后端测试：**379 passed / 3 deselected（共 382）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -84,10 +84,13 @@
   | 确定性 + mDeBERTa | **0.875** | **0.8571** | — | — |
   | mDeBERTa ONNX fp32 | 0.8333 | 0.8182 | 56.7 ms | 1.1 GB |
   | mDeBERTa ONNX INT8（动态） | 0.375 | 0.5455 | 38.9 ms | 338 MB |
+  | mDeBERTa ONNX INT8（静态 QDQ + 200 条校准） | 0.375 | 0.5455 | 178.3 ms | 281 MB |
 
 - 部署结论：ONNX fp32 与 PyTorch 同分、约 3.5× 加速，可作为候选分发形态；
-  **动态 INT8 是负结果**（全部判为支持、与 fp32 一致率 0.54），
-  必须静态量化 + 校准或改用专用核验模型，不能直接部署；
+  **动态 INT8 是负结果**（全部判为支持、与 fp32 一致率 0.54）；
+  **静态 QDQ + 200 条开发集校准同样是负结果**：概率塌缩到 0.67–0.78，
+  阈值扫描最优 F1 仅 0.429，且 P50 178 ms 慢于 fp32 的 58 ms；
+  结论是当前 DeBERTa NLI 只能保留 fp32，或换更小的专用核验模型；
 - 工具注意：`onnxruntime.quantization.quantize_dynamic` 在含中文的临时目录下
   会报 `model-inferred.onnx` 不存在；量化时把 `TEMP/TMP` 指到 ASCII 路径
   （如 `D:/ShiyuanData/tmp`），其余测试仍可用仓库 `.tmp`；

@@ -66,6 +66,15 @@ def test_uie_parsers_read_taskflow_shapes():
         {("项目A", "项目")}, {("项目A的样本量", "项目")}) == 1
 
 
+def test_threshold_sweep_finds_separation():
+    rows = [{"label": 1, "entail_prob": 0.9},
+            {"label": 0, "entail_prob": 0.1}]
+    threshold, accuracy, f1 = evaluator._threshold_sweep(rows)
+    assert 0.1 < threshold <= 0.9
+    assert accuracy == 1.0
+    assert f1 == 1.0
+
+
 def test_positive_kind_flags_copied_excerpts():
     assert verifier._positive_kind("abc", "abc") == "quote_identical"
     assert verifier._positive_kind("abcdef", "abc") == "quote_contained"
