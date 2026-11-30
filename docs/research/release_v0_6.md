@@ -97,6 +97,11 @@ v0.6 的回滚有两条路径，优先第一条：
 2. **直接降级**：v4 只新增表，v0.5.5 不读取这些表，通常可以启动；但由于旧版本
    不知道 `schema_version=4`，仍建议先备份，确认检索与项目数据正常后再继续使用。
 
+回滚备份已通过自动化测试验证：
+`tests/test_projects.py::test_migration_backup_can_be_used_to_roll_back`
+打开迁移前生成的 `.bak-*.db`，确认 `schema_version=3`、原数据源仍在、
+且没有 `knowledge_atoms` 表，说明该备份可直接作为回滚点。
+
 回滚后建议：
 
 - 用 v0.5.5 的 `/api/health` 确认版本；

@@ -15,7 +15,7 @@ PyInstaller sidecar 与 Tauri 安装包。
 | 项 | 状态 | 证据 |
 | --- | --- | --- |
 | PRD 落地 | 完成 | `docs/PRD.md`（v0.1 原文 + 表格化） |
-| Core 单元/集成测试 | 332 passed / 3 deselected（共 335） | `cd core && python -m pytest -q -k "not test_rtf_is_converted_and_indexed and not test_legacy_doc_is_converted_and_indexed and not test_xls_falls_back_to_xlrd_when_conversion_fails"` |
+| Core 单元/集成测试 | 333 passed / 3 deselected（共 336） | `cd core && python -m pytest -q -k "not test_rtf_is_converted_and_indexed and not test_legacy_doc_is_converted_and_indexed and not test_xls_falls_back_to_xlrd_when_conversion_fails"` |
 | 检索基线 | 140 题 R@1/R@5/MRR = 1.000 | `python -m pytest tests/test_retrieval_benchmark.py -q -s`（合成唯一标记语料） |
 | 扫描基线 | 2000 文件首次 2.12s，二次 0.56s | `python benchmarks/scan_benchmark.py --files 2000` |
 | 前端类型检查与构建 | 通过 | `cd desktop && npm run build` |

@@ -45,7 +45,7 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 后端全量 | **332 passed / 3 deselected**（共 335；3 项为 LibreOffice 无头转换环境用例） |
+| 后端全量 | **333 passed / 3 deselected**（共 336；3 项为 LibreOffice 无头转换环境用例） |
 | 前端 | **17 passed** |
 | `tsc --noEmit` + `npm run build` | 通过 |
 | `/api/ask`、`/api/chat/*` | 已无路由（404） |

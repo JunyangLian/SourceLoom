@@ -190,7 +190,7 @@
 - 后端 Chat 正式退出：删除 `answer.py`/`planner.py`/`rerank.py`/`chat.py` 与
   `/api/ask`、`/api/ask/stream`、`/api/chat/sessions*` 路由；设置迁移到
   `model_settings.py`，外部令牌白名单同步收缩。
-- 删除 Chat 相关测试 4 个文件；后端 **332 passed / 3 deselected**（共 335），
+- 删除 Chat 相关测试 4 个文件；后端 **333 passed / 3 deselected**（共 336），
   前端 **17 passed**，`tsc` 与生产构建通过。
 - 历史会话表与数据保留，只移除读写入口。报告：
   [`docs/research/ui_chat_exit_v0_6.md`](../research/ui_chat_exit_v0_6.md)。
@@ -216,7 +216,7 @@
   默认 23 工具、开启写权限 24、essential 5；静默卸载退出码 0。
 - v3→v4 迁移：自动备份 + 新增知识表 + 原数据保留；新增自动化测试
   `test_v3_to_v4_migration_keeps_data_and_adds_knowledge_tables`。
-- 最终测试：后端 **332 passed / 3 deselected**（共 335），前端 **17 passed**，
+- 最终测试：后端 **333 passed / 3 deselected**（共 336），前端 **17 passed**，
   `tsc` 与生产构建通过。
 - 最终 K0/K1 与升级/回滚说明：
   [`docs/research/release_v0_6.md`](../research/release_v0_6.md)、

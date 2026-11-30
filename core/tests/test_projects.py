@@ -383,6 +383,39 @@ def test_v3_to_v4_migration_keeps_data_and_adds_knowledge_tables(tmp_path):
     conn.close()
 
 
+def test_migration_backup_can_be_used_to_roll_back(tmp_path):
+    """迁移前备份必须是可启动的 v3 库，回滚时直接换回即可。"""
+    path = tmp_path / "rollback.db"
+    conn = db.connect(path)
+    db.init_db(conn)
+    root = tmp_path / "资料"
+    root.mkdir()
+    source = store.add_source(conn, root)
+    for table in ("knowledge_atom_assets", "knowledge_candidates",
+                  "knowledge_atom_evidence", "knowledge_atoms"):
+        conn.execute(f"DROP TABLE {table}")
+    conn.execute("UPDATE app_settings SET value = '3' WHERE key = 'schema_version'")
+    conn.commit()
+
+    db.init_db(conn)
+    conn.close()
+
+    backups = list(tmp_path.glob("rollback.bak-*.db"))
+    assert len(backups) == 1
+    restored = db.connect(backups[0])
+    try:
+        assert restored.execute(
+            "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == "3"
+        assert restored.execute(
+            "SELECT COUNT(*) FROM sources WHERE source_id = ?",
+            (source["source_id"],)).fetchone()[0] == 1
+        assert restored.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_atoms'"
+        ).fetchone() is None
+    finally:
+        restored.close()
+
+
 def test_removing_source_cleans_project_links(conn, tmp_path):
     source = _index(conn, tmp_path / "资料", {"记录.md": "样本量 42"})
     project = projects.create_project(conn, "临时项目")

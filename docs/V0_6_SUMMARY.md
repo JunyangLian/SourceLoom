@@ -59,7 +59,7 @@ v0.6 把 SourceLoom 从“检索 + 对话”推进为“**确定性知识引擎 
 
 | 项目 | 结果 |
 | --- | --- |
-| 后端测试 | **332 passed / 3 deselected**（共 335；3 项为 LibreOffice 无头转换环境用例） |
+| 后端测试 | **333 passed / 3 deselected**（共 336；3 项为 LibreOffice 无头转换环境用例） |
 | 前端测试 | **17 passed** |
 | `tsc --noEmit` + `vite build` | 通过；主 bundle 226.10 kB（gzip 71.47 kB） |
 | Sidecar 构建 | PyInstaller onedir 成功 |

@@ -250,7 +250,7 @@ core/                 Knowledge Core（Python + FastAPI + SQLite）
                       knowledge_atoms · knowledge_pack · intelligence · evidence
                       projects · query · retrieval · families · entities · topics
                       external · mcp_server · inventory · maintenance · upgrade · api
-  tests/              335 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线）
+  tests/              336 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线）
   benchmarks/         目录级扫描、三模式与知识飞轮基准
 desktop/              Tauri v2 + React + TypeScript
   src/                检索 · 知识库 · 数据 · 项目（含外部接口）· 更新 五个模块
@@ -329,7 +329,7 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q          # 335 项；其中 3 项需可用的 LibreOffice 无头转换（默认排除）
+cd core; python -m pytest -q          # 336 项；其中 3 项需可用的 LibreOffice 无头转换（默认排除）
 cd desktop; npm test                  # 17 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
