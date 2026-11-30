@@ -640,6 +640,45 @@ export interface ChatMessage {
   payload: AnswerResult | null;
 }
 
+export interface KnowledgeFact {
+  atom_id: string;
+  knowledge_type: string;
+  subject: string;
+  predicate: string;
+  value: unknown;
+  unit: string;
+  statement: string;
+  verification_level: string;
+  lifecycle_status?: string;
+  evidence?: { quote: string; asset_id?: string; chunk_id?: string }[];
+}
+
+export interface KnowledgePack {
+  query: string;
+  facts: KnowledgeFact[];
+  source_statements: { atom_id: string; quote: string; asset_id?: string }[];
+  evidence: { snippet?: string | null; path?: string | null; name?: string | null }[];
+  related_documents?: { asset_id: string; name?: string | null; path?: string | null }[];
+  conflicts: unknown[];
+  missing_evidence: unknown[];
+  coverage: Record<string, unknown>;
+  budget: { max_facts: number; max_chars: number; used_facts: number; used_chars: number };
+}
+
+export interface KnowledgePage {
+  project: { project_id: string; name: string; description: string } | null;
+  sections: { id: string; title: string; items: Record<string, unknown>[] }[];
+  coverage?: Record<string, unknown>;
+  generated_at?: string;
+}
+
+export interface IntelligenceStatus {
+  mode: "none" | "local" | "external";
+  capabilities: { provider: string; tasks: Record<string, boolean> };
+  health: { configured: boolean; has_key: boolean; model: string | null; policy: string };
+  allowed_tasks: Record<string, boolean>;
+}
+
 export interface AnswerSettings {
   provider: "extractive" | "openai" | "ollama";
   base_url: string;
@@ -649,6 +688,7 @@ export interface AnswerSettings {
   reasoning_effort?: "low" | "high" | "max";
   max_tokens?: number;
   has_key: boolean;
+  api_key?: string;
 }
 
 export interface EmbeddingSettings {
@@ -824,91 +864,6 @@ async function readApiToken(): Promise<string> {
   }
 }
 
-export interface AskStreamHandlers {
-  onStatus?: (stage: string, message: string) => void;
-  onDelta?: (text: string) => void;
-  onDone?: (result: AnswerResult) => void;
-}
-
-async function askStreamRequest(
-  question: string,
-  options: { sourceId?: string; ext?: string; topK?: number; sessionId?: string;
-    projectId?: string; scope?: RetrievalScope },
-  handlers: AskStreamHandlers,
-  retry = true,
-): Promise<void> {
-  const token = await readApiToken();
-  const response = await fetch(`${API_BASE}/api/ask/stream`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      question,
-      ...(options.sourceId ? { source_id: options.sourceId } : {}),
-      ...(options.ext ? { ext: options.ext } : {}),
-      ...(options.topK ? { top_k: options.topK } : {}),
-      ...(options.sessionId ? { session_id: options.sessionId } : {}),
-      ...(options.projectId ? { project_id: options.projectId } : {}),
-      ...(options.scope ? { scope: options.scope } : {}),
-    }),
-  });
-  if (response.status === 401 && retry) {
-    apiToken = null;
-    return askStreamRequest(question, options, handlers, false);
-  }
-  if (!response.ok) {
-    let detail = `${response.status} ${response.statusText}`;
-    try {
-      const body = await response.json();
-      if (body?.detail) {
-        detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
-      }
-    } catch {
-      /* 保留状态码信息 */
-    }
-    throw new Error(detail);
-  }
-  if (!response.body) throw new Error("当前环境不支持流式响应");
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let finished = false;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let cut = buffer.indexOf("\n\n");
-    while (cut >= 0) {
-      const block = buffer.slice(0, cut);
-      buffer = buffer.slice(cut + 2);
-      const line = block.split("\n").find((item) => item.startsWith("data:"));
-      if (line) {
-        let event: { type?: string; stage?: string; message?: string; text?: string; result?: AnswerResult };
-        try {
-          event = JSON.parse(line.slice(5).trim());
-        } catch {
-          cut = buffer.indexOf("\n\n");
-          continue;
-        }
-        if (event.type === "status") {
-          handlers.onStatus?.(event.stage ?? "", event.message ?? "");
-        } else if (event.type === "delta") {
-          handlers.onDelta?.(event.text ?? "");
-        } else if (event.type === "done" && event.result) {
-          finished = true;
-          handlers.onDone?.(event.result);
-        } else if (event.type === "error") {
-          throw new Error(event.message || "生成回答失败");
-        }
-      }
-      cut = buffer.indexOf("\n\n");
-    }
-  }
-  if (!finished) throw new Error("流式连接中断，未收到完整回答");
-}
-
 async function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
   const token = await readApiToken();
   const response = await fetch(`${API_BASE}${path}`, {
@@ -1068,43 +1023,17 @@ export const api = {
       `/api/assets?${params.toString()}`,
     );
   },
-  askStream: (
-    question: string,
-    options: { sourceId?: string; ext?: string; topK?: number; sessionId?: string;
-      projectId?: string; scope?: RetrievalScope },
-    handlers: AskStreamHandlers,
-  ) => askStreamRequest(question, options, handlers),
-  ask: (question: string, options: { sourceId?: string; ext?: string; topK?: number;
-    sessionId?: string; projectId?: string; scope?: RetrievalScope } = {}) =>
-    request<AnswerResult>("/api/ask", {
-      method: "POST",
-      body: JSON.stringify({
-        question,
-        ...(options.sourceId ? { source_id: options.sourceId } : {}),
-        ...(options.ext ? { ext: options.ext } : {}),
-        ...(options.topK ? { top_k: options.topK } : {}),
-        ...(options.sessionId ? { session_id: options.sessionId } : {}),
-        ...(options.projectId ? { project_id: options.projectId } : {}),
-        ...(options.scope ? { scope: options.scope } : {}),
-      }),
-    }),
-  chatSessions: () => request<{ items: ChatSession[] }>("/api/chat/sessions"),
-  createChatSession: (title?: string) =>
-    request<ChatSession>("/api/chat/sessions", {
-      method: "POST",
-      body: JSON.stringify(title ? { title } : {}),
-    }),
-  renameChatSession: (id: string, title: string) =>
-    request<ChatSession>(`/api/chat/sessions/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ title }),
-    }),
-  deleteChatSession: (id: string) =>
-    request<{ session_id: string; deleted: boolean }>(`/api/chat/sessions/${id}`, {
-      method: "DELETE",
-    }),
-  chatSession: (id: string) =>
-    request<{ session: ChatSession; messages: ChatMessage[] }>(`/api/chat/sessions/${id}`),
+  intelligence: () => request<IntelligenceStatus>("/api/intelligence"),
+  knowledgePage: () => request<KnowledgePage>("/api/knowledge/page"),
+  knowledgePack: (query: string, options: { limit?: number; maxChars?: number } = {}) => {
+    const params = new URLSearchParams({
+      q: query,
+      limit: String(options.limit ?? 8),
+      max_chars: String(options.maxChars ?? 6000),
+      level: "2",
+    });
+    return request<KnowledgePack>(`/api/knowledge/pack?${params.toString()}`);
+  },
   answerSettings: () => request<AnswerSettings>("/api/settings/answer"),
   saveAnswerSettings: (payload: Record<string, unknown>) =>
     request<AnswerSettings>("/api/settings/answer", {

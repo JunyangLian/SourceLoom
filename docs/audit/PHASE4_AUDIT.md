@@ -181,3 +181,14 @@
 - F3–F5、真实项目连续任务与 Token/成本指标标记 untested。
 - 报告：[`docs/benchmarks/knowledge_flywheel_v0_6.md`](../benchmarks/knowledge_flywheel_v0_6.md)。
 
+## 十一、Task 41 前端部分：知识库与 Chat 退出
+
+- 主导航改为 `检索 / 知识库 / 数据 / 项目 / 更新`，删除 `ChatView.tsx`。
+- 新增知识库页：知识包查询（事实/原文陈述/证据）、知识页章节、智能增强设置
+  （三模式、模型/地址/Key/外部传输授权）。
+- 前端 API 删除 ask/askStream/chat sessions 调用；主 bundle 413.5→226.1 kB。
+- 前端测试 22→17（移除 6 项对话测试，新增 1 项知识库测试），`tsc` 与构建通过。
+- 未完成：后端 `/api/ask`、`/api/ask/stream`、`/api/chat/sessions` 与
+  `answer.ask` 生成链路尚未移除；Embedding 设置暂无界面入口。报告：
+  [`docs/research/ui_chat_exit_v0_6.md`](../research/ui_chat_exit_v0_6.md)。
+

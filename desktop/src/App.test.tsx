@@ -1,8 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import styles from "./styles.css?raw";
-
 const mocks = vi.hoisted(() => ({
   health: vi.fn(),
   stats: vi.fn(),
@@ -14,13 +12,9 @@ const mocks = vi.hoisted(() => ({
   ocr: vi.fn(),
   setState: vi.fn(),
   removeSource: vi.fn(),
-  chatSessions: vi.fn(),
-  chatSession: vi.fn(),
-  createChatSession: vi.fn(),
-  ask: vi.fn(),
-  askStream: vi.fn(),
-  renameChatSession: vi.fn(),
-  deleteChatSession: vi.fn(),
+  knowledgePage: vi.fn(),
+  knowledgePack: vi.fn(),
+  intelligence: vi.fn(),
   answerSettings: vi.fn(),
   saveAnswerSettings: vi.fn(),
   saveIngestSettings: vi.fn(),
@@ -232,7 +226,29 @@ beforeEach(() => {
     failed_jobs: 0,
     sources: [],
   });
-  mocks.chatSessions.mockResolvedValue({ items: [] });
+  mocks.knowledgePage.mockResolvedValue({
+    project: null,
+    sections: [
+      { id: "facts", title: "已知事实", items: [] },
+      { id: "sources", title: "资料来源", items: [] },
+    ],
+  });
+  mocks.knowledgePack.mockResolvedValue({
+    query: "",
+    facts: [],
+    source_statements: [],
+    evidence: [],
+    conflicts: [],
+    missing_evidence: [],
+    coverage: {},
+    budget: { max_facts: 8, max_chars: 6000, used_facts: 0, used_chars: 0 },
+  });
+  mocks.intelligence.mockResolvedValue({
+    mode: "none",
+    capabilities: { provider: "none", tasks: {} },
+    health: { configured: false, has_key: false, model: null, policy: "external_allowed" },
+    allowed_tasks: {},
+  });
   mocks.answerSettings.mockResolvedValue({
     provider: "extractive",
     base_url: "",
@@ -263,14 +279,6 @@ beforeEach(() => {
   mocks.projectKnowledge.mockResolvedValue({
     summaries: [], entities: [], relations: [], questions: [],
   });
-  mocks.askStream.mockImplementation(async (question, options, handlers) => {
-    handlers.onStatus?.("retrieval", "正在检索本地资料…");
-    const result = await mocks.ask(question, options);
-    if (result) {
-      handlers.onDelta?.(result.answer);
-      handlers.onDone?.(result);
-    }
-  });
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     callback(0);
     return 1;
@@ -296,20 +304,31 @@ async function renderApp() {
   return utils;
 }
 
-async function renderChat() {
-  const utils = await renderApp();
-  fireEvent.click(screen.getByRole("button", { name: /^对话/ }));
-  await settle();
-  return utils;
-}
-
 describe("页面整合", () => {
   it("主导航包含检索与四个独立模块", async () => {
     const { container } = await renderApp();
     const labels = [...container.querySelectorAll(".nav .nav-label")].map(
       (element) => element.textContent,
     );
-    expect(labels).toEqual(["检索", "数据", "项目", "对话", "更新"]);
+    expect(labels).toEqual(["检索", "知识库", "数据", "项目", "更新"]);
+  });
+
+  it("知识库页展示知识页章节且不再提供对话入口", async () => {
+    mocks.knowledgePage.mockResolvedValue({
+      project: null,
+      sections: [
+        { id: "facts", title: "已知事实", items: [{ atom_id: "kn_1", statement: "质控后保留 65 个样本" }] },
+      ],
+    });
+
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^知识库/ }));
+    await settle();
+
+    expect(await screen.findByRole("heading", { name: "知识库" })).toBeTruthy();
+    expect(await screen.findByText("已知事实")).toBeTruthy();
+    expect(await screen.findByText("质控后保留 65 个样本")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^对话/ })).toBeNull();
   });
 
   it("项目页展示全局项目与项目内外部接口", async () => {
@@ -814,280 +833,5 @@ describe("页面整合", () => {
     expect(await screen.findByText("待重建")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "重建实体与主题" }));
     await waitFor(() => expect(mocks.maintenance).toHaveBeenCalledWith("organize"));
-  });
-});
-
-describe("固定对话输入框", () => {
-  it("同一文档的多个版本在引用中归为一组", async () => {
-    mocks.createChatSession.mockResolvedValue({
-      session_id: "chat_1",
-      title: "新对话",
-      created_at: "2026-11-23T00:00:00+08:00",
-      updated_at: "2026-11-23T00:00:00+08:00",
-      message_count: 0,
-    });
-    mocks.familyMembersByAsset.mockResolvedValue({
-      family_id: "fam_1",
-      title: "毕业论文",
-      confidence: "high",
-      members: [
-        {
-          asset_id: "ast_1",
-          location_id: "loc_1",
-          path: "D:\\论文初稿.md",
-          name: "论文初稿.md",
-          rel_path: "论文初稿.md",
-          version_label: "初稿",
-        },
-        {
-          asset_id: "ast_2",
-          location_id: "loc_2",
-          path: "D:\\论文终稿.md",
-          name: "论文终稿.md",
-          rel_path: "论文终稿.md",
-          version_label: "终稿",
-        },
-      ],
-    });
-    mocks.ask.mockResolvedValue({
-      question: "我想看看论文写了什么",
-      answer: "论文包含研究背景。",
-      refused: false,
-      reason: null,
-      provider: "extractive",
-      model: null,
-      citations: [
-        {
-          n: 1,
-          chunk_id: "chunk_1",
-          asset_id: "ast_1",
-          location_id: "loc_1",
-          name: "论文初稿.md",
-          path: "D:\\论文初稿.md",
-          page: null,
-          sheet: null,
-          snippet: "研究背景",
-          ocr: false,
-          semantic: false,
-          version_id: "ver_1",
-          mtime: null,
-          bbox: null,
-          family_id: "fam_1",
-          family_size: 30,
-          family_title: "毕业论文",
-          version_label: "初稿",
-          sources: [],
-        },
-        {
-          n: 2,
-          chunk_id: "chunk_2",
-          asset_id: "ast_2",
-          location_id: "loc_2",
-          name: "论文终稿.md",
-          path: "D:\\论文终稿.md",
-          page: null,
-          sheet: null,
-          snippet: "研究结论",
-          ocr: false,
-          semantic: false,
-          version_id: "ver_2",
-          mtime: null,
-          bbox: null,
-          family_id: "fam_1",
-          family_size: 30,
-          family_title: "毕业论文",
-          version_label: "终稿",
-          sources: [],
-        },
-        {
-          n: 3,
-          chunk_id: "chunk_3",
-          asset_id: "ast_3",
-          location_id: "loc_3",
-          name: "写作规范.doc",
-          path: "D:\\写作规范.doc",
-          page: null,
-          sheet: null,
-          snippet: "排版要求",
-          ocr: false,
-          semantic: false,
-          version_id: "ver_3",
-          mtime: null,
-          bbox: null,
-          family_id: null,
-          family_size: 1,
-          family_title: "",
-          version_label: "",
-          sources: [],
-        },
-      ],
-      evidence_count: 3,
-      warning: null,
-      plan: {
-        intent: "comprehensive",
-        label: "综合探索",
-        budget: 10,
-        per_family: 2,
-        per_asset: 1,
-        min_families: 5,
-        output_mode: "topic_grouped_summary",
-        deduplicate_by: ["document_family", "content_similarity"],
-        required_coverage: ["论文", "毒素基因"],
-        reason: "问题需要跨资料归纳",
-        candidates: 18,
-        used: 3,
-        families: 2,
-        facets: [
-          { name: "论文", covered: true },
-          { name: "毒素基因", covered: false },
-        ],
-        missing: ["毒素基因"],
-        reranked: true,
-        rerank_kept: 5,
-        rerank_error: null,
-      },
-      coverage: {
-        content_indexed: 3,
-        content_pending: 0,
-        content_empty: 0,
-        content_failed: 0,
-        ocr_indexed: 0,
-        ocr_pending: 0,
-      },
-    });
-
-    await renderChat();
-    fireEvent.change(await screen.findByPlaceholderText("找点啥？"), {
-      target: { value: "我想看看论文写了什么" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "提问" }));
-
-    expect(await screen.findByText("毕业论文")).toBeTruthy();
-    expect(await screen.findByText("30 个关联版本")).toBeTruthy();
-    expect(await screen.findByText(/归并为 1 个文档家族/)).toBeTruthy();
-    expect(screen.getByText("写作规范.doc")).toBeTruthy();
-    expect(screen.getByText("综合探索")).toBeTruthy();
-    expect(screen.getByText(/候选 18 · 相关 5 · 采用 3 · 覆盖 2 个家族/)).toBeTruthy();
-    expect(screen.getByText("模型重排")).toBeTruthy();
-    expect(screen.getByText(/证据缺口：毒素基因/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: /30 个关联版本/ }));
-    const dialog = await screen.findByRole("dialog", { name: "毕业论文 的关联版本" });
-    expect(within(dialog).getAllByText("论文初稿.md").length).toBeGreaterThan(0);
-    expect(within(dialog).getAllByText("论文终稿.md").length).toBeGreaterThan(0);
-  });
-
-  it("输入框与发送按钮位于消息列表之后的 composer 中", async () => {
-    const { container } = await renderChat();
-
-    const composer = await waitFor(() => {
-      const element = container.querySelector(".chat-composer");
-      if (!element) throw new Error("composer 未渲染");
-      return element as HTMLElement;
-    });
-    const messages = container.querySelector(".chat-messages");
-    expect(messages).toBeTruthy();
-    expect(
-      messages!.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(within(composer).getByPlaceholderText("找点啥？")).toBeTruthy();
-    expect(within(composer).getByRole("button", { name: "提问" })).toBeTruthy();
-  });
-
-  it("等待回答时立即显示问题、检索进度与已用时间", async () => {
-    let resolveAsk: (value: unknown) => void = () => undefined;
-    mocks.createChatSession.mockResolvedValue({
-      session_id: "s1",
-      title: "新会话",
-      created_at: "2026-11-24T10:00:00+08:00",
-    });
-    mocks.ask.mockImplementation(
-      () => new Promise((resolve) => {
-        resolveAsk = resolve;
-      }),
-    );
-
-    const { container } = await renderChat();
-    fireEvent.change(await screen.findByPlaceholderText("找点啥？"), {
-      target: { value: "样本量是多少" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "提问" }));
-
-    expect(await screen.findByText("正在检索本地资料…")).toBeTruthy();
-    expect(container.querySelector(".chat-pending-time")).toBeTruthy();
-    expect(screen.getByText("样本量是多少")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /检索中/ })).toBeTruthy();
-
-    await act(async () => {
-      resolveAsk({
-        question: "样本量是多少",
-        answer: "样本量是 42。",
-        refused: false,
-        reason: null,
-        provider: "extractive",
-        model: null,
-        citations: [],
-        evidence_count: 0,
-        warning: null,
-        coverage: {
-          content_indexed: 1,
-          content_pending: 0,
-          content_empty: 0,
-          content_failed: 0,
-          ocr_indexed: 0,
-          ocr_pending: 0,
-        },
-      });
-    });
-    await settle();
-
-    expect(await screen.findByText("样本量是 42。")).toBeTruthy();
-    expect(screen.queryByText("正在检索本地资料…")).toBeNull();
-  });
-
-  it("流式回答边生成边显示正文", async () => {
-    mocks.createChatSession.mockResolvedValue({
-      session_id: "s1",
-      title: "新会话",
-      created_at: "2026-11-24T10:00:00+08:00",
-    });
-    mocks.askStream.mockImplementation(async (_question, _options, handlers) => {
-      handlers.onStatus?.("generation", "正在生成回答…");
-      handlers.onDelta?.("第一段");
-      handlers.onDelta?.("第二段");
-    });
-
-    await renderChat();
-    fireEvent.change(await screen.findByPlaceholderText("找点啥？"), {
-      target: { value: "样本量是多少" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "提问" }));
-
-    expect(await screen.findByText("第一段第二段")).toBeTruthy();
-  });
-
-  it("样式表把 composer 固定在视口底部", () => {
-    const block = styles.match(/\.chat-composer\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(block).toContain("position: sticky;");
-    expect(block).toContain("bottom: 0;");
-  });
-
-  it("切回对话时滚动到最新消息", async () => {
-    const { container } = await renderChat();
-    const main = container.querySelector(".main") as HTMLElement;
-    const setScrollTop = vi.fn();
-    Object.defineProperty(main, "scrollTop", {
-      configurable: true,
-      get: () => 0,
-      set: setScrollTop,
-    });
-    Object.defineProperty(main, "scrollHeight", { configurable: true, value: 2400 });
-
-    fireEvent.click(screen.getByRole("button", { name: /^数据/ }));
-    await settle();
-    setScrollTop.mockClear();
-
-    fireEvent.click(screen.getByRole("button", { name: /^对话/ }));
-    await waitFor(() => expect(setScrollTop).toHaveBeenCalledWith(2400));
   });
 });

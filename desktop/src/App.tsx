@@ -1,22 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import logoMark from "./assets/sourceloom-mark.png";
-import ChatView from "./views/ChatView";
+import KnowledgeView from "./views/KnowledgeView";
 import LibraryView from "./views/LibraryView";
 import HealthView from "./views/HealthView";
 import ProjectsView from "./views/ProjectsView";
 import SearchView from "./views/SearchView";
 import Icon, { type IconName } from "./Icon";
 
-type View = "search" | "chat" | "projects" | "library" | "health";
+type View = "search" | "knowledge" | "projects" | "library" | "health";
 
 const SIDEBAR_COLLAPSED_KEY = "shiyuan.sidebar.collapsed";
 
 const NAV: { key: View; label: string; hint: string; icon: IconName }[] = [
   { key: "search", label: "检索", hint: "全文 · 证据定位", icon: "search" },
+  { key: "knowledge", label: "知识库", hint: "知识页 · 知识包", icon: "library" },
   { key: "library", label: "数据", hint: "授权 · 同步", icon: "library" },
   { key: "projects", label: "项目", hint: "知识空间 · 外部接口", icon: "library" },
-  { key: "chat", label: "对话", hint: "知识库问答", icon: "chat" },
   { key: "health", label: "更新", hint: "索引 · 覆盖", icon: "updates" },
 ];
 
@@ -115,8 +115,10 @@ export default function App() {
           <div className="page">
             <SearchView ready={online === true} />
           </div>
-        ) : view === "chat" ? (
-          <ChatView />
+        ) : view === "knowledge" ? (
+          <div className="page">
+            <KnowledgeView />
+          </div>
         ) : view === "projects" ? (
           <div className="page">
             <ProjectsView />
