@@ -96,6 +96,7 @@ def test_tools_list_exposes_readonly_tools(server):
         "get_related_documents", "get_source_status", "list_sections", "get_section",
         "list_topics", "get_topic", "search_entities", "get_entity",
         "query_table", "intersect_tables", "collect_evidence",
+        "get_knowledge_pack",
     }
     assert tools["search_knowledge"]["annotations"]["readOnlyHint"] is True
     assert "query" in tools["search_knowledge"]["inputSchema"]["required"]
@@ -295,3 +296,69 @@ def test_project_switched_to_local_only_blocks_running_mcp(conn, seeded):
     result, _ = _call(server, "list_sources", {})
     assert result["isError"] is True
     assert "本地" in result["content"][0]["text"]
+
+
+def test_knowledge_pack_tool_returns_structured_output(server):
+    result, payload = _call(server, "get_knowledge_pack",
+                            {"query": "NovaSeq 样本", "level": 2})
+
+    assert result["isError"] is False
+    for key in ("facts", "source_statements", "evidence", "related_documents",
+                "conflicts", "missing_evidence", "coverage", "budget"):
+        assert key in payload
+    assert payload["evidence"]
+    assert payload["conflicts"] == []
+
+
+def test_toolset_essential_hides_advanced_tools(server, monkeypatch):
+    monkeypatch.setenv("SHIYUAN_MCP_TOOLSET", "essential")
+    response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    names = {tool["name"] for tool in response["result"]["tools"]}
+
+    assert names == {"search_knowledge", "collect_evidence", "get_evidence",
+                     "query_table", "get_knowledge_pack"}
+    _result, payload = _call(server, "list_sources", {})
+    assert _result["isError"] is True
+
+
+def test_candidate_submission_is_closed_by_default(server):
+    result, _ = _call(server, "submit_knowledge_candidate", {
+        "statement": "样本量 42", "chunk_id": "chk_x", "quote": "样本量 42"})
+
+    assert result["isError"] is True
+    response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    names = {tool["name"] for tool in response["result"]["tools"]}
+    assert "submit_knowledge_candidate" not in names
+
+
+def test_candidate_submission_stays_pending_when_enabled(conn, seeded, monkeypatch):
+    from shiyuan import knowledge_atoms
+
+    monkeypatch.setenv("SHIYUAN_MCP_ALLOW_WRITE", "1")
+    server = MCPServer(conn)
+    chunk = conn.execute("SELECT * FROM chunks LIMIT 1").fetchone()
+    result, payload = _call(server, "submit_knowledge_candidate", {
+        "knowledge_type": "measurement", "subject": "样本",
+        "predicate": "value", "value": 42, "unit": "",
+        "statement": "NovaSeq 平台 样本量 42",
+        "chunk_id": chunk["chunk_id"], "quote": "NovaSeq 平台 样本量 42",
+        "request_id": "req-1",
+    })
+
+    assert result["isError"] is False
+    assert payload["status"] in {"promoted", "merged"}
+    atom = conn.execute(
+        "SELECT lifecycle_status FROM knowledge_atoms"
+        " WHERE origin_method = 'external_agent'").fetchone()
+    assert atom["lifecycle_status"] == "pending_review"
+    assert knowledge_atoms.search(conn, "样本量")["items"] == [] or all(
+        item["origin"]["method"] != "external_agent"
+        for item in knowledge_atoms.search(conn, "样本量")["items"])
+
+    again, payload2 = _call(server, "submit_knowledge_candidate", {
+        "statement": "NovaSeq 平台 样本量 42",
+        "chunk_id": chunk["chunk_id"], "quote": "NovaSeq 平台 样本量 42",
+        "request_id": "req-1",
+    })
+    assert again["isError"] is False
+    assert payload2["idempotent"] is True

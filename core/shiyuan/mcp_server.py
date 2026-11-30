@@ -25,8 +25,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from . import (__version__, config, db, embeddings, external, families, projects,
-               search, store)
+from . import (__version__, config, db, embeddings, external, families,
+               knowledge_atoms, knowledge_pack, projects, search, store)
 from . import sections as doc_sections
 from . import entities as doc_entities
 from . import evidence as doc_evidence
@@ -40,6 +40,22 @@ DEFAULT_LIMIT = 10
 MAX_LIMIT = 50
 DEFAULT_MAX_CHARS = 20_000
 MAX_MAX_CHARS = 100_000
+
+# 工具档位：essential 只暴露普通 Agent 最常用的 5 个工具，advanced 暴露全部。
+ESSENTIAL_TOOLS = {
+    "search_knowledge", "collect_evidence", "get_evidence", "query_table",
+    "get_knowledge_pack",
+}
+
+
+def _toolset() -> str:
+    value = os.environ.get("SHIYUAN_MCP_TOOLSET", "all").strip().lower()
+    return value if value in {"essential", "advanced", "all"} else "all"
+
+
+def _write_enabled() -> bool:
+    return os.environ.get("SHIYUAN_MCP_ALLOW_WRITE", "").strip().lower() in {
+        "1", "true", "yes", "on"}
 
 
 class ToolError(RuntimeError):
@@ -271,6 +287,16 @@ class MCPServer:
 
     # ---------------------------------------------------------------- tools
     def _tools(self) -> list[dict]:
+        tools = self._all_tools()
+        toolset = _toolset()
+        if toolset == "essential":
+            tools = [tool for tool in tools if tool["name"] in ESSENTIAL_TOOLS]
+        if not _write_enabled():
+            tools = [tool for tool in tools
+                     if tool["name"] != "submit_knowledge_candidate"]
+        return tools
+
+    def _all_tools(self) -> list[dict]:
         readonly = {"readOnlyHint": True, "idempotentHint": True, "openWorldHint": False}
         return [
             {
@@ -755,6 +781,64 @@ class MCPServer:
                 },
                 "annotations": readonly,
             },
+            {
+                "name": "get_knowledge_pack",
+                "title": "Get knowledge pack",
+                "description": (
+                    "Return a structured knowledge pack for a question: validated "
+                    "knowledge facts, verbatim source statements, original evidence, "
+                    "related entities/topics/documents, coverage and budget. Facts and "
+                    "evidence are separate: always keep citations when reusing them. "
+                    "Empty conflicts/missing_evidence mean 'not detected', not 'none exist'. "
+                    "Uses the same project scope as search_knowledge."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 20,
+                                  "default": 8},
+                        "max_chars": {"type": "integer", "minimum": 200,
+                                      "maximum": 40000, "default": 6000},
+                        "level": {"type": "integer", "minimum": 1, "maximum": 3,
+                                  "default": 1},
+                        "project_id": {"type": "string"},
+                    },
+                    "required": ["query"],
+                },
+                "annotations": readonly,
+            },
+            {
+                "name": "submit_knowledge_candidate",
+                "title": "Submit knowledge candidate",
+                "description": (
+                    "Submit a candidate knowledge fact with verbatim evidence. Disabled "
+                    "unless the user enables MCP write access. Candidates are never "
+                    "promoted automatically: they stay in the review pool and must pass "
+                    "evidence/quote validation. Requires statement, quote and chunk_id "
+                    "from a visible asset."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "knowledge_type": {"type": "string", "default": "fact"},
+                        "subject": {"type": "string"},
+                        "predicate": {"type": "string"},
+                        "value": {},
+                        "unit": {"type": "string"},
+                        "statement": {"type": "string"},
+                        "qualifiers": {"type": "object"},
+                        "chunk_id": {"type": "string"},
+                        "quote": {"type": "string"},
+                        "asset_id": {"type": "string"},
+                        "agent_identifier": {"type": "string"},
+                        "request_id": {"type": "string"},
+                    },
+                    "required": ["statement", "chunk_id", "quote"],
+                },
+                "annotations": {"readOnlyHint": False, "idempotentHint": True,
+                                "openWorldHint": False},
+            },
         ]
 
     def _call_tool(self, params: dict) -> dict:
@@ -765,6 +849,8 @@ class MCPServer:
         started = time.monotonic()
         try:
             self._ensure_session()
+            if name not in {tool["name"] for tool in self._tools()}:
+                return _tool_error("当前工具档位未开放该工具")
             if name == "search_knowledge":
                 payload = self._search(arguments)
             elif name == "get_document_text":
@@ -809,6 +895,10 @@ class MCPServer:
                 payload = self._list_document_families(arguments)
             elif name == "get_source_status":
                 payload = self._source_status(arguments)
+            elif name == "get_knowledge_pack":
+                payload = self._knowledge_pack(arguments)
+            elif name == "submit_knowledge_candidate":
+                payload = self._submit_candidate(arguments)
             else:
                 return _tool_error(f"未知工具：{name}")
         except ToolError as exc:
@@ -821,6 +911,65 @@ class MCPServer:
         return _tool_text(payload)
 
     # ---------------------------------------------------------------- tool impl
+    def _knowledge_pack(self, args: dict) -> dict:
+        text = _string(args, "query")
+        limit = _integer(args, "limit", 8, 1, 20)
+        max_chars = _integer(args, "max_chars", 6000, 200, 40_000)
+        level = _integer(args, "level", 1, 1, 3)
+        project_id = _string(args, "project_id", required=False)
+        project_id, _scope = self._bound_scope(project_id, None)
+        return knowledge_pack.build(
+            self.conn, text, project_id=project_id, limit=limit,
+            max_chars=max_chars, level=level)
+
+    def _submit_candidate(self, args: dict) -> dict:
+        if not _write_enabled():
+            raise ToolError("MCP 写入未开启：请由用户在设置中允许候选知识提交")
+        request_id = _string(args, "request_id", required=False)
+        if request_id:
+            row = self.conn.execute(
+                "SELECT candidate_id, status, atom_id FROM knowledge_candidates"
+                " WHERE request_id = ? AND source = 'external_agent'"
+                " ORDER BY created_at LIMIT 1", (request_id,)).fetchone()
+            if row is not None:
+                return {"candidate_id": row["candidate_id"],
+                        "status": row["status"], "atom_id": row["atom_id"],
+                        "idempotent": True}
+        chunk_id = _string(args, "chunk_id")
+        chunk = self.conn.execute(
+            "SELECT chunk_id, asset_id, version_id, page, sheet, char_start,"
+            " char_end FROM chunks WHERE chunk_id = ?", (chunk_id,)).fetchone()
+        if chunk is None:
+            raise ToolError("chunk_id 不存在")
+        self._ensure_visible(chunk["asset_id"])
+        asset_id = _string(args, "asset_id", required=False)
+        if asset_id and asset_id != chunk["asset_id"]:
+            raise ToolError("chunk_id 与 asset_id 不匹配")
+        value = args.get("value")
+        result = knowledge_atoms.submit(self.conn, {
+            "knowledge_type": _string(args, "knowledge_type", required=False) or "fact",
+            "subject": _string(args, "subject", required=False) or "",
+            "predicate": _string(args, "predicate", required=False) or "",
+            "value": value,
+            "value_type": ("number" if isinstance(value, (int, float))
+                           else "string" if value is not None else ""),
+            "unit": _string(args, "unit", required=False) or "",
+            "qualifiers": args.get("qualifiers") or {},
+            "statement": _string(args, "statement"),
+        }, source="external_agent",
+            agent_identifier=_string(args, "agent_identifier", required=False),
+            request_id=request_id,
+            evidence=[{
+                "asset_id": chunk["asset_id"], "version_id": chunk["version_id"],
+                "chunk_id": chunk["chunk_id"], "page": chunk["page"],
+                "sheet": chunk["sheet"], "char_start": chunk["char_start"],
+                "char_end": chunk["char_end"],
+                "quote": _string(args, "quote"),
+            }])
+        self.conn.commit()
+        return result
+
+
     def _search(self, args: dict) -> dict:
         query = _string(args, "query") or ""
         limit = _integer(args, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)

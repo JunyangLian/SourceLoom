@@ -323,7 +323,7 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q          # 400 项；其中 3 项需可用的 LibreOffice 无头转换
+cd core; python -m pytest -q          # 404 项；其中 3 项需可用的 LibreOffice 无头转换
 cd desktop; npm test                  # 22 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR

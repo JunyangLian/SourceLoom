@@ -149,3 +149,12 @@
 - 真实模型收益未测（无可用凭据），Task 35 标记 untested。报告：
   [`docs/research/intelligence_provider_v0_6.md`](../research/intelligence_provider_v0_6.md)。
 
+## 八、Phase 4C 进展（第一步）
+
+- MCP 新增只读工具 `get_knowledge_pack`，复用统一知识包；
+- 新增 `SHIYUAN_MCP_TOOLSET=essential|advanced|all` 档位，越档调用直接拒绝；
+- 新增 `submit_knowledge_candidate`，默认关闭；开启后仍只进候选池、
+  不自动晋升，支持 `request_id` 幂等与可见资产校验；
+- 报告：[`docs/research/mcp_knowledge_v0_6.md`](../research/mcp_knowledge_v0_6.md)。
+- 尚未完成：K0–K5、F0–F5、A0–A7 Benchmark；三模式界面；Chat 退出。
+
