@@ -703,7 +703,7 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
         lowered = text_value.lower()
         matched_terms = [
             concept for concept in maximal
-            if any(variant in lowered for variant in concept["variants"])
+            if any(_term_in(lowered, variant) for variant in concept["variants"])
         ]
         maximal_hit = len(matched_terms)
         # 纯数字短语（「2022」）不能当作主题证据：它只说明年份出现过，
@@ -816,7 +816,7 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
         if focus:
             lowered = hit.text.lower()
             hit.focus = min(3, sum(1 for term in focus
-                                   if len(term) >= 2 and term in lowered))
+                                   if len(term) >= 2 and _term_in(lowered, term)))
 
     if path_only:
         # 位置问题只关心路径：正文里碰巧出现「结果」不该压过文件名命中。

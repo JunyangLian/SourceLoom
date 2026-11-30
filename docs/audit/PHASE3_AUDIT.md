@@ -11,7 +11,7 @@
 | --- | --- |
 | 最新 Commit | `1c87611 feat: 证据选择与 MCP 渐进式上下文（Task 20-21）` |
 | 历史测试 | 后端 322 passed / 前端 21 passed（v0.4.1 交付时） |
-| 当前测试 | 后端 **367 passed**（bigram、stale、越权、分页、指标、层级、主题、实体、结构化、证据选择、增量维护、升级补齐） |
+| 当前测试 | 后端 **372 passed**（bigram、stale、越权、分页、指标、层级、主题、实体、结构化、证据选择、增量维护、升级补齐、短词整词匹配） |
 | 历史评测报告 | `data/evals/reports/` 共 67 个 JSON（本地，不入库） |
 | 未提交改动 | 本轮 Phase 2.1 工作，见第三节；不是用户遗留改动 |
 | 外部占用 | 用户本地模型评测任务 `training\evaluate_adapter.py` 正在运行，影响大索引构建 |
@@ -106,9 +106,16 @@ P95 达 3,879 ms；待用户任务结束后补跑确认。
 - v0.5.4 增加冒号前缀锚点（`nai:` 在全库唯一）后：hit@1 **0.4500**、
   hit@10 0.7400、MRR **0.5517**、无答案 0.9500、P50/P95 568.9/1477.4 ms；
   **hit@1 0.45 目标达成**。
-- 回归集 126 题（v0.5.4）：hit@1 **0.5738**、hit@10 0.8770、Recall@10 0.7285、
-  MRR 0.6750、无答案 1.0、P50 595.8 ms、P95 1218.7 ms（与本地模型评测并行）；
+- v0.5.5 把 2–3 字母 ASCII 缩写的正文命中改为整词匹配（`lot` 不再命中
+  `pilot_batches`）：无答案准确率 0.95→**1.00**，hit@1 0.4500、hit@10 0.7400、
+  MRR **0.5518** 不变，P50/P95 711.0/1493.8 ms（与用户本地模型评测并行）；
+  20 道无答案题全部正确拒答。
+- 回归集 126 题（v0.5.5）：hit@1 **0.5738**、hit@10 0.8770、Recall@10 0.7285、
+  MRR 0.6753、无答案 1.0、P50 637.9 ms、P95 1229.9 ms（与本地模型评测并行）；
   相对初版 0.5574 不降。
+- 人工抽检：已从 120 条真实集中抽 30 条（20 无答案 + 10 可答）生成带疑点标注的
+  清单 [`docs/research/real_eval_spotcheck_v0_5.md`](../research/real_eval_spotcheck_v0_5.md)，
+  属 LLM 预检，**仍待人工确认**。
 - 报告：[`docs/research/real_eval_v0_5.md`](../research/real_eval_v0_5.md)、
   [`docs/research/real_eval_deepseek_v0_5.md`](../research/real_eval_deepseek_v0_5.md)。
 
@@ -203,7 +210,7 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
   API `POST /api/maintenance/organize` 可用。
 - 新增 `shiyuan/upgrade.py`：旧库升级后检查缺失派生索引，核心启动时后台自动补齐，
   不阻塞启动；构建标记区分“从未构建”和“构建过但为空”。
-- 新增 `tests/test_derived.py`（7 项）与维护 API `organize` 测试；后端 **367 passed**。
+- 新增 `tests/test_derived.py`（7 项）与维护 API `organize` 测试；后端 **372 passed**。
 - 安装版首次启动自动 `organize`：约 6 分钟完成，`entities_built/topics_built=true`，
   未再出现 `database is locked`（维护期间占用所有活动数据源的同步权 + 锁冲突重试）。
 - 报告：[`docs/research/incremental_maintenance_v0_5.md`](../research/incremental_maintenance_v0_5.md)。
@@ -276,7 +283,7 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 2. Task 13：已完成（stale 过滤、派生缓存核对、项目权限、MCP 越权、分页/家族一致性）。
 3. Task 14：已完成指标定义、真实评测格式、失败归因与 126 题基线；
    120 条真实文档评测集已用 DeepSeek Flash 生成并自动校验（`llm_verified`），
-   v0.5.4 完成四轮排序修复（hit@1 0.45、无答案 0.95），人工抽检仍待做。
+   v0.5.5 完成排序修复（hit@1 0.45、无答案 1.00），30 条人工抽检清单已生成待确认。
 4. Task 15：已完成（PageIndex / QMD / MiniRAG / Foundry IQ / LazyGraphRAG 公开资料）。
 5. Task 16：已完成层级构建与章节读取；检索排序消融为负，默认不启用。
 6. Task 17：已完成主题索引与覆盖评测；主题不作为默认检索通道，只提供浏览/覆盖能力。
@@ -286,5 +293,7 @@ LazyGraphRAG 的公开博客内容（无公开实现，不声称复现）。
 10. Task 22：已完成确定性 24 题与真实模型 6 题复测；A2/A3 已补齐端到端验证。
 11. Task 23：已完成增量维护、脏标记、升级补齐与测试。
 12. Task 24：已完成。数据迁移已实测；消融与生产选型结论已写入 v2 总结；
-    安装包 `SourceLoom_0.5.4_x64-setup.exe` 已构建并在清理旧 sidecar 残留后重装验证
-    （`/api/health=0.5.4`、MCP 22 工具、派生索引状态已就绪）。
+    安装包 `SourceLoom_0.5.5_x64-setup.exe` 已构建并在清理旧 sidecar 残留后重装验证
+    （`/api/health=0.5.5`、MCP `serverInfo.version=0.5.5` 共 22 工具、
+    `POST /api/maintenance/organize` 返回 202；活库在 v0.5.4 后继续被扫描，
+    派生索引脏标记为 true 属预期，后台 organize 约 31 s 完成后复查为 false）。

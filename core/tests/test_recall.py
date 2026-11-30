@@ -206,6 +206,18 @@ def test_prefix_identifier_prefers_exact_prefix_match(conn, tmp_path):
     assert hits["items"][0]["name"] == "标识符记录.md"
 
 
+def test_short_ascii_token_does_not_match_inside_other_words(conn, tmp_path):
+    """LOT 不能命中 pilot_batches：2–3 字母缩写必须整词匹配。"""
+    _source(conn, tmp_path, {
+        "pilot_batches说明.md": "pilot_batches 目录用于批量截图。\n",
+        "无关.md": "普通资料。\n",
+    })
+
+    result = search.search(conn, "LOT 3817 号拍品成交价")
+
+    assert result["strong"] == 0
+
+
 def test_long_run_3gram_does_not_shadow_core_word():
     """长句切出的 3-gram 是跨词噪声，不能把真正的 2 字核心词挤出语义单元。"""
     analysis = query.analyze("引物设计产生了多少对引物")

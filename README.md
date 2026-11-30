@@ -323,8 +323,8 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q          # 367 passed（另需 pip install pytest httpx）
-cd desktop; npm test                  # 21 passed（Vitest + jsdom）
+cd core; python -m pytest -q          # 372 passed（另需 pip install pytest httpx）
+cd desktop; npm test                  # 22 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
 ```
