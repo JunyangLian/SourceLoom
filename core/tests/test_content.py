@@ -76,6 +76,7 @@ def test_extra_text_formats_are_searchable(conn, tmp_path):
     assert search.search(conn, "KylinChart")["total"] == 1
 
 
+@pytest.mark.libreoffice
 @pytest.mark.skipif(extractors.soffice_path() is None, reason="需要 LibreOffice")
 def test_rtf_is_converted_and_indexed(conn, tmp_path):
     """RTF 属于通用文档格式：经 LibreOffice 转换后应能检索正文。"""
@@ -284,6 +285,7 @@ def test_excel_formula_text_is_preserved(conn, tmp_path):
     assert search.search(conn, "SUM")["total"] == 1
 
 
+@pytest.mark.libreoffice
 @pytest.mark.skipif(extractors.soffice_path() is None, reason="未安装 LibreOffice")
 def test_legacy_doc_is_converted_and_indexed(conn, tmp_path):
     import docx

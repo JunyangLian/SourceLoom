@@ -136,6 +136,7 @@ def test_audio_metadata_is_indexed_without_transcription(conn, tmp_path):
     assert "WAVE" in text
 
 
+@pytest.mark.libreoffice
 @pytest.mark.skipif(extractors.soffice_path() is None, reason="未安装 LibreOffice")
 def test_xls_falls_back_to_xlrd_when_conversion_fails(conn, tmp_path, monkeypatch):
     import openpyxl

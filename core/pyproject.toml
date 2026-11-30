@@ -27,3 +27,6 @@ include = ["shiyuan*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "libreoffice: 需要可用的 LibreOffice 无头转换环境；可用 `pytest -m libreoffice` 单独运行",
+]

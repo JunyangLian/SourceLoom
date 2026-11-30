@@ -1,0 +1,288 @@
+# Phase 5 审计（v0.7 Task 43）
+
+> 日期：2026-11-30  
+> 基线：v0.6.0，Git commit `9635f7b0251c6c8208daec74d0fda25b6473895c`  
+> 数据库：`data/shiyuan.db`（4.4 GB，schema v3，13,069 资产 / 697,271 chunk）  
+> 数据集：`D:/ShiyuanData/evals/real_world_set.jsonl`（120 题，100 可答 / 20 无答案）  
+> 目的：先冻结基线、核对评测口径，再决定 Phase 5 的改造方向。
+
+## 一、结论摘要
+
+A6/A7 相对 A5 的下降不是单一“知识抽取算法不好”，而是四类问题叠加：
+
+1. **K1 的“无答案准确率 1.0”不是 Knowledge Pack 指标**：代码实际统计的是检索结果
+   `strong == 0`，与 pack 的事实无关；20 道无答案题中有 11 道 pack 仍返回事实。
+2. **A6/A7 的排序只看 pack evidence，且 pack evidence 丢失了 `family_versions`**：
+   5 道 A5 命中而 A6 未命中的题里，有 2 道两边 top 文件名完全相同，仅因家族版本
+   展开信息缺失而判为未命中。
+3. **A6/A7 的候选预算与 A5 不同**：pack 固定 `limit=8`，A5 是检索 top-10 + 读 2 篇原文；
+   家族/章节去重会改变顺序，另外 3 道 A5 命中题因此被挤出。
+4. **知识原子召回是无阈值的词面 OR 匹配**：没有主体/谓词/限定条件适配，导致无答案题
+   也能返回事实；A6/A7 用 `facts == 0` 判断无答案，于是 4 道无答案题只通过 1 道。
+
+A6/A7 在 24 题上没有任何一题是 A5 未命中而 A6 命中的；A6 与 A7 的逐题名次完全一致，
+说明 A7 的“读原文”没有改变成功判定，只增加了上下文成本。
+
+因此本轮**不把 Knowledge Pack 提升为默认链路**，继续保留 A5 的
+“混合检索 → 高价值原文证据 → 按需读取”作为生产默认。
+
+## 二、审计范围与基线
+
+| 项目 | 值 |
+| --- | --- |
+| 代码 | `knowledge_atoms.py`、`knowledge_pack.py`、`intelligence.py`、`model_settings.py`、`mcp_server.py`、`api.py`、`KnowledgeView.tsx`、三个 benchmark |
+| 数据库 | `data/shiyuan.db`，4,412,235,776 字节，SHA256 `01687611…34e1ca` |
+| 数据集 | 120 题，123,871 字节，SHA256 `3582a4af…e3b015` |
+| 后端测试 | 335 passed / 3 deselected（共 338） |
+| 前端测试 | 17 passed |
+| 基线清单 | [`phase5_baseline.json`](phase5_baseline.json) |
+| 逐题原始结果 | `D:/ShiyuanData/evals/baseline_v0_7/`（含用户资料，不随仓库分发） |
+
+已冻结的逐题结果：
+
+| 文件 | 内容 | SHA256 |
+| --- | --- | --- |
+| `final-mode-eval.json` | 120 题 K0/K1 逐题结果 | `e6236c45…812941` |
+| `agent-v06.json` | 24 题 A4–A7 逐题结果 | `9b344469…f506da` |
+
+## 三、评测口径矩阵
+
+| 项目 | K0 | K1 | A4 / A5 | A6 / A7 | F0–F2 |
+| --- | --- | --- | --- | --- | --- |
+| 数据集 | 120 题真实集 | 同 K0 | 24 题分层子集 | 同 A4/A5 | 6 个受控任务 |
+| 快照 | 同一 SQLite 快照 | 同 K0 | 同一 v4 副本 | 同 A4/A5 | 独立小语料快照 |
+| 可答 / 无答案 | 100 / 20 | 100 / 20 | 20 / 4 | 20 / 4 | 机制实验 |
+| Top-K / 预算 | top=10 | pack limit=8，max_chars=6000，level=2 | A4/A5 检索 top=10；A5 读 2 篇、每篇 1200 字符 | pack limit=8，max_chars=6000，level=1；A7 读 2 个 chunk、每个 1200 字符 | 任务级 |
+| 成功条件 | gold 资产出现在检索结果 | **实际仍用检索结果判定** | `_match_rank` 检索条目（含 `family_versions`） | `_match_rank` 仅 pack evidence（**无 `family_versions`**） | 任务成功 / 事实覆盖 |
+| 无答案条件 | `result.strong == 0` | **同样用 `result.strong == 0`，不是 pack** | `result.strong == 0` | 非 weak evidence 为空 **且** facts 为空 | 不适用 |
+| 计时边界 | 单次 search | search + pack | 单次工具策略执行 | pack + 可选读 evidence | 单次任务 |
+| 缓存 / 负载 | 活库快照；同机有模型训练 | 同左 | 同左 | 同左 | 轻量 |
+| 模型配置 | 无 | 无 | 无 | 无 | 无 |
+
+**结论：K1 与 A6/A7 不是同一口径。** K1 的无答案数字不能与 A6/A7 比较；
+K1 的“Pack 指标”只有 Fact Coverage / Gold Asset Coverage / 事实/证据条数，
+没有独立的 Pack 支持率或无答案率。
+
+## 四、A6/A7 下降的逐项原因
+
+### 4.1 K1 无答案指标统计错对象
+
+`core/benchmarks/knowledge_mode_eval.py:201-202`：
+
+```python
+metrics["passed"] = (
+    metrics["rank"] > 0 if answerable else result.get("strong", 0) == 0)
+```
+
+`result` 是 `search.search` 的返回，不是 `knowledge_pack.build` 的返回。
+因此 K1 报告的无答案准确率 1.0 实际等于 K0 的检索无答案率。
+
+同一份 120 题结果中，20 道无答案题：
+
+- K0/K1 报告通过：20 / 20；
+- pack 事实非空：**11 / 20**；
+- pack 证据非空：20 / 20（其中部分为 weak）；
+- pack 事实平均 3.4 条，最多 8 条。
+
+所以“K1 无答案 1.0，A6/A7 只有 0.25”首先是指标定义差异，不是模型或抽取质量差异。
+
+### 4.2 Pack evidence 丢失 `family_versions`
+
+- `retrieval_eval._match_rank` 会展开 `item["family_versions"]`（旧版本也算命中）；
+- `evidence._unit`（`core/shiyuan/evidence.py:46-68`）没有 `family_versions` 字段；
+- `knowledge_pack.build` 只把 `primary_evidence` 放进 `evidence`，没有把
+  `evidence.collect` 返回的 `alternatives` 放进 pack。
+
+结果：A5 能在 top-1 的家族版本里找到 gold，A6/A7 看到相同文件名却判 0。
+
+逐题证据（仅列 ID，不复制用户原文）：
+
+| 题 | A5 名次 | A6 名次 | A5/A6 top 文件 | 原因 |
+| --- | ---: | ---: | --- | --- |
+| `real_061` | 1 | 0 | 前 3 个文件名完全相同 | 家族版本信息缺失 |
+| `real_091` | 1 | 0 | 前 3 个文件名完全相同 | 家族版本信息缺失 |
+
+### 4.3 Pack 候选预算与选择策略不同
+
+- A5：`search.search(limit=10)`，读 top-2 原文；
+- A6/A7：`knowledge_pack.build(limit=8)`，内部 `evidence.collect` 再做家族/章节去重、
+  每文档最多 2 条、字符预算 6000。
+
+因此 A6 最多只有 8 条 evidence，而 A5 有 10 条检索结果；家族去重还会改变顺序。
+以下 3 道题 A5 在 top-4 内命中，A6 的前 3 条完全换成了其他文件：
+
+| 题 | A5 名次 | A6 名次 | 说明 |
+| --- | ---: | ---: | --- |
+| `real_032` | 3 | 0 | pack 前 3 被 annotation / 图片 / 报告占据 |
+| `real_044` | 2 | 0 | pack 前 3 被 SSR 分布表 / 其他 seed 表占据 |
+| `real_050` | 4 | 0 | pack 前 3 被压缩包 / 汇总表占据 |
+
+A5 命中而 A6 未命中合计 **5 题**；A6 命中而 A5 未命中 **0 题**。
+这解释了 hit@10 从 0.80 降到 0.55 的主要部分。
+
+### 4.4 知识原子召回无查询适配
+
+`core/shiyuan/knowledge_atoms.py:513-519` 对查询词做：
+
+```sql
+(statement LIKE ? OR subject LIKE ? OR predicate LIKE ?)
+```
+
+多个词之间是 OR，且没有：
+
+- 主体匹配；
+- 谓词匹配；
+- 时间/阶段/群体限定条件；
+- 否定与不确定性；
+- 最低分阈值；
+- `direct_support / partial / related` 状态。
+
+无答案题里的“标准、要求、管理、数据”等泛词会召回大量无关事实。
+A6/A7 的无答案判定是“非 weak evidence 为空且 facts 为空”，因此只要 facts 非空就失败：
+
+- 4 道无答案题中，`real_101`（facts=1）、`real_112`（facts=7）、`real_117`（facts=8）失败；
+- `real_106`（facts=0）通过；
+- A6/A7 无答案准确率 0.25。
+
+### 4.5 A7 的名次判定不包含读回内容
+
+`run_knowledge_pack` 在 A6 与 A7 中都使用：
+
+```python
+rank = _match_rank(evidence, expect)
+```
+
+A7 之后调用 `get_evidence` 只累加 `output_chars`，不改变 `rank`/`passed`。
+因此 24 题 A6/A7 的逐题名次完全一致；A7 的“读原文”只增加约 1.4k 字符成本，
+没有衡量最终答案质量。真实 Agent 的 A7 必须由真实模型回答后再评价。
+
+### 4.6 Fact Coverage 与任务成功不是同一指标
+
+K1 Pack Fact Coverage 0.4333 高于检索片段 0.365，但统计的是
+`required_facts` 是否以字符串形式出现在 pack 的 facts/statement/evidence 里。
+它不检查：
+
+- 事实是否属于问题所问主体；
+- 谓词是否一致；
+- 限定条件是否满足；
+- 事实是否被正确证据支持。
+
+所以“覆盖率提高 6.8 个百分点”不能推出“Agent 更容易答对”。
+本次 24 题 A6/A7 没有任何新增命中，正是这一差异的直接证据。
+
+### 4.7 K1 与 A6/A7 的 pack level 不同
+
+K1 使用 `level=2`，A6/A7 使用 `level=1`；level 只影响 `related_entities/topics/documents`，
+不影响 facts/evidence 主结果。它不是本次下降的主因，但属于口径差异，后续必须统一记录。
+
+## 五、核心模块审计
+
+| 模块 | 发现 | 影响 | 后续 |
+| --- | --- | --- | --- |
+| `knowledge_atoms.py` | 词面 OR 召回，无阈值/主体/谓词/限定条件/极性判断；项目范围下逐条查证据（N+1） | 无答案误支持、项目 pack 慢 | Task 45/46/48 |
+| `knowledge_atoms.py` | 晋升只校验引文、数值、单位在引文中；不校验主体绑定、否定、模态、时间 | 可能把“未使用 GATK”抽成“使用 GATK” | Task 45 |
+| `knowledge_atoms.py` | `purge_asset` 删除无证据原子，没有 stale/superseded 状态 | 生命周期只有 active/pending，历史不可见 | Task 51 |
+| `knowledge_pack.py` | facts 与 evidence 并列返回，但没有 `status/direct/partial/related` 分区 | 调用方无法判断“有事实”是否“有答案” | Task 46/47 |
+| `knowledge_pack.py` | evidence 只来自 `primary_evidence`，丢失 alternatives/family_versions | A6/A7 家族版本命中丢失 | Task 46/47 |
+| `knowledge_pack.py` | `limit=8` 固定候选预算，无分阶段计时 | 与 A5 预算不一致，P95 无法归因 | Task 48 |
+| `intelligence.py` | 三模式与 local_only 降级存在；外部请求尚未做网络捕获验证 | 不能只证明配置字段正确 | Task 50/52 |
+| `model_settings.py` | DPAPI、密钥不回显；设置键沿用 `answer` | 未见明文泄露 | 保持 |
+| `mcp_server.py` | essential 5 工具；写权限默认关闭；候选只进 pending | 未发现越权 | 保持 |
+| `api.py` | 外部 GET 白名单已收敛到检索/知识包/知识页/统计 | Chat 退出后无 `/api/ask` | 保持 |
+| `KnowledgeView.tsx` | 能看 fact/evidence，但未区分直接支持/相关背景/证据不足；无项目策略编辑、无 Embedding 设置 | 用户无法判断 pack 状态 | Task 57 |
+| `knowledge_mode_eval.py` | K1 无答案用 search strong；K1 检索指标按构造等于 K0；无分阶段耗时 | K1 指标误导 | Task 47/48 |
+| `agent_eval.py` | A6/A7 rank 只看 pack evidence；A7 读回不参与判定；无 Token | A6/A7 不是最终答案评测 | Task 55 |
+| `knowledge_flywheel_eval.py` | 6 个小任务全部 1.0，存在天花板效应；F3–F5 untested | 不能证明飞轮收益 | Task 54 |
+
+## 六、测试覆盖审计（v0.5.5 → v0.6 → 当前）
+
+### 6.1 后端
+
+| 版本 | 测试函数 | 说明 |
+| --- | ---: | --- |
+| v0.5.5（`5103081`） | 372 | 含 Chat / answer |
+| v0.6.0（`9635f7b`） | 336 | 移除 Chat/answer，新增知识引擎测试 |
+| 当前（Task 43 恢复 OCR） | 338 | 335 passed / 3 deselected |
+
+变化分解：
+
+| 类别 | 数量 | 明细 |
+| --- | ---: | --- |
+| 删除：Chat / answer | 66 | `test_answer.py` 52、`test_chat.py` 4、`test_recall.py` 5（answer/path followup/ask stream）、`test_knowledge.py` 4（answer.retrieve 注入）、`test_projects.py` 1（ask 项目范围） |
+| 新增：知识引擎 / Provider / MCP / 迁移 | 32 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 14、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2（v3→v4、回滚备份） |
+| 恢复：OCR 回归 | 2 | 扫描 PDF 页码/L2、混合 PDF skip_pages/bbox |
+| 其他修改 | — | `test_ocr.py` 删除的 2 项含 answer 断言，本轮已还原纯 OCR 断言 |
+
+372 − 66 + 32 = 338。
+
+### 6.2 前端
+
+| 版本 | 测试数 | 说明 |
+| --- | ---: | --- |
+| v0.5.5 | 22 | 含 ChatView / 会话 |
+| 当前 | 17 | 移除 6 项对话测试，新增 1 项知识库测试 |
+
+### 6.3 LibreOffice 测试入口
+
+原先 3 项转换测试只在命令里用 `-k not ...` 排除，容易被误认为永久忽略。本轮：
+
+- 给 `test_rtf_is_converted_and_indexed`、`test_legacy_doc_is_converted_and_indexed`、
+  `test_xls_falls_back_to_xlrd_when_conversion_fails` 加 `@pytest.mark.libreoffice`；
+- 在 `core/pyproject.toml` 注册 marker；
+- 本机常规验证：`python -m pytest -q -m "not libreoffice"`；
+- 独立环境验证：`python -m pytest -q -m libreoffice`。
+
+### 6.4 仍需注意
+
+- 原先 `answer.retrieve(path_only=True)` 的路径追问测试随 Chat 移除；该能力已不在生产代码中，
+  不属于“意外失去回归覆盖”。
+- 知识质量（Precision/Recall）、否定、限定条件、单位绑定没有测试或 Gold，属于 Task 44/45。
+
+## 七、冻结基线与复现
+
+```powershell
+cd core
+python -m pytest -q -m "not libreoffice"      # 335 passed / 3 deselected
+python -m benchmarks.knowledge_mode_eval `
+  --dataset D:/ShiyuanData/evals/real_world_set.jsonl `
+  --json D:/ShiyuanData/evals/baseline_v0_7/final-mode-eval.json
+python -m benchmarks.agent_eval `
+  --dataset D:/ShiyuanData/evals/real_world_set.jsonl `
+  --db <v4 快照> --modes a4,a5,a6,a7 --limit 24 --quiet `
+  --json D:/ShiyuanData/evals/baseline_v0_7/agent-v06.json
+```
+
+冻结内容：
+
+- Git commit：`9635f7b0251c6c8208daec74d0fda25b6473895c`；
+- 数据集 SHA256：`3582a4af…e3b015`；
+- 数据库 SHA256：`01687611…34e1ca`；
+- K0/K1 逐题 JSON、A4–A7 逐题 JSON（本地基线目录，含用户资料，不提交 Git）；
+- 测试数量、安装包、MCP 工具数、性能与负载见
+  [`phase5_baseline.json`](phase5_baseline.json) 与 v0.6 总结。
+
+## 八、已知失败清单
+
+| ID | 失败 | 证据 | 归属 |
+| --- | --- | --- | --- |
+| F1 | K1 无答案指标统计检索，不统计 pack | `knowledge_mode_eval.py:201-202`；20 题中 11 题 pack 有 facts | Task 47 |
+| F2 | pack facts 词面误召回 | 无答案 20 题中 11 题 facts 非空；A6 3/4 失败 | Task 45/46/47 |
+| F3 | pack evidence 丢失 family_versions | `real_061`、`real_091` 名次 1→0 | Task 46/47 |
+| F4 | pack 候选预算/顺序与 A5 不同 | `real_032/044/050` A5 命中、A6 未命中 | Task 46/48 |
+| F5 | A7 读回不参与成功判定 | 24 题 A6/A7 名次完全一致 | Task 55 |
+| F6 | 无分阶段性能数据 | 只有总 P50/P95，无 SQL/候选耗时 | Task 48 |
+| F7 | 无 Gold Atom，知识质量未测 | 只有 coverage，没有 Precision/Recall | Task 44 |
+| F8 | 飞轮小语料天花板 | F0/F1/F2 全 1.0 | Task 54 |
+
+## 九、结论与下一步
+
+- A5 继续作为生产默认证据策略；
+- Knowledge Pack 保持按需实验能力，不进入默认链路；
+- 先完成 Phase 5A（Task 44 Gold Atom、Task 45 抽取验证、Task 49 独立测试集），
+  再进入 Phase 5B 修复 F1–F4；
+- 本审计只新增测试与文档，没有修改生产检索/知识逻辑；
+  所有基线结论可由上述 commit、哈希与命令复现。
+
+下一步：Task 44，建立可人工核验的 Gold Atom 标注结构与评测指标；
+在没有人工标注条件时，先用规则核验状态和公开/授权语料完成可执行部分，
+不得把未核验结果称为人工 Gold。
