@@ -115,7 +115,7 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
     elif related_context:
         status = "related_only"
     elif primary:
-        status = "insufficient_evidence"
+        status = "related_only"
     else:
         status = "no_match"
     facts = direct_facts

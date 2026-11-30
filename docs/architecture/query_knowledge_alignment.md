@@ -145,3 +145,34 @@ Evidence Sufficiency
 - 主体匹配基于词面，跨语言/缩写仍需同义词表；
 - 冲突检测按 subject+predicate+unit 分组，可能把不同实验条件当成冲突；
 - 真实用户任务收益尚未验证，需要 Task 55 Agent 评测。
+
+## 八、证据不足状态与评测（Task 47）
+
+`Knowledge Pack.status` 当前使用：
+
+| 状态 | 语义 |
+| --- | --- |
+| `supported` | 有 direct facts |
+| `partially_supported` | 有 partial facts，或只缺非决定性条件 |
+| `related_only` | 有相关资料，但没有直接支持 |
+| `insufficient_evidence` | 存在未满足约束，或只有原文证据但无 direct facts |
+| `ambiguous_query` | 查询为空或无法形成约束 |
+| `no_match` | 没有任何相关事实或证据 |
+
+无答案判定不再使用“数组非空”：
+
+```text
+无答案 = direct_facts 为空 且 status ∈ {insufficient_evidence, related_only, no_match, ambiguous_query}
+```
+
+评测指标：
+
+- 无答案准确率；
+- False Support Rate（无答案题被 direct facts 支持）；
+- 可答题误拒绝率（可答题 direct facts 为空）；
+- 支持判断 Precision / Recall / F1；
+- 分类别报告：属性缺失、对象不匹配、时间不匹配、阶段不匹配、否定、
+  错误前提、相关但无直接支持、项目权限不足。
+
+受控测试见 [`docs/benchmarks/no_answer_v0_7.md`](../benchmarks/no_answer_v0_7.md)；
+该测试是规则设计的合成语料，不是人工 Gold，不能外推真实项目准确率。

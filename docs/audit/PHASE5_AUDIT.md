@@ -33,7 +33,7 @@ A6/A7 在 24 题上没有任何一题是 A5 未命中而 A6 命中的；A6 与 A
 | 代码 | `knowledge_atoms.py`、`knowledge_pack.py`、`intelligence.py`、`model_settings.py`、`mcp_server.py`、`api.py`、`KnowledgeView.tsx`、三个 benchmark |
 | 数据库 | `data/shiyuan.db`，4,412,235,776 字节，SHA256 `01687611…34e1ca` |
 | 数据集 | 120 题，123,871 字节，SHA256 `3582a4af…e3b015` |
-| 后端测试 | 350 passed / 3 deselected（共 353；基线 338，Task 44–46 新增 15 项） |
+| 后端测试 | 354 passed / 3 deselected（共 357；基线 338，Task 44–47 新增 19 项） |
 | 前端测试 | 17 passed |
 | 基线清单 | [`phase5_baseline.json`](phase5_baseline.json) |
 | 逐题原始结果 | `D:/ShiyuanData/evals/baseline_v0_7/`（含用户资料，不随仓库分发） |
@@ -202,18 +202,18 @@ K1 使用 `level=2`，A6/A7 使用 `level=1`；level 只影响 `related_entities
 | --- | ---: | --- |
 | v0.5.5（`5103081`） | 372 | 含 Chat / answer |
 | v0.6.0（`9635f7b`） | 336 | 移除 Chat/answer，新增知识引擎测试 |
-| 当前（Task 43 恢复 OCR + Task 44–46） | 353 | 350 passed / 3 deselected |
+| 当前（Task 43 恢复 OCR + Task 44–47） | 357 | 354 passed / 3 deselected |
 
 变化分解：
 
 | 类别 | 数量 | 明细 |
 | --- | ---: | --- |
 | 删除：Chat / answer | 66 | `test_answer.py` 52、`test_chat.py` 4、`test_recall.py` 5（answer/path followup/ask stream）、`test_knowledge.py` 4（answer.retrieve 注入）、`test_projects.py` 1（ask 项目范围） |
-| 新增：知识引擎 / Provider / MCP / 迁移 / 原子评测 / 对齐 | 47 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 18（含 Task 45 新增 4）、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2（v3→v4、回滚备份）、`test_atom_quality.py` 5、`test_query_constraints.py` 6 |
+| 新增：知识引擎 / Provider / MCP / 迁移 / 原子评测 / 对齐 / 无答案 | 51 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 18（含 Task 45 新增 4）、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2、`test_atom_quality.py` 5、`test_query_constraints.py` 7、`test_no_answer_eval.py` 3 |
 | 恢复：OCR 回归 | 2 | 扫描 PDF 页码/L2、混合 PDF skip_pages/bbox |
 | 其他修改 | — | `test_ocr.py` 删除的 2 项含 answer 断言，本轮已还原纯 OCR 断言 |
 
-372 − 66 + 47 = 353。
+372 − 66 + 51 = 357。
 
 ### 6.2 前端
 
@@ -336,3 +336,22 @@ python -m benchmarks.agent_eval `
 - Knowledge Pack 的 `facts` 变得更严格，可能减少返回事实数，这是预期行为；
 - 需要重新跑 K1/A6/A7 才能量化对齐后的事实覆盖、无答案与任务成功变化，
   不能沿用 v0.6 的 0.4333 / 0.25 / 0.50 直接下结论。
+
+### Task 47
+
+- 新增 `core/benchmarks/no_answer_eval.py` 与 `tests/test_no_answer_eval.py`：
+  59 道合成受控问题，覆盖属性缺失、对象不匹配、时间/阶段不匹配、否定、
+  错误前提、相关但无直接支持、项目权限不足；
+- 修正 K1 无答案指标：改用 `status` + `direct_facts`，不再复用 `search.strong`；
+- 修正 A6/A7 无答案判定：同样使用 `status`，不再用“数组非空”；
+- 受控集结果：无答案准确率 **1.0**、False Support **0.0**、可答题误拒绝 **0.0**；
+  但这是与规则同源的合成集，不能外推；
+- 真实 120 题 K1：无答案 **0.90**、False Support **0.10**、可答题 direct facts **0.05**；
+- A6/A7 真实 24 题：无答案 **0.25 → 1.0**，任务成功 **0.50 → 0.625**，
+  evidence hit 不变；A5 仍为 **0.8333**，继续作为生产默认；
+- 可答题 direct facts 仅 5% 的原因：100 道可答题中 90 道的 gold 资产没有
+  measurement/definition 原子（1,015 个 fact 多为元数据/表头，measurement 仅 56 条）；
+  这是原子覆盖不足，不是本轮阈值造成的大量空结果；
+- 报告： [`no_answer_v0_7.md`](../benchmarks/no_answer_v0_7.md)、
+  [`three_modes_v0_7.md`](../benchmarks/three_modes_v0_7.md)、
+  [`agent_e2e_v0_7.md`](../benchmarks/agent_e2e_v0_7.md)。

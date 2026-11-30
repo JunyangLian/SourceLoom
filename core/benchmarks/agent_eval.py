@@ -345,8 +345,11 @@ def run_knowledge_pack(profile: str, dataset: list[dict], db_path: Path, *,
             expect = item.get("expect") or []
             kind = item.get("type") or "exact"
             if kind == "no_answer":
-                strong = [entry for entry in evidence if not entry.get("weak")]
-                passed = len(strong) == 0 and len(facts) == 0
+                status = pack.get("status")
+                passed = (not facts and status in {
+                    "insufficient_evidence", "related_only", "no_match",
+                    "ambiguous_query",
+                })
                 rank = 0 if passed else 1
             else:
                 rank = _match_rank(evidence, expect)

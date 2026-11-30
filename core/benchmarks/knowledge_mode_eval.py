@@ -156,6 +156,14 @@ def _summary(rows: list[dict], top: int) -> dict:
         "mrr": mean([row["k0"]["mrr"] for row in answered]),
         "fact_coverage": mean([row["k0"]["fact_coverage"] for row in answered]),
         "no_answer_accuracy": ratio([row["k0"]["passed"] for row in no_answer]),
+        "k0_no_answer_accuracy": ratio(
+            [row["k0"]["passed"] for row in no_answer]),
+        "k1_no_answer_accuracy": ratio(
+            [row["k1_no_answer_pass"] for row in no_answer]),
+        "k1_false_support_rate": ratio(
+            [row["k1_direct_facts"] > 0 for row in no_answer]),
+        "k1_answerable_direct_rate": ratio(
+            [row["k1_direct_facts"] > 0 for row in answered]),
         "k0_latency_p50_ms": round(_percentile(latencies, 0.5), 1),
         "k0_latency_p95_ms": round(_percentile(latencies, 0.95), 1),
         "pack_fact_coverage": mean([row["pack_fact_coverage"] for row in answered]),
@@ -207,6 +215,13 @@ def run(dataset: list[dict], db_path: Path, top: int, *,
         facts = [str(fact) for fact in item.get("required_facts") or []
                  if str(fact).strip()]
         blob = _compact(_pack_blob(pack))
+        direct_facts = pack.get("direct_facts") or []
+        status = pack.get("status")
+        no_answer_pass = (
+            not direct_facts and status in {
+                "insufficient_evidence", "related_only", "no_match",
+                "ambiguous_query",
+            })
         rows.append({
             "id": item.get("question_id") or item.get("id"),
             "query": item["query"],
@@ -214,6 +229,9 @@ def run(dataset: list[dict], db_path: Path, top: int, *,
             "k0": metrics,
             "k0_latency_ms": round(k0_latency, 1),
             "k1_latency_ms": round(k1_latency, 1),
+            "k1_status": status,
+            "k1_direct_facts": len(direct_facts),
+            "k1_no_answer_pass": no_answer_pass,
             "pack_facts": len(pack.get("facts") or []),
             "pack_evidence": len(pack.get("evidence") or []),
             "pack_fact_coverage": (
@@ -274,7 +292,9 @@ def _write_report(path: Path, result: dict) -> None:
         f"| Pack Fact Coverage | — | {summary['pack_fact_coverage']} |",
         f"| Pack Gold Asset Coverage | — | {summary['pack_gold_asset_coverage']} |",
         f"| Pack facts / evidence 平均条数 | — | {summary['pack_facts_avg']} / {summary['pack_evidence_avg']} |",
-        f"| 无答案准确率 | {summary['no_answer_accuracy']} | {summary['no_answer_accuracy']} |",
+        f"| 无答案准确率 | {summary['k0_no_answer_accuracy']} | {summary['k1_no_answer_accuracy']} |",
+        f"| False Support Rate | — | {summary['k1_false_support_rate']} |",
+        f"| 可答题 direct facts 比例 | — | {summary['k1_answerable_direct_rate']} |",
         f"| P50 / P95 ms | {summary['k0_latency_p50_ms']} / {summary['k0_latency_p95_ms']} | "
         f"{summary['k1_latency_p50_ms']} / {summary['k1_latency_p95_ms']} |",
         "",
@@ -282,6 +302,8 @@ def _write_report(path: Path, result: dict) -> None:
         "",
         "- K1 的检索指标与 K0 相同：本阶段 Knowledge Pack 是独立增强通道，尚未进入默认排序；",
         "  把知识通道接入排序需要单独消融，不能直接假定有收益。",
+        "- K1 无答案准确率按 Knowledge Pack 的 `status` 与 `direct_facts` 判定，",
+        "  不再复用检索的 `strong==0`；两者不可混用。",
         "- Pack Fact Coverage 统计 required_facts 出现在知识包事实/原文/证据中的比例；",
         "  未标注 required_facts 的题记为 null，不按 0 计入。",
         "- 只抽取评测涉及的 gold 资产，不代表全库知识覆盖；全库覆盖见 knowledge_coverage。",
@@ -328,7 +350,9 @@ def main(argv: list[str] | None = None) -> int:
     summary = result["summary"]
     print(json.dumps({key: summary[key] for key in (
         "hit@1", "mrr", "fact_coverage", "pack_fact_coverage",
-        "pack_gold_asset_coverage", "no_answer_accuracy",
+        "pack_gold_asset_coverage", "k0_no_answer_accuracy",
+        "k1_no_answer_accuracy", "k1_false_support_rate",
+        "k1_answerable_direct_rate",
         "k0_latency_p50_ms", "k0_latency_p95_ms",
         "k1_latency_p50_ms", "k1_latency_p95_ms")}, ensure_ascii=False))
     return 0

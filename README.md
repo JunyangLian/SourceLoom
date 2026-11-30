@@ -250,7 +250,7 @@ core/                 Knowledge Core（Python + FastAPI + SQLite）
                       knowledge_atoms · knowledge_pack · intelligence · evidence
                       projects · query · retrieval · families · entities · topics
                       external · mcp_server · inventory · maintenance · upgrade · api
-  tests/              353 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线）
+  tests/              357 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线）
   benchmarks/         目录级扫描、三模式与知识飞轮基准
 desktop/              Tauri v2 + React + TypeScript
   src/                检索 · 知识库 · 数据 · 项目（含外部接口）· 更新 五个模块
@@ -329,7 +329,7 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q -m "not libreoffice"   # 350 passed / 3 deselected（LibreOffice 用 -m libreoffice 单独跑）
+cd core; python -m pytest -q -m "not libreoffice"   # 354 passed / 3 deselected（LibreOffice 用 -m libreoffice 单独跑）
 cd desktop; npm test                  # 17 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
@@ -412,3 +412,6 @@ md 提取全流程评测（真实库 13,012 资产 / 12 道真实问答对，逐
 - [docs/architecture/knowledge_quality.md](docs/architecture/knowledge_quality.md) — Gold Atom 规范与质量指标
 - [docs/architecture/query_knowledge_alignment.md](docs/architecture/query_knowledge_alignment.md) — 查询约束与知识适配
 - [docs/benchmarks/atom_quality_v0_7.md](docs/benchmarks/atom_quality_v0_7.md) — KnowledgeAtom 开发集评测
+- [docs/benchmarks/no_answer_v0_7.md](docs/benchmarks/no_answer_v0_7.md) — 困难无答案与证据不足评测
+- [docs/benchmarks/three_modes_v0_7.md](docs/benchmarks/three_modes_v0_7.md) — v0.7 K0/K1 对照
+- [docs/benchmarks/agent_e2e_v0_7.md](docs/benchmarks/agent_e2e_v0_7.md) — v0.7 A4–A7 对照

@@ -55,6 +55,29 @@ def test_align_direct_partial_and_mismatch():
     assert state == "constraint_mismatch"
     assert "qualifier:sex" in reasons
 
+    missing_property = query_constraints.extract("本次实验的测序深度是多少")
+    lab_atom = {
+        "knowledge_type": "measurement", "subject": "本次实验",
+        "predicate": "value", "value": 70, "value_type": "number",
+        "unit": "个", "statement": "本次实验共采集 70 个样本。",
+    }
+    state, reasons = query_constraints.align_atom(missing_property, lab_atom)
+    assert state == "constraint_mismatch"
+    assert "property:深度" in reasons
+
+
+def test_required_subjects_include_project_label():
+    constraints = query_constraints.extract("2017年项目A的样本量是多少")
+    assert "项目a" in [term.lower() for term in constraints["required_subjects"]]
+    other = {
+        "knowledge_type": "measurement", "subject": "2017年汕头市数据",
+        "predicate": "value", "value": 11, "value_type": "number",
+        "unit": "个", "statement": "2017年汕头市数据共包含 11 个指标。",
+    }
+    state, reasons = query_constraints.align_atom(constraints, other)
+    assert state == "related_context"
+    assert "required_subject_not_matched" in reasons
+
 
 def test_pack_does_not_answer_sex_qualified_query_without_sex(conn, tmp_path):
     _index(conn, tmp_path, {"记录.md": "样本共采集 70 个。\n"})

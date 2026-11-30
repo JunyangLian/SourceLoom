@@ -58,6 +58,11 @@
       "backend_total": 353,
       "backend_passed": 350,
       "note": "Task 46 新增 6 项 Query–Knowledge Alignment 测试"
+    },
+    "post_task47": {
+      "backend_total": 357,
+      "backend_passed": 354,
+      "note": "Task 47 新增 4 项无答案/项目主语测试"
     }
   }
 }

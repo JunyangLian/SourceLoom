@@ -27,6 +27,19 @@ _QUALIFIERS = (
     ("group", ("实验组", "对照组", "处理组", "质控组", "病例组")),
     ("stage", ("质控后", "质控前", "处理前", "处理后", "成体", "幼体", "幼苗", "成年")),
 )
+# 查询明确点名的属性：只有 atom 原文也出现该属性，才可能成为直接支持。
+_PROPERTY_TERMS = (
+    "深度", "经费", "标准差", "体重", "平台", "负责人", "长度", "比例",
+    "年龄", "身高", "浓度", "温度", "金额", "费用", "质量", "结论",
+    "方法", "背景", "流程", "结果", "指标", "样本量", "日期",
+)
+_GENERIC_SUBJECTS = {
+    "项目", "样本", "数据", "指标", "数量", "数值", "实验", "本次",
+    "质控", "处理", "保留", "采集", "包含", "多少", "年份", "结果",
+    "方法", "结论", "背景", "流程", "质量", "经费", "深度", "平台",
+    "负责人", "长度", "比例", "体重", "标准差", "日期", "定义", "关系",
+    "版本", "指标数", "数据量",
+}
 _VALUE_TYPE = {
     "definition": "string",
     "count": "number",
@@ -76,6 +89,25 @@ def extract(text: str) -> dict:
         found = [word for word in words if word in analysis["normalized"]]
         if found:
             qualifiers[key] = found
+    property_terms = [term for term in _PROPERTY_TERMS
+                      if term in analysis["normalized"]]
+    required_subjects: list[str] = []
+    core = analysis.get("core") or ""
+    leading = re.match(r"^([\u4e00-\u9fffA-Za-z0-9]{2,8}?)(?=的|年|\d{4})", core)
+    if leading:
+        token = leading.group(1)
+        if _subject_token(token, property_terms):
+            required_subjects.append(_clean_subject(token))
+    for concept in analysis.get("concepts") or []:
+        term = (concept.get("term") or "").strip()
+        if (concept.get("phrase") and _subject_token(term, property_terms)
+                and _clean_subject(term) not in required_subjects):
+            required_subjects.append(_clean_subject(term))
+    required_subjects = required_subjects[:4]
+    for match in re.findall(r"(?:项目|课题|方案|组)[A-Za-z0-9]+", core):
+        if match not in required_subjects:
+            required_subjects.append(match)
+    required_subjects = required_subjects[:6]
     entities = []
     for term in re.findall(r"[A-Za-z][A-Za-z0-9_.-]{2,}", text):
         if term not in entities:
@@ -84,14 +116,45 @@ def extract(text: str) -> dict:
         "query": text,
         "entities": entities[:10],
         "subject_terms": subject_terms[:12],
+        "required_subjects": required_subjects,
         "requested_predicates": requested,
         "expected_value_types": value_types,
         "time_constraints": {"years": years, "relative": relative},
         "scope_constraints": [],
         "qualifiers": qualifiers,
+        "property_terms": property_terms,
         "unknown_constraints": [],
         "extraction_method": "deterministic",
     }
+
+
+_ACTION_WORDS = (
+    "采集", "包含", "保留", "检测", "使用", "采用", "处理", "质控",
+    "分析", "设计", "研究", "共有", "共包含",
+)
+
+
+def _clean_subject(token: str) -> str:
+    value = (token or "").strip()
+    for suffix in ("包含", "采集", "保留", "达到", "使用", "有", "是", "为", "共", "达", "的"):
+        if value.endswith(suffix) and len(value) > len(suffix) + 1:
+            value = value[: -len(suffix)]
+    return value.strip()
+
+
+def _subject_token(token: str, property_terms: list[str]) -> bool:
+    value = _clean_subject(token)
+    if len(value) < 2 or value in _GENERIC_SUBJECTS or value in property_terms:
+        return False
+    if any(term in value for term in property_terms):
+        return False
+    if value[0] in "年月日第":
+        return False
+    if re.fullmatch(r"(?:19|20)\d{2}", value):
+        return False
+    if any(word in value for word in _ACTION_WORDS):
+        return False
+    return True
 
 
 def _predicate_matches(requested: list[str], atom: dict) -> bool:
@@ -128,6 +191,10 @@ def align_atom(constraints: dict, atom: dict) -> tuple[str, list[str]]:
         if not any(compact(value) in haystack for value in values):
             return "constraint_mismatch", [f"qualifier:{key}"]
 
+    required = [compact(term) for term in constraints.get("required_subjects") or []]
+    if required and not all(term in haystack for term in required):
+        return "related_context", ["required_subject_not_matched"]
+
     years = (constraints.get("time_constraints") or {}).get("years") or []
     if years:
         atom_years = set(_YEAR.findall(atom.get("statement") or ""))
@@ -137,6 +204,13 @@ def align_atom(constraints: dict, atom: dict) -> tuple[str, list[str]]:
             return "constraint_mismatch", ["time_mismatch"]
 
     requested = constraints.get("requested_predicates") or []
+    for term in constraints.get("property_terms") or []:
+        if compact(term) in haystack:
+            continue
+        # “样本量”是计数类请求，数值型 measurement 即可满足，不要求原文出现该词。
+        if term == "样本量" and _predicate_matches(["count"], atom):
+            continue
+        return "constraint_mismatch", [f"property:{term}"]
     if not _predicate_matches(requested, atom):
         return "constraint_mismatch", ["predicate_mismatch"]
 
