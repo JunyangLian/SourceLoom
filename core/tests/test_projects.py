@@ -353,6 +353,36 @@ def test_migration_is_idempotent_and_backs_up(tmp_path):
     conn.close()
 
 
+def test_v3_to_v4_migration_keeps_data_and_adds_knowledge_tables(tmp_path):
+    """v3 旧库升级：只增表，不丢数据，并先留一份可回滚备份。"""
+    path = tmp_path / "v3.db"
+    conn = db.connect(path)
+    db.init_db(conn)
+    root = tmp_path / "资料"
+    root.mkdir()
+    source = store.add_source(conn, root)
+    for table in ("knowledge_atom_assets", "knowledge_candidates",
+                  "knowledge_atom_evidence", "knowledge_atoms"):
+        conn.execute(f"DROP TABLE {table}")
+    conn.execute("UPDATE app_settings SET value = '3' WHERE key = 'schema_version'")
+    conn.commit()
+
+    db.init_db(conn)
+
+    assert conn.execute(
+        "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == "4"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM sources WHERE source_id = ?",
+        (source["source_id"],)).fetchone()[0] == 1
+    for table in ("knowledge_atoms", "knowledge_atom_evidence",
+                  "knowledge_candidates", "knowledge_atom_assets"):
+        assert conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (table,)).fetchone() is not None, table
+    assert len(list(tmp_path.glob("v3.bak-*.db"))) == 1
+    conn.close()
+
+
 def test_removing_source_cleans_project_links(conn, tmp_path):
     source = _index(conn, tmp_path / "资料", {"记录.md": "样本量 42"})
     project = projects.create_project(conn, "临时项目")

@@ -1,7 +1,7 @@
-"""Agent 端到端对照：A0/A1 原生文件工具 vs A4/A5 SourceLoom。
+"""Agent 端到端对照：A0/A1 原生文件工具 vs A4–A7 SourceLoom。
 
-Task 10 要求同一 Agent 模型、同一任务、同一语料、同一上下文/时间预算下比较
-A0–A5。本环境没有可用的外部 Agent 模型权重与授权，因此：
+Task 10/40 要求同一 Agent 模型、同一任务、同一语料、同一上下文/时间预算下比较
+A0–A7。本环境没有可用的外部 Agent 模型权重与授权，因此：
 
 - A2（QMD）与 A3（Zvec-Grep）未安装，明确标记为 untested，不编造结果；
 - 输入/输出 Token 依赖 Agent 模型，标记为未测；用「工具输出字符数」作为可复现的
@@ -14,7 +14,9 @@ A0–A5。本环境没有可用的外部 Agent 模型权重与授权，因此：
 - A1：A0 + 读取排名前 3 的文件开头（模拟普通文件读取 MCP）；
 - A4：当前 SourceLoom 基线 R0（路径 + FTS，无向量/家族），只调用 search；
 - A5：改造后 SourceLoom（默认混合检索 + 家族），并对前 2 条结果调用
-  MCP `get_document_text` 读取证据。
+  MCP `get_document_text` 读取证据；
+- A6：Knowledge Pack（确定性知识 + 原文证据，一次调用，不读原文）；
+- A7：A6 + 对前 2 条证据调用 `get_evidence` 读回原文。
 
 用法：
     cd core
@@ -39,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from shiyuan import config, query, search  # noqa: E402
+from shiyuan import config, knowledge_pack, query, search  # noqa: E402
 from shiyuan.mcp_server import MCPServer  # noqa: E402
 
 from benchmarks.retrieval_eval import _match_rank, _snapshot, load_dataset  # noqa: E402
@@ -47,6 +49,7 @@ from benchmarks.retrieval_eval import _match_rank, _snapshot, load_dataset  # no
 NATIVE_TOP = 10
 NATIVE_READ_TOP = 3
 MCP_READ_TOP = 2
+PACK_READ_TOP = 2
 TERM_LIMIT = 6
 READ_CHARS = 2000
 
@@ -288,6 +291,87 @@ def run_sourceloom(profile: str, dataset: list[dict], db_path: Path, *,
     return summarize(rows, top, profile)
 
 
+def run_knowledge_pack(profile: str, dataset: list[dict], db_path: Path, *,
+                       top: int = NATIVE_TOP) -> dict:
+    """A6/A7：Knowledge Pack（确定性知识 + 原文证据）；A7 额外读回原文。
+
+    这两档不调用生成模型，衡量“知识包能否把可核对的事实和 gold 证据带回上下文”。
+    """
+    conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    server = MCPServer(conn)
+    rows = []
+    try:
+        try:
+            search.search(conn, "检索预热", limit=3)
+        except Exception:
+            pass
+        for item in dataset:
+            started = time.perf_counter()
+            pack = knowledge_pack.build(
+                conn, item["query"], limit=min(top, 8), max_chars=6000, level=1)
+            evidence = pack.get("evidence") or []
+            facts = pack.get("facts") or []
+            statements = pack.get("source_statements") or []
+            calls = 1
+            output_chars = (
+                sum(len(entry.get("snippet") or "") for entry in evidence)
+                + sum(len(entry.get("statement") or "") for entry in facts)
+                + sum(len(entry.get("quote") or "") for entry in statements))
+            invalid_reads = 0
+            duplicate_chars = 0
+            if profile == "a7":
+                chunk_ids: list[str] = []
+                for entry in [*statements, *evidence]:
+                    chunk_id = entry.get("chunk_id")
+                    if chunk_id and chunk_id not in chunk_ids:
+                        chunk_ids.append(chunk_id)
+                read_chunks: set[str] = set()
+                for chunk_id in chunk_ids[:PACK_READ_TOP]:
+                    try:
+                        payload = server._get_evidence({
+                            "chunk_id": chunk_id, "max_chars": 1200})
+                    except Exception:
+                        invalid_reads += 1
+                        continue
+                    calls += 1
+                    text = "".join(
+                        entry.get("text") or "" for entry in payload.get("items") or [])
+                    output_chars += len(text)
+                    if chunk_id in read_chunks:
+                        duplicate_chars += len(text)
+                    read_chunks.add(chunk_id)
+            elapsed = (time.perf_counter() - started) * 1000
+            expect = item.get("expect") or []
+            kind = item.get("type") or "exact"
+            if kind == "no_answer":
+                strong = [entry for entry in evidence if not entry.get("weak")]
+                passed = len(strong) == 0 and len(facts) == 0
+                rank = 0 if passed else 1
+            else:
+                rank = _match_rank(evidence, expect)
+                passed = rank > 0
+            rows.append({
+                "id": item.get("id") or item["query"],
+                "type": kind,
+                "query": item["query"],
+                "rank": rank,
+                "passed": passed,
+                "calls": calls,
+                "output_chars": output_chars,
+                "elapsed_ms": round(elapsed, 1),
+                "invalid_reads": invalid_reads,
+                "duplicate_chars": duplicate_chars,
+                "permission_violations": 0,
+                "timeout": False,
+                "top": [entry.get("name") for entry in evidence[:3]],
+                "expect": expect,
+            })
+    finally:
+        conn.close()
+    return summarize(rows, top, profile)
+
+
 def summarize(rows: list[dict], top: int, profile: str) -> dict:
     answerable = [row for row in rows if row["type"] != "no_answer"]
     latencies = sorted(row["elapsed_ms"] for row in rows)
@@ -368,11 +452,11 @@ def _sample(dataset: list[dict], limit: int) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="SourceLoom Agent A0–A5 对照")
+    parser = argparse.ArgumentParser(description="SourceLoom Agent A0–A7 对照")
     parser.add_argument("--dataset", required=True, action="append",
                         help="JSONL 问句集，可重复")
     parser.add_argument("--db", default=None, help="知识库路径，默认取 app_home")
-    parser.add_argument("--modes", default="a0,a1,a2,a3,a4,a5",
+    parser.add_argument("--modes", default="a0,a1,a2,a3,a4,a5,a6,a7",
                         help="要运行的对照项，逗号分隔；a2/a3 未安装会自动标记 untested")
     parser.add_argument("--top", type=int, default=10, help="证据取前 k 条，默认 10")
     parser.add_argument("--limit", type=int, default=0, help="只跑分层抽样的前 N 题")
@@ -427,13 +511,15 @@ def main(argv: list[str] | None = None) -> int:
                     "mode": mode,
                     "reason": "QMD / Zvec-Grep 未安装，未运行"})
                 continue
-            if mode not in {"a0", "a1", "a4", "a5"}:
+            if mode not in {"a0", "a1", "a4", "a5", "a6", "a7"}:
                 report["untested"].append({"mode": mode, "reason": "未知对照项"})
                 continue
             started = time.perf_counter()
             if mode in ("a0", "a1"):
                 result = run_native(mode, dataset, roots, top=args.top,
                                     budget_s=args.budget)
+            elif mode in ("a6", "a7"):
+                result = run_knowledge_pack(mode, dataset, db_path, top=args.top)
             else:
                 result = run_sourceloom(mode, dataset, db_path, top=args.top)
             result["metrics"]["wall_seconds"] = round(time.perf_counter() - started, 1)

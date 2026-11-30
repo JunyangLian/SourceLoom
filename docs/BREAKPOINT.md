@@ -1,6 +1,6 @@
 # 开发断点文档
 
-更新：2026-11-27
+更新：2026-11-30
 
 ## 一、当前基准（已验证）
 
@@ -15,14 +15,14 @@ PyInstaller sidecar 与 Tauri 安装包。
 | 项 | 状态 | 证据 |
 | --- | --- | --- |
 | PRD 落地 | 完成 | `docs/PRD.md`（v0.1 原文 + 表格化） |
-| Core 单元/集成测试 | 367 passed | `cd core && python -m pytest -q` |
+| Core 单元/集成测试 | 332 passed / 3 deselected（共 335） | `cd core && python -m pytest -q -k "not test_rtf_is_converted_and_indexed and not test_legacy_doc_is_converted_and_indexed and not test_xls_falls_back_to_xlrd_when_conversion_fails"` |
 | 检索基线 | 140 题 R@1/R@5/MRR = 1.000 | `python -m pytest tests/test_retrieval_benchmark.py -q -s`（合成唯一标记语料） |
 | 扫描基线 | 2000 文件首次 2.12s，二次 0.56s | `python benchmarks/scan_benchmark.py --files 2000` |
 | 前端类型检查与构建 | 通过 | `cd desktop && npm run build` |
-| 前端单元测试 | 22 passed | `cd desktop && npm test`（Vitest + jsdom + Testing Library） |
+| 前端单元测试 | 17 passed | `cd desktop && npm test`（Vitest + jsdom + Testing Library） |
 | Tauri 壳编译 | 通过 | `cd desktop/src-tauri && cargo check` / `cargo build`（需 `CARGO_TARGET_DIR` 指向 ASCII 路径，见 README） |
 | 桌面端启动 | 通过 | 安装版窗口显示「本地核心已就绪」，WebView2 经 Tauri `api_token` 命令取令牌后调用 `/api/health`、`/api/stats` |
-| 桌面端安装包 | 完成 | `SourceLoom_0.5.5_x64-setup.exe`（138.62 MiB，Phase 3：短词索引、章节/主题/实体、结构化查询、证据选择、MCP 增强、增量维护与升级补齐；v0.5.1 补充长数字锚点与派生索引重建入口；v0.5.2/0.5.3 补充中英列名映射与 GO/KEGG 登录号先验；v0.5.4 补充冒号前缀锚点；v0.5.5 短缩写整词匹配；onedir 核心随包分发，含项目知识空间、多格式解析、OCR 双引擎、MCP `--mcp`、API 令牌与 DPAPI）；安装版数据目录为 `<安装根>\data`；解析签名 `l1.v5` |
+| 桌面端安装包 | 完成 | `SourceLoom_0.6.0_x64-setup.exe`（138.54 MiB，v0.6：确定性知识引擎、Knowledge Pack、三模式界面、Chat 退出、MCP 知识工具与 v3→v4 迁移；onedir 核心随包分发，含项目知识空间、多格式解析、OCR 双引擎、MCP `--mcp`、API 令牌与 DPAPI）；安装版数据目录为 `<安装根>\data`；解析签名 `l1.v5` |
 
 ## 二、已实现范围（M1）
 

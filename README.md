@@ -250,7 +250,7 @@ core/                 Knowledge Core（Python + FastAPI + SQLite）
                       knowledge_atoms · knowledge_pack · intelligence · evidence
                       projects · query · retrieval · families · entities · topics
                       external · mcp_server · inventory · maintenance · upgrade · api
-  tests/              334 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线）
+  tests/              335 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线）
   benchmarks/         目录级扫描、三模式与知识飞轮基准
 desktop/              Tauri v2 + React + TypeScript
   src/                检索 · 知识库 · 数据 · 项目（含外部接口）· 更新 五个模块
@@ -329,7 +329,7 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q          # 334 项；其中 3 项需可用的 LibreOffice 无头转换（默认排除）
+cd core; python -m pytest -q          # 335 项；其中 3 项需可用的 LibreOffice 无头转换（默认排除）
 cd desktop; npm test                  # 17 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
@@ -342,7 +342,7 @@ v0.6 三模式基准（同一 SQLite 快照 / 120 题，K0=检索、K1=检索+Kn
 
 - hit@1 0.43、hit@10 0.74、MRR 0.5421；无答案识别 1.0
 - Knowledge Pack 事实覆盖 **0.4333**，检索片段 **0.365**（+6.8pp）；gold 资产覆盖 0.48
-- 负结果：K1 P95 7.00s / K0 4.39s，测试时同机有模型评测占用 CPU/GPU；
+- 负结果：K1 P95 4.609s / K0 1.844s，测试时同机有模型训练/评测占用 CPU/GPU；
   K1 的 1.5s P95 目标未证明达成。K2–K5（本地/外部模型）因未配置模型标记 untested
 - 知识飞轮 F0/F1/F2 机制验证通过（文件修改后旧值失效、新值可见；删除来源后证据清零），
   但受控小语料上未观察到成功率/覆盖率收益；F3–F5 标记 untested
@@ -405,4 +405,6 @@ md 提取全流程评测（真实库 13,012 资产 / 12 道真实问答对，逐
 - [docs/research/intelligence_provider_v0_6.md](docs/research/intelligence_provider_v0_6.md) — Provider 抽象、三模式与隐私
 - [docs/research/mcp_knowledge_v0_6.md](docs/research/mcp_knowledge_v0_6.md) — MCP 精简工具、知识包与候选回流
 - [docs/research/ui_chat_exit_v0_6.md](docs/research/ui_chat_exit_v0_6.md) — 知识库界面与 Chat 正式退出
+- [docs/research/release_v0_6.md](docs/research/release_v0_6.md) — 安装升级、v3→v4 迁移与回滚
+- [docs/V0_6_SUMMARY.md](docs/V0_6_SUMMARY.md) — v0.6 Phase 4 总结
 - [docs/audit/PHASE4_AUDIT.md](docs/audit/PHASE4_AUDIT.md) — Phase 4 审计与交付记录

@@ -190,8 +190,35 @@
 - 后端 Chat 正式退出：删除 `answer.py`/`planner.py`/`rerank.py`/`chat.py` 与
   `/api/ask`、`/api/ask/stream`、`/api/chat/sessions*` 路由；设置迁移到
   `model_settings.py`，外部令牌白名单同步收缩。
-- 删除 Chat 相关测试 4 个文件；后端 **331 passed / 3 deselected**（共 334），
+- 删除 Chat 相关测试 4 个文件；后端 **332 passed / 3 deselected**（共 335），
   前端 **17 passed**，`tsc` 与生产构建通过。
 - 历史会话表与数据保留，只移除读写入口。报告：
   [`docs/research/ui_chat_exit_v0_6.md`](../research/ui_chat_exit_v0_6.md)。
+
+## 十二、Task 40 Agent 对照（A4–A7 确定性部分）
+
+- `core/benchmarks/agent_eval.py` 新增 A6（Knowledge Pack）与 A7（Knowledge Pack +
+  `get_evidence` 读原文），与 A4/A5 在同一 v4 快照、同一 24 题分层子集上对照。
+- 结果：A5 任务成功 0.8333 最高；A6/A7 均为 0.5000，低于 A4 的 0.5833；
+  A6/A7 无答案准确率仅 0.25。知识包的事实覆盖提升没有转化为 Agent 任务成功，
+  属于负结果，已记录，不据此调整指标。
+- A0/A1 原生文件搜索与 A4/A5 的 v0.5 结果继续保留；A6/A7 的真实 Agent 最终答案与
+  Token 未配置模型，标记 untested。
+- 该评测只新增 benchmark 代码，不进入产品运行路径；删除即可回滚。
+- 结果：[`docs/research/agent_benchmark_v0_6.md`](../research/agent_benchmark_v0_6.md)。
+
+## 十三、Task 42 安装、迁移与最终验证
+
+- 版本统一为 `0.6.0`；Sidecar 与 NSIS 安装包重新构建。
+- 安装包：`SourceLoom_0.6.0_x64-setup.exe`，145,271,571 字节（138.54 MiB），
+  SHA256 `32A0252261B812ED772B102DAB24C5F65685AEFB326FBBA630AD49990ADCEC06`。
+- 静默安装到临时目录后：`/api/health=0.6.0`、MCP `serverInfo.version=0.6.0`、
+  默认 23 工具、开启写权限 24、essential 5；静默卸载退出码 0。
+- v3→v4 迁移：自动备份 + 新增知识表 + 原数据保留；新增自动化测试
+  `test_v3_to_v4_migration_keeps_data_and_adds_knowledge_tables`。
+- 最终测试：后端 **332 passed / 3 deselected**（共 335），前端 **17 passed**，
+  `tsc` 与生产构建通过。
+- 最终 K0/K1 与升级/回滚说明：
+  [`docs/research/release_v0_6.md`](../research/release_v0_6.md)、
+  [`docs/V0_6_SUMMARY.md`](../V0_6_SUMMARY.md)。
 
