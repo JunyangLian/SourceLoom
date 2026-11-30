@@ -270,7 +270,7 @@ python -m benchmarks.agent_eval `
 | F3 | pack evidence 丢失 family_versions | `real_061`、`real_091` 名次 1→0 | Task 46/47 |
 | F4 | pack 候选预算/顺序与 A5 不同 | `real_032/044/050` A5 命中、A6 未命中 | Task 46/48 |
 | F5 | A7 读回不参与成功判定 | 24 题 A6/A7 名次完全一致 | Task 55 |
-| F6 | 无分阶段性能数据 | 只有总 P50/P95，无 SQL/候选耗时 | Task 48 |
+| F6 | 无分阶段性能数据 | 只有总 P50/P95，无 SQL/候选耗时 | 已修复（Task 48） |
 | F7 | 无 Gold Atom，知识质量未测 | 只有 coverage，没有 Precision/Recall | Task 44 |
 | F8 | 飞轮小语料天花板 | F0/F1/F2 全 1.0 | Task 54 |
 
@@ -355,3 +355,66 @@ python -m benchmarks.agent_eval `
 - 报告： [`no_answer_v0_7.md`](../benchmarks/no_answer_v0_7.md)、
   [`three_modes_v0_7.md`](../benchmarks/three_modes_v0_7.md)、
   [`agent_e2e_v0_7.md`](../benchmarks/agent_e2e_v0_7.md)。
+
+### Task 48
+
+- `knowledge_pack.build` 增加分阶段计时：`atom_search_ms / base_search_ms /
+  evidence_collect_ms / alignment_ms / total_ms`，并把检索内部阶段
+  （`search.*`）与证据内部阶段（`collect.*`）一并输出；
+- 新增 `core/benchmarks/knowledge_pack_profile.py`：24 题分阶段剖析、
+  冷/热缓存对照、最慢 10 次请求；基准脚本会先量化未预热的首个请求，
+  再调用 `embeddings.warm_cache()` 预热，稳态分位数不含冷启动；
+- 定位到三个真实原因：
+  1. **短词兜底整表计数**：每次短词查询都执行
+     `SELECT COUNT(*) FROM chunk_bigram`（约 70 万行，实测 0.5–3.7 s），
+     用于判断索引是否完整；改为 `bigram_backfill_rowid` 水位 + 尾部缺失检查，
+     回填后为 O(1)。索引写入路径由 indexer 同步维护水位；
+  2. **章节上下文读整章**：`sections.contexts_for` 原先按 section 读取全部
+     chunk 正文，整篇只有一章的大表格会一次拉取数万条；改为按
+     `(version_id, ordinal)` 只读目标 chunk 前后各一条，并新增
+     `idx_chunks_version_ordinal` 支撑范围扫描；
+  3. **向量模型冷启动混入 P95**：本地 bge-m3 首次加载 12–21 s 被算进首个请求；
+     新增同步 `warm_cache()`，桌面端启动即可预热，基准单列冷启动；
+- 实测（同一 24 题、快照库、同批负载；优化后重复两次，
+  第二次从冻结开发集读取，差值来自机器上并行运行的评测任务）：
+
+  | 指标 | 优化前 | 优化后 |
+  | --- | ---: | ---: |
+  | total P50 / P95 / max | 1498 / 6487 / 17325 ms | 820–1087 / 1581–2020 / 1767–2104 ms |
+  | evidence_collect P95 | 2817 ms | 46–60 ms |
+  | base_search P95 | 6415 ms | 1443–1503 ms |
+  | atom_search P95 | 6.8 ms | 2.3–2.8 ms |
+
+- 结论：Knowledge Pack 相对 A5 的固定额外成本约为
+  `atom_search ≈1.5–2.8 ms + collect ≈30–46 ms`（P95）；剩余 P95 来自共享混合检索
+  （向量召回 390–472 ms、路径 190–363 ms、FTS 69–174 ms、查询向量化 205–354 ms、
+  短词兜底 0–54 ms），不是知识包本体；Pack 仍不进入默认链路；
+- 取舍与风险：
+  - bigram 完整性不再逐查询计数；正常删除由触发器同步清理，
+    若外部直接删行则不会自动回退 instr（测试已改为模拟“未回填”库）；
+  - 新增 `chunks(version_id, ordinal)` 索引，升级后首次启动一次性建立；
+- 报告：[`knowledge_pack_perf_v0_7.md`](../benchmarks/knowledge_pack_perf_v0_7.md)。
+
+### Task 49
+
+- 新增 `core/benchmarks/freeze_splits.py` 与 `core/tests/test_freeze_splits.py`；
+- 生成冻结版本 `v0.7-frozen-1`：
+
+  | 集合 | 数量 | 说明 |
+  | --- | ---: | --- |
+  | Regression | 126 | 29 curated + 97 auto，冻结后不再调参 |
+  | Development | 120 | 100 可答 + 20 无答案 |
+  | Atom Development / Test | 114 / 23 | 按文档家族隔离，共享家族 0 |
+  | Hard No-Answer | 24 | 20 开发无答案 + 4 回归无答案 |
+  | Multi-Source | 72 | 接受多个来源文件的题 |
+  | Synthetic No-Answer | 59 | 规则合成，仅口径回归 |
+
+- 文档家族泄露：回归集与开发集共享 **11** 个家族、涉及开发集 **16** 题；
+  两集共用同一批用户语料，因此回归成绩只能宣称“问题集合独立、
+  冻结后未参与调参”，不能宣称“独立外部语料”；
+- `manifest.json` 记录源文件与产出文件的 SHA256，`--check` 可检测冻结文件被改动；
+- 阻塞：
+  - 30 条人工抽检清单仍为 LLM 预检，没有人工确认；
+  - 开发集 **0** 题含 ≥2 条 `gold_evidence`，“多来源”不等于“多证据 Gold”；
+  - 合成无答案题与规则同源，不能替代独立人工无答案测试；
+- 报告：[`frozen_splits_v0_7.md`](../benchmarks/frozen_splits_v0_7.md)。
