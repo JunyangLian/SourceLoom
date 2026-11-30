@@ -8,7 +8,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**371 passed / 3 deselected（共 374）**；
+- 后端测试：**377 passed / 3 deselected（共 380）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -102,11 +102,19 @@
   - 文档分类 8/8 正确，P50 186 ms；
   - 实体抽取严格 span F1 0.25、包含近似 F1 0.50；关系抽取 F1 0.0（返回空）；
   - 中文零样本抽取不足，分类可先用；
+- UIE `uie-base`（约 118M，CPU，PaddlePaddle 2.6.2）实测：
+  - 实体严格 F1 0.444、包含近似 F1 0.667，单次 3932 ms；
+  - 关系 `使用` 在两版 schema 下均未命中；
+  - 实体覆盖略优于 GLiNER2，但延迟约 10 倍、Paddle 依赖重（缓存 0.9 GB），
+    暂不作为内嵌候选；
 - 模型与 venv 全部放在 D 盘（`D:/ShiyuanData/models`、`data/venvs/embedded`），
   清理了 C 盘重复的 mDeBERTa 缓存与失败的 INT8 文件；
+- 磁盘清理：C 盘可用从 1.4 GB 提升到约 7.0 GB，删除 C 盘重复的
+  Qwen2.5-Coder-1.5B 缓存（2.0 GB，完整权重已在 `D:/models`）与遗留的
+  3.8 GB 基准临时库（`%TEMP%/shiyuan-bench-*`）；后续测试/量化仍把 `TEMP/TMP` 指到 D 盘；
 - 决策：暂不启动 SourceLoom-KM 训练，也不把 mDeBERTa 接入生产门禁。
   下一步先构造人工/独立标注的语义型负例（限定条件、跨句、同义改写），
-  再决定是否微调知识核验模型；同时实际跑 GLiNER2 multi / UIE / MiniCheck；
+  再决定是否微调知识核验模型；GLiNER2/UIE 已跑完，还缺 MiniCheck；
 - 报告：[`embedded_models_v0_7.md`](../benchmarks/embedded_models_v0_7.md)、
   [`evidence_verification_v0_7.md`](../benchmarks/evidence_verification_v0_7.md)；
 - 代码：`core/benchmarks/embedded_models_eval.py` 与

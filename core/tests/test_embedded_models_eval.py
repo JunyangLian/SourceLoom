@@ -3,6 +3,7 @@
 from benchmarks import embedded_models_eval as evaluator
 from benchmarks import evidence_verification_eval as verifier
 from benchmarks import gliner_extraction_eval as gliner
+from benchmarks import uie_extraction_eval as uie
 
 DOC = "本次实验共采集 70 个样本。雌性样本共采集 30 个。雄性样本共采集 40 个。"
 
@@ -50,6 +51,19 @@ def test_gliner_parsers_accept_common_shapes():
     matched = gliner._relaxed_entity(
         {("2017年", "年份")}, {("2017年汕头市数据共包含", "年份")})
     assert matched == {("2017年", "年份")}
+
+
+def test_uie_parsers_read_taskflow_shapes():
+    payload = [{"年份": [{"text": "2017年", "start": 43, "end": 48}],
+                "方法": [{"text": "GATK", "start": 70, "end": 74}]}]
+    assert uie._parse_entities(payload) == {("2017年", "年份"), ("gatk", "方法")}
+    relations = [{"研究": [{"使用": [{
+        "text": "本研究",
+        "relations": [{"使用": [{"text": "GATK"}]}],
+    }]}]}]
+    assert uie._parse_relations(relations) == {("本研究", "使用", "gatk")}
+    assert uie._relaxed(
+        {("项目A", "项目")}, {("项目A的样本量", "项目")}) == 1
 
 
 def test_build_pairs_labels_positive_and_negative():

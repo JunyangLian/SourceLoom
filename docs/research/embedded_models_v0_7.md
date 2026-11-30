@@ -61,7 +61,7 @@
 - 已实现 [`core/benchmarks/embedded_models_eval.py`](../../core/benchmarks/embedded_models_eval.py)：
   24 条受控中英证据对，比较确定性基线、mDeBERTa NLI、ONNX fp32 与 INT8；
 - 结果与失败类别：[`docs/benchmarks/embedded_models_v0_7.md`](../benchmarks/embedded_models_v0_7.md)；
-- 未实际推理的模型（GLiNER2、UIE、MiniCheck、NuExtract）标记 untested，
+- 已完成 GLiNER2 与 UIE 的实际推理；MiniCheck、NuExtract 仍标记 untested，
   不以文档能力替代实测。
 
 ## 六、本轮实测结论（2026-11-30，24 条中英证据对）
@@ -100,6 +100,21 @@
 需要中文专用模型（UIE）或微调后才可能用于知识抽取。该结论只基于 1 段文本，
 “未命中”不是统计意义上的能力上限。
 
+### UIE 中文实测（uie-base，约 118M，CPU，PaddlePaddle 2.6.2）
+
+| 任务 | 结果 | 说明 |
+| --- | --- | --- |
+| 实体（严格 span） | P 0.5 / R 0.4 / F1 0.444，单次 3932 ms | 命中 `2017年`、`GATK`；`70个`、`A` 因 span 不含中心词未命中 |
+| 实体（包含近似） | P 0.75 / R 0.6 / F1 0.667 | span 边界仍不一致，但覆盖关系成立 |
+| 关系（使用） | 命中 0/1 | `[{"研究": ["使用"]}]` 与 `[{"实验": ["使用"]}]` 两版 schema 均未触发 |
+
+对比 GLiNER2（同一文本、同一 gold）：UIE 实体近似 F1 0.667 高于 0.50，
+但单次推理 3.9 s（约慢 10 倍），且需要 PaddlePaddle 2.6.2 + PaddleNLP
+（本轮因 Paddle 3.3.1 的 PIR 静态图与 Taskflow 不兼容而降级），
+权重缓存约 0.9 GB。关系抽取同样为零样本失败，需按领域改写 schema 或微调。
+部署结论：UIE 暂不作为内嵌模型候选，除非后续微调能把实体/关系质量与延迟
+同时拉到可接受区间。
+
 结论：
 
 - 零样本 mDeBERTa 不足以保证“证据核验 Precision 95%”，不能直接做生产门禁；
@@ -107,8 +122,10 @@
   但 24 条样本不足以证明中文真实语料达到 95% 精度；
 - ONNX fp32 是可行的分发形态；**动态 INT8 不可直接用**，
   需要静态量化 + 校准集（或用 MiniCheck 的专用蒸馏模型）；
-- 下一步应把证据对扩到 100–200 条中文真实失败案例，
-  并实际跑 GLiNER2 multi / UIE / MiniCheck 后再决定是否启动 SourceLoom-KM；
+- GLiNER2 与 UIE 已实际推理：分类可用，实体/关系零样本均未达到可集成门槛，
+  UIE 延迟与 Paddle 依赖进一步降低其优先级；
+- 下一步应把证据对扩到 100–200 条中文真实失败案例（语义型负例），
+  并补跑 MiniCheck 后再决定是否启动 SourceLoom-KM；
 - 在质量与资源未达标前，不把任何模型接入生产链路。
 
 ## 七、事实来源
