@@ -3,7 +3,8 @@
 > 背景：v0.7 路线调整为「内嵌式知识智能引擎」，暂停功能扩张，
 > 保留并审计已完成的 v0.7 工作，不回滚有效代码。
 > 本页是保存点清单；详细逐项记录见
-> [`PHASE5_AUDIT.md`](PHASE5_AUDIT.md)。
+> [`PHASE5_AUDIT.md`](PHASE5_AUDIT.md)；决策与重开条件见
+> [`V0_7_DECISION_RECORD.md`](V0_7_DECISION_RECORD.md)。
 
 ## 一、保存点
 
