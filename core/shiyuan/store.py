@@ -293,6 +293,13 @@ def _purge_asset_derived(conn: sqlite3.Connection, asset_id: str) -> None:
     conn.execute(
         "DELETE FROM knowledge_jobs WHERE scope_type = 'document' AND scope_id = ?",
         (asset_id,))
+    # 原子知识：撤销授权后证据必须立即不可见；无其他来源的知识随之删除。
+    try:
+        from . import knowledge_atoms
+
+        knowledge_atoms.purge_asset(conn, asset_id)
+    except Exception:
+        pass
 
 
 def _purge_empty_families(conn: sqlite3.Connection) -> None:

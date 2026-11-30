@@ -158,3 +158,26 @@
 - 报告：[`docs/research/mcp_knowledge_v0_6.md`](../research/mcp_knowledge_v0_6.md)。
 - 尚未完成：K0–K5、F0–F5、A0–A7 Benchmark；三模式界面；Chat 退出。
 
+## 九、Task 38 三模式 Benchmark（K0/K1 已跑）
+
+- 新增可复现脚本 `core/benchmarks/knowledge_mode_eval.py`：一致性快照、
+  按 gold 资产抽取知识、同题跑检索与 Knowledge Pack、输出 JSON 与 Markdown。
+- 120 题真实集结果：K1 Pack Fact Coverage **0.4333**，高于检索片段 **0.365**
+  （+6.8pp）；Pack Gold Asset Coverage 0.48；无答案 1.0；hit@1/hit@10 与 K0 相同。
+- 负结果：K1 P95 7.00 s（K0 4.39 s），本次运行同时有用户本地模型评测占用 CPU/GPU，
+  绝对延迟不能与空闲基线比较；但 K1 的 1.5 s P95 目标尚未证明达成。
+  Knowledge Pack 已复用同一次检索，仍需优化慢查询候选窗口并在空闲环境复测。
+- hit@1 本次快照为 0.43（v0.5.5 记录 0.45），检索代码未改，差异来自活库变化；
+  不据此判断回退。
+- 报告：[`docs/benchmarks/three_modes_v0_6.md`](../benchmarks/three_modes_v0_6.md)。
+
+## 十、Task 39 知识飞轮机制实验
+
+- 新增 `core/benchmarks/knowledge_flywheel_eval.py`：F0 不沉淀 / F1 查询缓存 /
+  F2 确定性知识沉淀，6 个连续任务 + 文件变化实验。
+- 机制验证通过：文件修改后旧值失效、新值可见；删除来源后证据清理为 0。
+- 负结果：受控小语料上 F0/F1/F2 成功率与事实覆盖均为 1.0，未观察到飞轮收益；
+  任务集过于简单，不能外推真实项目。
+- F3–F5、真实项目连续任务与 Token/成本指标标记 untested。
+- 报告：[`docs/benchmarks/knowledge_flywheel_v0_6.md`](../benchmarks/knowledge_flywheel_v0_6.md)。
+

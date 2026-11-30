@@ -206,6 +206,24 @@ def test_compiled_page_is_derived_and_source_linked(conn, tmp_path):
     assert page["statement"].startswith("知识页是派生视图")
 
 
+def test_pack_runs_single_search_per_question(conn, tmp_path, monkeypatch):
+    """Knowledge Pack 复用同一次检索，避免昂贵查询被重复执行。"""
+    _source(conn, tmp_path, {"实验记录.md": "本次实验共采集 65 个样本。\n"})
+    from shiyuan import search as search_module
+
+    calls = {"n": 0}
+    original = search_module.search
+
+    def _counting(*args, **kwargs):
+        calls["n"] += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(search_module, "search", _counting)
+    knowledge_pack.build(conn, "采集样本", level=2)
+
+    assert calls["n"] == 1
+
+
 def test_pack_api_route_uses_knowledge(conn, tmp_path, monkeypatch):
     _source(conn, tmp_path, {"实验记录.md": "本次实验共采集 65 个样本。\n"})
     monkeypatch.setenv("SHIYUAN_HOME", str(tmp_path / "apphome"))

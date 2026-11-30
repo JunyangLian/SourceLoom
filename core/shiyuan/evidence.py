@@ -75,7 +75,8 @@ def collect(conn: sqlite3.Connection, query: str, *,
             priority_assets: set[str] | None = None,
             limit: int = DEFAULT_LIMIT,
             max_chars: int = DEFAULT_MAX_CHARS,
-            include_related: bool = True) -> dict:
+            include_related: bool = True,
+            search_result: dict | None = None) -> dict:
     text = (query or "").strip()
     limit = max(1, min(int(limit), 20))
     max_chars = max(200, min(int(max_chars), 40_000))
@@ -85,10 +86,15 @@ def collect(conn: sqlite3.Connection, query: str, *,
     scope = _scope(conn, project_id, allowed_assets)
     if scope is not None:
         allowed_assets = scope
-    result = search.search(
-        conn, text, limit=min(MAX_CANDIDATES, max(limit * 5, 24)),
-        allowed_assets=allowed_assets, excluded_assets=excluded_assets,
-        priority_assets=priority_assets, drop_stale=True)
+    if search_result is None:
+        result = search.search(
+            conn, text, limit=min(MAX_CANDIDATES, max(limit * 5, 24)),
+            allowed_assets=allowed_assets, excluded_assets=excluded_assets,
+            priority_assets=priority_assets, drop_stale=True)
+    else:
+        # 上层已经为同一查询做过一次检索（如 Knowledge Pack），复用它，
+        # 避免对昂贵查询重复执行短词兜底/向量召回。
+        result = search_result
     candidates = result.get("items") or []
 
     suggested_topics: list[dict] = []

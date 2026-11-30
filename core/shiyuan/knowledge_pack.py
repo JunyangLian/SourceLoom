@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import (entities, evidence, knowledge_atoms, projects, store, topics)
+from . import (entities, evidence, knowledge_atoms, projects, search, store,
+               topics)
 
 DEFAULT_FACTS = 8
 DEFAULT_CHARS = 6000
@@ -40,8 +41,17 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
             "next_cursor": None,
         }
     atoms = knowledge_atoms.search(conn, text, limit=limit, project_id=project_id)
-    collected = evidence.collect(conn, text, project_id=project_id,
-                                 limit=limit, max_chars=max_chars)
+    allowed, excluded = projects.asset_filter(conn, project_id, scope)
+    priority = (projects.asset_filter(conn, project_id, "project")[0]
+                if project_id else None)
+    search_result = search.search(
+        conn, text, limit=min(evidence.MAX_CANDIDATES, max(limit * 5, 24)),
+        allowed_assets=allowed, excluded_assets=excluded,
+        priority_assets=priority, drop_stale=True)
+    collected = evidence.collect(
+        conn, text, project_id=project_id, allowed_assets=allowed,
+        excluded_assets=excluded, priority_assets=priority,
+        limit=limit, max_chars=max_chars, search_result=search_result)
     facts = atoms["items"]
     primary = collected.get("primary_evidence") or []
     source_statements = []
