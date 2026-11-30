@@ -18,7 +18,7 @@ import re
 import sqlite3
 import uuid
 
-from . import projects, query, store, structured
+from . import knowledge_governance, projects, query, store, structured
 
 EXTRACTOR_VERSION = "1.1"
 ATOM_SOURCE = "deterministic_rule"
@@ -241,14 +241,19 @@ def submit(conn: sqlite3.Connection, payload: dict, *,
     }
     content_hash = _hash(payload)
     candidate_id = "kc_" + uuid.uuid4().hex[:16]
+    assessment = knowledge_governance.assess(
+        payload, evidence, source, deterministic_sources=_AUTO_PROMOTE_SOURCES)
     conn.execute(
         "INSERT INTO knowledge_candidates"
         " (candidate_id, knowledge_type, statement, payload_json, source,"
-        "  agent_identifier, request_id, status, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+        "  agent_identifier, request_id, status, tier, verification_level,"
+        "  priority, evidence_json, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
         (candidate_id, payload["knowledge_type"], payload["statement"],
          json.dumps(payload, ensure_ascii=False), source, agent_identifier,
-         request_id, now, now))
+         request_id, assessment["tier"], assessment["verification_level"],
+         assessment["priority"],
+         json.dumps(evidence, ensure_ascii=False), now, now))
 
     errors = _validate(conn, payload, evidence, source=source)
     if errors:
@@ -256,6 +261,8 @@ def submit(conn: sqlite3.Connection, payload: dict, *,
             "UPDATE knowledge_candidates SET status = 'rejected', reason = ?,"
             " updated_at = ? WHERE candidate_id = ?",
             (",".join(errors), now, candidate_id))
+        knowledge_governance.event(conn, candidate_id, "assess",
+                                   reason=",".join(errors))
         return {"candidate_id": candidate_id, "status": "rejected",
                 "reason": errors, "atom_id": None}
 
@@ -268,13 +275,19 @@ def submit(conn: sqlite3.Connection, payload: dict, *,
         conn.execute(
             "UPDATE knowledge_candidates SET status = 'merged', atom_id = ?,"
             " updated_at = ? WHERE candidate_id = ?", (atom_id, now, candidate_id))
+        knowledge_governance.event(conn, candidate_id, "merge",
+                                   reason="duplicate_content_hash")
         return {"candidate_id": candidate_id, "status": "merged",
                 "reason": [], "atom_id": atom_id}
 
-    promote = source in _AUTO_PROMOTE_SOURCES
+    promote = (source in _AUTO_PROMOTE_SOURCES
+               or assessment["eligible_auto"])
     atom_id = "kn_" + content_hash[:16]
     has_quote = any(item.get("chunk_id") for item in evidence)
-    verification = "source_supported" if has_quote else "structure_validated"
+    verification = (assessment["verification_level"] if promote
+                    else "reference_validated")
+    if promote and verification == "reference_validated":
+        verification = "source_supported" if has_quote else "structure_validated"
     conn.execute(
         "INSERT INTO knowledge_atoms"
         " (atom_id, knowledge_type, subject, predicate, value_json, value_type,"
@@ -289,15 +302,19 @@ def submit(conn: sqlite3.Connection, payload: dict, *,
          payload["value_type"], payload["unit"],
          json.dumps(payload["qualifiers"], ensure_ascii=False),
          payload["statement"], source, EXTRACTOR_VERSION,
-         "active" if promote else "pending_review",
-         verification if promote else "reference_validated",
+         "active" if promote else "pending_review", verification,
          content_hash, now, now, now))
     _merge_evidence(conn, atom_id, evidence)
+    status = "promoted" if promote else knowledge_governance.REVIEW_STATUS
     conn.execute(
-        "UPDATE knowledge_candidates SET status = 'promoted', atom_id = ?,"
-        " updated_at = ? WHERE candidate_id = ?", (atom_id, now, candidate_id))
-    return {"candidate_id": candidate_id, "status": "promoted",
-            "reason": [], "atom_id": atom_id}
+        "UPDATE knowledge_candidates SET status = ?, atom_id = ?,"
+        " updated_at = ? WHERE candidate_id = ?",
+        (status, atom_id, now, candidate_id))
+    knowledge_governance.event(
+        conn, candidate_id, "promote_auto" if promote else "assess",
+        reason=",".join(assessment["reasons"]) or "auto_verified")
+    return {"candidate_id": candidate_id, "status": status,
+            "reason": assessment["reasons"], "atom_id": atom_id}
 
 
 def purge_asset(conn: sqlite3.Connection, asset_id: str) -> None:

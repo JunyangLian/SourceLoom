@@ -21,8 +21,9 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import (__version__, config, db, embeddings, external, families,
-               indexer, ingest, intelligence, inventory, knowledge, knowledge_pack,
-               maintenance, model_settings, ocr, projects, query, scanner, search,
+               indexer, ingest, intelligence, inventory, knowledge,
+               knowledge_governance, knowledge_pack, maintenance,
+               model_settings, ocr, projects, query, scanner, search,
                secrets_store, store, updates, upgrade, watcher)
 from .config import db_path
 
@@ -473,6 +474,43 @@ def knowledge_pack_view(request: Request, q: str = "", limit: int = 8,
     project_id, _ = _scope_request(request, conn, project_id, None)
     return knowledge_pack.build(conn, q, project_id=project_id, limit=limit,
                                 max_chars=max_chars, level=level)
+
+
+class CandidateReviewPayload(BaseModel):
+    candidate_ids: list[str] = Field(default_factory=list, max_length=500)
+    action: str = Field(pattern="^(approve|reject|expire)$")
+    reason: str | None = None
+    limit: int = 200
+
+
+@app.get("/api/knowledge/candidates")
+def list_candidates(status: str = "needs_review", knowledge_type: str | None = None,
+                    source: str | None = None, tier: str | None = None,
+                    limit: int = 50, offset: int = 0,
+                    conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """候选审核队列：按状态/类型/来源/等级筛选，按优先级排序。"""
+    return knowledge_governance.queue(
+        conn, status=status, knowledge_type=knowledge_type, source=source,
+        tier=tier, limit=limit, offset=offset)
+
+
+@app.get("/api/knowledge/candidates/backlog")
+def candidate_backlog(overdue_days: int = 14, stale_days: int = 30,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """候选积压统计；过期只标记，不删除未处理候选。"""
+    return knowledge_governance.backlog(
+        conn, overdue_days=max(0, overdue_days), stale_days=max(0, stale_days))
+
+
+@app.post("/api/knowledge/candidates/review")
+def review_candidates(payload: CandidateReviewPayload,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """批量审核：approve 只作用于 A/B 级，C 级必须逐条处理。"""
+    result = knowledge_governance.bulk_review(
+        conn, payload.candidate_ids, payload.action, actor="user",
+        reason=payload.reason, limit=payload.limit)
+    conn.commit()
+    return result
 
 
 @app.get("/api/freshness")

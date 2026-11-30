@@ -78,6 +78,11 @@
       "backend_total": 367,
       "backend_passed": 364,
       "note": "Task 50 新增 5 项三模式确定性/Mock 链路测试"
+    },
+    "post_task51": {
+      "backend_total": 374,
+      "backend_passed": 371,
+      "note": "Task 51 新增 7 项候选治理/批量审核/积压/API 测试"
     }
   },
   "frozen_regression_k0": {

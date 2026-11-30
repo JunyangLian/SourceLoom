@@ -451,3 +451,31 @@ python -m benchmarks.agent_eval `
 - 当前策略表（只由实测决定）：数值事实、去重、冲突、知识页、查询约束
   → `deterministic_preferred`；其余 → `insufficient_evidence`；
 - 报告：[`three_modes_task50_v0_7.md`](../benchmarks/three_modes_task50_v0_7.md)。
+
+### Task 51
+
+- 新增 `core/shiyuan/knowledge_governance.py`：A/B/C/D 四级治理；
+  A 确定性来源自动晋升，B 逐字可核验但**仍需人工确认**（可批量），
+  C 需逐条语义审核，D 在提交校验阶段拒绝；
+- `knowledge_candidates` 新增 `tier / verification_level / priority /
+  evidence_json / reviewed_at / reviewed_by`；新增 `knowledge_candidate_events`
+  审计表；候选状态改为如实反映结果：
+  模型/Agent 候选是 `needs_review`，不再把 `pending_review` 原子称作已晋升；
+- 新增单条与批量审核、积压统计、过期标记：
+  - `approve` 才能把原子从 `pending_review` 激活为 `active`（此前没有激活路径）；
+  - 批量 `approve` 只允许 A/B，C 级返回 `tier_requires_individual_review`；
+  - `expire` 只标记 `expired`，不删除候选与审计事件；
+- 新增 API：`GET /api/knowledge/candidates`、
+  `GET /api/knowledge/candidates/backlog`、`POST /api/knowledge/candidates/review`；
+- 机制评测（合成 60 条候选）：
+
+  | 指标 | 结果 |
+  | --- | ---: |
+  | 治理判定准确率 | 1.0 |
+  | 误晋升率（应审核/应拒绝却 active） | 0.0 |
+  | 批量通过 / 需逐条审核 | 20 / 20 |
+  | 重复合并 | 10 |
+  | 过期标记后队列 / 审计事件 | 0 / 101 |
+
+- 说明：这是治理规则机制验证，不是模型质量评测；真实语料的审核成本未计时；
+- 报告：[`governance_v0_7.md`](../benchmarks/governance_v0_7.md)。

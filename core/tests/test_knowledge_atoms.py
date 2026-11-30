@@ -161,10 +161,17 @@ def test_model_source_enters_review_instead_of_active(conn, tmp_path):
                    "quote": "模型提到 33 个样本"}])
     conn.commit()
 
-    assert result["status"] == "promoted"
+    # 候选状态如实反映“待审核”，而不是把 pending_review 原子称作已晋升。
+    assert result["status"] == "needs_review"
     atom = _atoms(conn, knowledge_type="measurement")[0]
     assert atom["lifecycle_status"] == "pending_review"
     assert knowledge_atoms.search(conn, "样本")["total"] == 0
+    candidate = conn.execute(
+        "SELECT tier, verification_level, status FROM knowledge_candidates"
+        " WHERE candidate_id = ?", (result["candidate_id"],)).fetchone()
+    assert candidate["tier"] == "B"
+    assert candidate["verification_level"] == "quote_verified"
+    assert candidate["status"] == "needs_review"
 
 
 def test_changed_file_replaces_old_atoms(conn, tmp_path):

@@ -346,7 +346,8 @@ def test_candidate_submission_stays_pending_when_enabled(conn, seeded, monkeypat
     })
 
     assert result["isError"] is False
-    assert payload["status"] in {"promoted", "merged"}
+    # Agent 候选只到待审核；不再把 pending_review 原子记作“已晋升”。
+    assert payload["status"] == "needs_review"
     atom = conn.execute(
         "SELECT lifecycle_status FROM knowledge_atoms"
         " WHERE origin_method = 'external_agent'").fetchone()

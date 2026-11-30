@@ -621,6 +621,18 @@ CREATE TABLE IF NOT EXISTS knowledge_candidates (
 CREATE INDEX IF NOT EXISTS idx_candidates_status
     ON knowledge_candidates(status, updated_at);
 
+-- 治理审计：晋升、拒绝、过期等动作都留痕，不能靠删除未处理候选制造完成率。
+CREATE TABLE IF NOT EXISTS knowledge_candidate_events (
+    event_id       TEXT PRIMARY KEY,
+    candidate_id   TEXT NOT NULL,
+    action         TEXT NOT NULL,               -- assess/promote_auto/review_approve/review_reject/expire
+    actor          TEXT,
+    reason         TEXT,
+    created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_events_candidate
+    ON knowledge_candidate_events(candidate_id, created_at);
+
 -- 每个资产的知识抽取进度：同一 content version 只抽取一次，
 -- 文件内容变化后重新抽取该资产，而不是重建全库知识。
 CREATE TABLE IF NOT EXISTS knowledge_atom_assets (
@@ -682,6 +694,14 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         "projects": {"kind": "TEXT NOT NULL DEFAULT 'standard'"},
         "external_clients": {"project_id": "TEXT"},
         "chunk_embeddings": {"asset_id": "TEXT"},
+        "knowledge_candidates": {
+            "tier": "TEXT",
+            "verification_level": "TEXT",
+            "priority": "INTEGER NOT NULL DEFAULT 0",
+            "evidence_json": "TEXT",
+            "reviewed_at": "TEXT",
+            "reviewed_by": "TEXT",
+        },
     }
     for table, columns in additions.items():
         existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
