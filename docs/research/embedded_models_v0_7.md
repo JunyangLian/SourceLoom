@@ -294,6 +294,15 @@ production_ready=false
 reason=missing_files:LICENSE;quality_status:experimental;precision_below_0.95;no_human_gold
 ```
 
+打包后的推理路径也用 `embedded.Verifier` 直接测过（绕过门禁，只验证加载）：
+
+| 指标 | 实测 |
+| --- | ---: |
+| 离线冷加载（tokenizer + ONNX） | 11,956 ms |
+| 首次推理 / 热推理 P50 / P95 | 92.9 / 92.9 / 105.9 ms |
+| 独立 44 条与合并 ONNX 基线一致率 | **1.0** |
+| 包内文件 | tokenizer、config、spm、model.onnx、manifest，缺 LICENSE |
+
 结论：分发与加载链路已实现，但门禁按证据拒绝该模型；`load_verifier()` 返回 None，
 调用方回退确定性能力。要进入生产，必须补齐许可证、完成人工复核、达到 95% 精度，
 并重新生成 manifest。

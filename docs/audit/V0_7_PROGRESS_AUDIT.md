@@ -119,6 +119,7 @@
   生产要求 production + Precision ≥ 0.95 + 人工 Gold + LICENSE + 校验和。
   当前探针模型打包后 `production_ready=false`（缺 LICENSE、experimental、
   Precision 0.8214、无人工 Gold），`load_verifier()` 不加载，回退确定性；
+  打包推理路径冷加载 11.96 s、热 P50 92.9 ms，与合并 ONNX 一致率 1.0；
 - 复核队列：`D:/ShiyuanData/evals/review_v0_7/claims_review.csv`
   （独立 44 + 合成抽样 40，共 84；当前 0 完成）；`review_queue --check/--merge`
   可校验并合并；复核完成前不得训练或宣称人工质量；
