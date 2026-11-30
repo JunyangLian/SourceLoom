@@ -8,7 +8,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**399 passed / 3 deselected（共 402）**；
+- 后端测试：**401 passed / 3 deselected（共 404）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -115,6 +115,9 @@
 - LoRA 合并导出 ONNX：12.4 s、1,116 MB，PyTorch/ONNX 预测一致率 1.0
   （独立 44 0.9091、真实 53 Precision 0.8214）；部署链路成立，
   但真实精度未达 95%，仍不得接入生产；
+- 阈值校准（开发集选、测试集验）：margin 0.94 时测试集 Precision 1.0 但
+  Recall 0.1304（默认 margin 0 时 P 0.8214 / R 1.0）；独立 44 为 P 1.0 /
+  R 0.8571；95% 精度只能靠拒绝约 87% 支持证据换来，不可用；
 - 内嵌 Provider 门禁：`core/shiyuan/embedded.py` 接入 `/api/intelligence`；
   生产要求 production + Precision ≥ 0.95 + 人工 Gold + LICENSE + 校验和。
   当前探针模型打包后 `production_ready=false`（缺 LICENSE、experimental、
