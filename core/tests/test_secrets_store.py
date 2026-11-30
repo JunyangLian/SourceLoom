@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from shiyuan import answer, db, embeddings, secrets_store
+from shiyuan import model_settings, db, embeddings, secrets_store
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="DPAPI 仅在 Windows 可用")
 
@@ -52,7 +52,7 @@ def test_migration_encrypts_existing_plaintext(conn):
 
 
 def test_answer_settings_never_store_plaintext(conn):
-    saved = answer.update_settings(
+    saved = model_settings.update_settings(
         conn, {"provider": "openai", "model": "gpt-test", "api_key": "sk-secret"}
     )
     assert saved["has_key"] is True
@@ -61,11 +61,11 @@ def test_answer_settings_never_store_plaintext(conn):
     raw = _stored(conn, "answer")
     assert "sk-secret" not in raw
     assert "dpapi:v1:" in raw
-    assert answer.load_settings(conn)["api_key"] == "sk-secret"
+    assert model_settings.load_settings(conn)["api_key"] == "sk-secret"
 
-    cleared = answer.update_settings(conn, {"clear_key": True})
+    cleared = model_settings.update_settings(conn, {"clear_key": True})
     assert cleared["has_key"] is False
-    assert answer.load_settings(conn)["api_key"] == ""
+    assert model_settings.load_settings(conn)["api_key"] == ""
 
 
 def test_embedding_settings_never_store_plaintext(conn):

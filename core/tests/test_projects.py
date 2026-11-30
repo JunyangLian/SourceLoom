@@ -6,7 +6,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from shiyuan import (answer, db, embeddings, external, indexer, projects, scanner,
+from shiyuan import (db, embeddings, external, indexer, projects, scanner,
                      search, store)
 from shiyuan.mcp_server import MCPServer
 
@@ -132,31 +132,6 @@ def test_scopes_and_exclusion_do_not_leak_across_projects(conn, tmp_path):
     assert hits["items"] and all("乙库" in item["path"] for item in hits["items"])
     # 其他项目/全局资产不受本项目排除影响
     assert projects.asset_filter(conn, None, "global") == (None, set())
-
-
-def test_ask_respects_project_scope_and_expands_when_empty(conn, tmp_path):
-    _index(conn, tmp_path / "甲库", {"甲.md": "样本量是 42 例。"})
-    _index(conn, tmp_path / "乙库", {"乙.md": "样本量是 99 例。"})
-
-    project = projects.create_project(conn, "甲项目")
-    pid = project["project_id"]
-    source = conn.execute(
-        "SELECT source_id, root_uri FROM sources WHERE root_uri LIKE '%甲库%'"
-    ).fetchone()
-    projects.add_source_path(conn, pid, source["root_uri"])
-
-    result = answer.ask(conn, "样本量是多少", project_id=pid, scope="project")
-    assert result["evidence_count"] >= 1
-    assert all("甲库" in item["path"] for item in result["citations"])
-    assert result["scope"]["used"] == "project"
-    assert result["scope"]["expanded"] is False
-
-    empty = projects.create_project(conn, "空项目")
-    result = answer.ask(conn, "样本量是多少", project_id=empty["project_id"])
-    assert result["evidence_count"] >= 1
-    assert result["scope"]["requested"] == "project"
-    assert result["scope"]["used"] == "global"
-    assert result["scope"]["expanded"] is True
 
 
 def test_mcp_exposes_projects_and_enforces_privacy(conn, tmp_path):
@@ -436,12 +411,12 @@ def test_project_api_create_search_ask_and_delete(client, tmp_path):
     }).json()
     assert hits["items"] and all("甲库" in item["path"] for item in hits["items"])
 
-    result = client.post("/api/ask", json={
-        "question": "样本量是多少", "project_id": project_id,
+    pack = client.get("/api/knowledge/pack", params={
+        "q": "样本量", "project_id": project_id,
     }).json()
-    assert result["evidence_count"] >= 1
-    assert all("甲库" in item["path"] for item in result["citations"])
-    assert result["scope"]["used"] in {"project", "expanded"}
+    assert pack["scope"]["project_id"] == project_id
+    assert pack["evidence"]
+    assert all("甲库" in (item.get("path") or "") for item in pack["evidence"])
 
     assert client.delete(f"/api/projects/{project_id}").status_code == 200
     assert client.get(f"/api/projects/{project_id}").status_code == 404

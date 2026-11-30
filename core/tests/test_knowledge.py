@@ -10,8 +10,8 @@ from datetime import date
 
 import pytest
 
-from shiyuan import (answer, budget, db, embeddings, indexer, knowledge,
-                     planner, scanner, store)
+from shiyuan import (budget, db, embeddings, indexer, knowledge, model_settings,
+                     scanner, store)
 
 
 @pytest.fixture()
@@ -44,7 +44,7 @@ def _fake_model(monkeypatch, payloads: dict[str, str]):
 
 
 def _enable_model(conn):
-    answer.update_settings(conn, {"provider": "ollama", "model": "fake-model"})
+    model_settings.update_settings(conn, {"provider": "ollama", "model": "fake-model"})
 
 
 def _asset_id(conn) -> str:
@@ -312,24 +312,6 @@ def _seed_knowledge(conn, asset_id: str) -> None:
     conn.commit()
 
 
-def test_retrieve_injects_knowledge_evidence(conn, tmp_path):
-    source = _source(conn, tmp_path, {"记录.md": "样本量 42 的实验已经完成。\n"})
-    scanner.scan_source(conn, source["source_id"])
-    indexer.index_pending(conn, source["source_id"])
-    asset_id = _asset_id(conn)
-    _seed_knowledge(conn, asset_id)
-
-    plan = planner.make("这个实验整体讲了什么")
-    stats: dict = {}
-    evidence = answer.retrieve(conn, "这个实验整体讲了什么", plan=plan, stats=stats)
-
-    knowledge_items = [item for item in evidence if item.knowledge == "摘要"]
-    assert knowledge_items, "应注入摘要证据"
-    assert "样本量" in knowledge_items[0].text
-    assert stats["summary_sources"] >= 1
-    assert stats["knowledge_pending"] >= 0
-
-
 def test_summary_matches_strict_ignores_weak_gram_hits(conn):
     for summary_id, scope_id, title, summary in (
             ("s-weak", "asset-x", "高数习题", "最后计算曲线积分。"),
@@ -378,51 +360,6 @@ def test_faq_matches_strict_ignores_weak_gram_hits(conn):
     ids = {row["question_id"] for row in rows}
     assert "q-strong" in ids
     assert "q-weak" not in ids
-
-
-def test_retrieve_relation_intent_injects_relations(conn, tmp_path):
-    source = _source(conn, tmp_path, {"记录.md": "用试剂 A 完成样本量 42 的实验。\n"})
-    scanner.scan_source(conn, source["source_id"])
-    indexer.index_pending(conn, source["source_id"])
-    _seed_knowledge(conn, _asset_id(conn))
-
-    plan = planner.make("试剂 A 和样本量实验什么关系")
-    assert plan.intent_hint == "relation"
-    stats: dict = {}
-    evidence = answer.retrieve(conn, "试剂 A 和样本量实验什么关系", plan=plan, stats=stats)
-
-    relation_items = [item for item in evidence if item.knowledge == "关系"]
-    assert relation_items, "关系类问题应注入知识关系证据"
-    assert "用于" in relation_items[0].text
-    assert stats["relation_sources"] >= 1
-
-
-def test_retrieve_faq_matches_by_keyword(conn, tmp_path):
-    source = _source(conn, tmp_path, {"记录.md": "样本量 42 的实验已经完成。\n"})
-    scanner.scan_source(conn, source["source_id"])
-    indexer.index_pending(conn, source["source_id"])
-    _seed_knowledge(conn, _asset_id(conn))
-
-    plan = planner.make("样本量是什么意思")
-    stats: dict = {}
-    evidence = answer.retrieve(conn, "样本量是什么意思", plan=plan, stats=stats)
-
-    faq_items = [item for item in evidence if item.knowledge == "问答"]
-    assert faq_items, "关键词命中 FAQ 应注入问答证据"
-    assert stats["faq_sources"] >= 1
-
-
-def test_retrieve_falls_back_to_fts_without_knowledge(conn, tmp_path):
-    source = _source(conn, tmp_path, {"记录.md": "样本量 42 的实验已经完成。\n"})
-    scanner.scan_source(conn, source["source_id"])
-    indexer.index_pending(conn, source["source_id"])
-
-    plan = planner.make("样本量是多少")
-    stats: dict = {}
-    evidence = answer.retrieve(conn, "样本量是多少", plan=plan, stats=stats)
-
-    assert evidence, "没有衍生知识时应回退本地 FTS 检索"
-    assert all(not item.knowledge for item in evidence)
 
 
 def test_budget_info_includes_knowledge(conn):

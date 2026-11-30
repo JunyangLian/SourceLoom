@@ -1,7 +1,7 @@
-# Phase 4D（第一步）：知识库界面与 Chat 前端退出
+# Phase 4D：知识库界面与 Chat 正式退出
 
 > 日期：2026-11-30  
-> 范围：Task 41 的前端部分  
+> 范围：Task 41  
 > 约束：不删除历史会话数据；保留被知识增强复用的模型配置能力。
 
 ## 一、界面变化
@@ -28,12 +28,30 @@
 | `tsc --noEmit` | 通过 |
 | 生产构建 | 通过；主 bundle 从 413.5 kB 降至 **226.1 kB**（gzip 128.7→71.5 kB） |
 
-## 三、未完成（必须在 Task 42 前处理）
+## 三、后端 Chat 生成链路删除
 
-- 后端仍保留 `/api/ask`、`/api/ask/stream`、`/api/chat/sessions` 路由与
-  `chat.py`/`answer.ask` 生成链路；本轮只完成前端退出，避免在未迁移历史数据与
-  测试的情况下直接删除。
-- 历史会话表与数据未删除（符合“不得未经授权删除历史会话数据”）。
-- 智能增强设置只覆盖回答/知识抽取 Provider；Embedding 设置暂无界面入口
-  （后端接口仍在），需要后续补回。
+- 删除 `core/shiyuan/answer.py`、`planner.py`、`rerank.py`、`chat.py`；
+  `/api/ask`、`/api/ask/stream`、`/api/chat/sessions*` 路由与 `AskPayload` 一并移除。
+- 回答模型的设置读写迁移到 `core/shiyuan/model_settings.py`（`answer` 设置键与 DPAPI
+  密钥格式不变），供知识增强与 Provider 复用，不丢失已有配置。
+- 外部令牌白名单删除 `/api/ask`、`/api/ask/stream`，只保留检索、统计、知识包与知识页；
+  `_EXTERNAL_POST_PATHS` 为空。
+- 删除 `core/evals/answer_eval.py`、`core/tests/test_answer.py`、`test_answer_privacy.py`、
+  `test_chat.py`；`test_projects/test_recall/test_ocr/test_knowledge/test_secrets_store/
+  test_standalone/test_intelligence` 中对 `answer`/`chat` 的依赖改为 `model_settings` 或直接断言新行为。
+- 历史会话表与数据保留不删（符合“不得未经授权删除历史会话数据”）；但不再有读写入口。
+
+## 四、验证
+
+| 项目 | 结果 |
+| --- | --- |
+| 后端全量 | **331 passed / 3 deselected**（共 334；3 项为 LibreOffice 无头转换环境用例） |
+| 前端 | **17 passed** |
+| `tsc --noEmit` + `npm run build` | 通过 |
+| `/api/ask`、`/api/chat/*` | 已无路由（404） |
+
+## 五、未完成
+
+- Embedding 设置暂无界面入口（后端接口仍在），需要后续补回。
 - 三模式设置尚未接入项目级策略编辑（只能显示当前 policy）。
+- 历史会话数据的清理/导出未提供 UI；按约束保留原样。

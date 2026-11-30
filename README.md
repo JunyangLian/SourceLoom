@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/JunyangLian/SourceLoom)](https://github.com/JunyangLian/SourceLoom/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/JunyangLian/SourceLoom/total)](https://github.com/JunyangLian/SourceLoom/releases)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4)
-![Version](https://img.shields.io/badge/version-0.4.1-005E9B)
+![Version](https://img.shields.io/badge/version-0.6.0-005E9B)
 
 [下载安装包](https://github.com/JunyangLian/SourceLoom/releases/latest) · [产品需求](docs/PRD.md) · [项目知识空间](docs/PROJECTS.md) · [解析说明](docs/INGESTION.md) · [开发断点](docs/BREAKPOINT.md)
 
@@ -19,9 +19,9 @@
 
 ## 这是什么
 
-拾源（SourceLoom）是一个**本地优先**的知识工作台：它索引你已有的文件夹，让你用自然语言在里面找文件、读内容、问问题。
+拾源（SourceLoom）是一个**本地优先**的知识工作台：它索引你已有的文件夹，让你用自然语言在里面找文件、读内容，并把可核验的事实组织成知识包。
 
-它不是网盘，也不是笔记软件。文件留在原地，拾源只在旁边建一层可检索、可回答的索引。
+它不是网盘，也不是笔记软件。文件留在原地，拾源只在旁边建一层可检索、可回溯的知识层。
 
 名字来自两件事：**Source** —— 始终保留原始来源与原件位置；**Loom** —— 把散落在各个目录里的资料编织成一张可检索的网。
 
@@ -34,7 +34,7 @@
 | --- | --- |
 | **不搬文件** | 不移动、不改名、不删除原件；撤销授权即清除索引 |
 | **不替你做判断** | 同一份文档的多个版本只做归并，不推荐、不裁定哪个“更好” |
-| **不默认联网** | 默认本地摘录回答；云端模型与 Embedding 需显式开启 |
+| **不默认联网** | 确定性知识引擎离线可用；本地模型与云端模型都需显式开启 |
 
 ## 核心能力
 
@@ -57,24 +57,21 @@
 - OCR 双引擎：随包 PP-OCRv6 small（扫描 PDF，离线）与 Windows 本机 OCR（图片、混合版式 PDF、PPTX 位图），
   结果带页码与行坐标；无文本层的扫描件会被显式标记，而不是当成“内容为空”
 
-### 检索与问答
+### 检索与知识包
 
 - 三路召回：**文件夹路径 + 文件名 + 正文**，目录层级越深权重越高；通用目录词（实验/数据/报告）不单独构成证据
 - 查询理解：剥离疑问词与口水词，中文 2/3-gram 展开，内置科研同义词（样本数 ↔ 样本量）
-- 目录概览：问「大三下有哪些课」「pilot_batches 里有什么」直接列出子目录与文件数；
-  子目录不多时额外展开一层文件名，省掉一次追问
-- 位置问句：「放在哪个文件夹」「课程表在哪」只认具体路径命中，找不到就明确拒答
-- 统计问句：「单据金额合计多少」这类需要跨行汇总的问题，明确说明不做求和，并列出命中的表格与工作表，不编造数字
-- 多轮追问：同一会话里会带上上一轮问题与上一轮回答；「版本2」「第二个」「它 / 这个 / 上述」
-  能解析成具体文件，选择版本时直接给出路径、更新时间、正文规模与开头预览
 - 问题里点名数据源（「实验记录里…」）时，检索自动限定在该数据源内，避免跨库抢答
-- 检索规划：按问题区分「精确查找 / 知识解释 / 综合探索 / 历史追溯」，决定证据预算（4 / 6 / 10 / 6 条）、
-  同家族配额与最小覆盖面；回答下方显示候选数、采用数、覆盖家族数与「证据缺口」
 - 动态证据选择：先跨家族取样保证覆盖面，再补同家族细节；与已选片段高度重合的内容直接跳过
-- 模型重排（可选）：配置生成模型后，「知识解释 / 综合探索」先把前 50 条候选交给模型判断
-  「能否直接回答」，只保留相关候选；模型未配置、超时或筛不出结果时自动回退本地排序
-- 回答默认本地摘录（不联网），可切换 OpenAI 兼容接口或 Ollama；每条结论带 `[n]` 引用，
-  没有证据直接拒答并说明内容覆盖
+- **Knowledge Pack**：一次检索同时返回正式知识（facts）、原文陈述（source_statements）、原文证据、
+  关联实体/主题/文档、冲突与缺失证据；没有实现的字段返回空数组，不伪造结论
+- **确定性知识引擎**：从正文抽取数值、定义、DOI 与表头字段，经引文逐字校验、
+  数值/单位必须在引文中、content_hash 去重后进入 `active`；模型与 Agent 提交只进入
+  `pending_review`，不会自动晋升
+- **三模式智能增强（可选）**：软件本身 / 软件 + 本地模型 / 软件 + 外部大模型；
+  未配置模型时知识引擎照常工作，模型只做摘要、实体关系与知识页编译等增强
+- 知识页按章节展示背景、资料来源、事实、参数、定义、关系、主题与待核验候选，
+  每条事实都带可回溯的原文证据
 
 ### 文档家族与版本
 
@@ -152,7 +149,7 @@
 ## 五分钟上手
 
 1. **录入资料**：数据页添加一个本地文件夹，等待扫描与解析完成（也可以直接拖入单个文件）
-2. **先问一句**：在对话页问「这个文件夹里有什么」「XX 报告结论是什么」，看引用是否落在正确的文件
+2. **先查一次**：在知识库页输入问题，查看知识包的事实、原文陈述与证据是否落在正确的文件
 3. **建项目**：项目页新建子项目，从全局项目拉取需要的文件夹（只建关系，不复制文件）
 4. **开外部接口**：在项目内创建只读令牌，复制生成的 MCP 配置到 Trae / Codex / Claude Code
 5. **让 Agent 先用项目**：`list_projects` → `search_knowledge` → `get_document_text`；
@@ -188,6 +185,10 @@ python -m shiyuan.mcp_server --print-config  # 打印客户端配置
 | tool | `get_project` | 项目信息、文件夹与统计 |
 | tool | `search_assets` | 检索文件 / 路径，支持 `project_id`、`scope` |
 | tool | `search_knowledge` | 检索文件名 / 路径 / 正文 / OCR，返回片段、页码与版本标记 |
+| tool | `collect_evidence` | 一次完成检索、家族去重、章节合并与预算内证据选择 |
+| tool | `get_knowledge_pack` | 知识包：正式知识、原文陈述、证据、关联对象、覆盖与缺口 |
+| tool | `query_table` | 对结构化表格按条件查询，不把整表塞回上下文 |
+| tool | `submit_knowledge_candidate` | 提交带逐字引文的候选知识；默认关闭，只进待审池 |
 | tool | `get_evidence` | 按 `chunk_id` / `location_id` 取原始证据（页码、工作表） |
 | tool | `get_document_family` | 文档家族与全部成员版本，最新版本在前 |
 | tool | `list_document_families` | 列出项目内多版本文档，含最新版本与全部版本标签 |
@@ -205,7 +206,11 @@ python -m shiyuan.mcp_server --print-config  # 打印客户端配置
 - 令牌绑定项目：普通项目固定 `expanded`，不能切到全局；传入其他 `project_id` 会报错
 - `weak=true` 的结果只是弱线索，不能当作答案；`match=name` 只说明文件名/路径命中，事实问题要读正文
 - `is_latest_version=null` 表示该文件没有版本标签（普通副本），不能描述成“最新版本”
-- MCP 只读：创建项目、调整成员、管理令牌都留在桌面端
+- 知识包的 `facts` 与 `evidence` 分离；引用时保留 `atom_id` 与 `chunk_id`，空 `conflicts`
+  只表示“未检测到”，不表示“不存在冲突”
+- 默认只读：创建项目、调整成员、管理令牌都留在桌面端；`SHIYUAN_MCP_ALLOW_WRITE=1`
+  才开放候选知识提交，且只能进入 `pending_review`
+- 工具档位：`SHIYUAN_MCP_TOOLSET=essential` 只暴露检索、证据、表格与知识包 5 个常用工具
 
 ## 源码运行
 
@@ -235,51 +240,52 @@ npm run tauri dev
 | `SHIYUAN_RECONCILE_SECONDS` | `600` | 周期对账间隔（最小 30 秒） |
 | `SHIYUAN_DAILY_PARSE_BUDGET` | `500` | 每日正文解析文件数上限，`0` 为不限 |
 | `SHIYUAN_DAILY_OCR_BUDGET` | `200` | 每日 OCR 文件数上限，`0` 为不限 |
-| `SHIYUAN_MODEL_TIMEOUT` | `90` | 模型单次回答超时秒数（推理模型可调 120） |
-| `SHIYUAN_RERANK_TIMEOUT` | `40` | 候选重排单次超时秒数；超时自动回退本地排序 |
+| `SHIYUAN_KNOWLEDGE_TIMEOUT` | `60` | 知识抽取/编译单次模型调用超时秒数 |
 
 ## 架构
 
 ```
 core/                 Knowledge Core（Python + FastAPI + SQLite）
   shiyuan/            scanner · watcher · ingest · extractors · ocr · indexer
-                      projects · query · retrieval · families · rerank · answer · chat
-                      external · mcp_server · inventory · maintenance · api
-  tests/              297 项用例（扫描 / 监听 / 检索 / 问答 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线）
-  benchmarks/         目录级扫描基准
+                      knowledge_atoms · knowledge_pack · intelligence · evidence
+                      projects · query · retrieval · families · entities · topics
+                      external · mcp_server · inventory · maintenance · upgrade · api
+  tests/              334 项用例（扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基线）
+  benchmarks/         目录级扫描、三模式与知识飞轮基准
 desktop/              Tauri v2 + React + TypeScript
-  src/                数据 · 项目（含外部接口）· 对话 · 更新 四个模块
+  src/                检索 · 知识库 · 数据 · 项目（含外部接口）· 更新 五个模块
   src-tauri/          Rust 外壳（dialog / opener / shell）
 docs/                 PRD、项目知识空间、解析说明、开发断点
 ```
 
-数据流：`扫描 → 解析/OCR → 正文分块 → 路径索引 + FTS + 家族归并 → 项目范围过滤 → 检索 → 证据 → 回答/引用`。
+数据流：`扫描 → 解析/OCR → 正文分块 → 路径索引 + FTS + 家族归并 → 项目范围过滤 → 检索 → 证据 → 知识原子/知识包`。
 项目层只维护 `project_sources` / `project_assets` 两张关系表，不进入解析与向量生成链路。
 
 ## 检索是怎么打分的
 
 1. **查询理解**：去掉疑问结构与口水词，按「的」切词，剥句尾方位词，展开同义词
-2. **检索规划**：判断意图模式，给出证据预算、家族配额、最小覆盖面与需要覆盖的关键词
-3. **项目范围**：Project 只查主资料；证据不足时扩展关联资料，再不足才进入全局；排除资料只影响当前项目
-4. **路径召回**：按数据源内相对路径打分（根目录名不参与），文件夹按深度加权，文件名权重更高
-5. **正文召回**：FTS5 trigram + 两字词 LIKE 兜底；项目范围用 `VALUES` CTE 直接下推到 SQL，
+2. **项目范围**：Project 只查主资料；证据不足时扩展关联资料，再不足才进入全局；排除资料只影响当前项目
+3. **路径召回**：按数据源内相对路径打分（根目录名不参与），文件夹按深度加权，文件名权重更高
+4. **正文召回**：FTS5 trigram + 两字词 LIKE 兜底；项目范围用 `VALUES` CTE 直接下推到 SQL，
    先限定资产再取候选，避免项目内文档被全局候选挤出
-6. **版本判断**：家族按 `0.13 > 0.9`、`终稿 > 修订版 > 初稿` 标记最新版本；
+5. **版本判断**：家族按 `0.13 > 0.9`、`终稿 > 修订版 > 初稿` 标记最新版本；
    默认优先最新稿，明确问「历史 / 改了什么 / v0.12」时保留对应版本
-7. **证据门槛**：按「最大词」计（避免 `创新 / 新点 / 创新点` 这类 gram 膨胀误杀），纯通用目录词不构成证据
-8. **选择与去重**：先每家族取一条凑够覆盖面，再补同家族第二条；4-gram 重合度 ≥ 0.88 的片段跳过；
+6. **证据门槛**：按「最大词」计（避免 `创新 / 新点 / 创新点` 这类 gram 膨胀误杀），纯通用目录词不构成证据
+7. **选择与去重**：先每家族取一条凑够覆盖面，再补同家族第二条；4-gram 重合度 ≥ 0.88 的片段跳过；
    同一资产属于多个项目也只返回一次
-9. **排序**：`追问词命中 × 120 + 最大词命中 × 10 + min(路径分, 300)`；
+8. **排序**：`追问词命中 × 120 + 最大词命中 × 10 + min(路径分, 300)`；
    Expanded 范围内主资料额外优先，最新版本与成稿路径额外加权
-10. **生成**：只喂入选片段，并把「模式 / 覆盖 / 缺口」一起交给模型；证据不足直接拒答
+9. **知识与证据分离**：检索片段用于召回；Knowledge Pack 再叠加确定性命中的知识原子，
+   `facts` 与 `source_statements` 各自带 `atom_id` / `chunk_id`，缺失字段返回空数组
 
 ## 本机安全边界
 
 - **API 令牌**：核心启动生成进程级令牌写入 `api-token`，除 OPTIONS 预检外所有 `/api/*` 需携带
 - **CORS**：只允许 `localhost:1420` 与 Tauri 来源
-- **密钥加密**：回答 / Embedding 的 Key 用 Windows DPAPI 加密（`dpapi:v1:`）写入 SQLite，旧明文自动迁移
+- **密钥加密**：知识增强 / Embedding 的 Key 用 Windows DPAPI 加密（`dpapi:v1:`）写入 SQLite，旧明文自动迁移
 - **外部连接**：每个 Agent 独立令牌（`syext_`），绑定一个项目；可单独撤销；
-  HTTP 令牌只放行 `/api/health`、`/api/sources`、`/api/search`、`/api/stats`、`/api/ask`、`/api/ask/stream`
+  HTTP 令牌只放行 `/api/health`、`/api/sources`、`/api/search`、`/api/stats`、
+  `/api/knowledge/pack`、`/api/knowledge/page`、`/api/intelligence`，不开放任何写接口
 - `SHIYUAN_API_AUTH=0` 仅用于测试排障，不要长期关闭
 
 ## 打包安装包
@@ -323,7 +329,7 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q          # 405 项；其中 3 项需可用的 LibreOffice 无头转换
+cd core; python -m pytest -q          # 334 项；其中 3 项需可用的 LibreOffice 无头转换（默认排除）
 cd desktop; npm test                  # 17 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
@@ -332,12 +338,24 @@ cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
 检索基线（120 篇文档 / 140 道题）：R@1 = 1.000、R@5 = 1.000、MRR = 1.000（合成唯一标记语料）。
 扫描基线：2000 个文件首次扫描约 2.1s（约 940 files/s），二次对账约 0.56s。
 
+v0.6 三模式基准（同一 SQLite 快照 / 120 题，K0=检索、K1=检索+Knowledge Pack）：
+
+- hit@1 0.43、hit@10 0.74、MRR 0.5421；无答案识别 1.0
+- Knowledge Pack 事实覆盖 **0.4333**，检索片段 **0.365**（+6.8pp）；gold 资产覆盖 0.48
+- 负结果：K1 P95 7.00s / K0 4.39s，测试时同机有模型评测占用 CPU/GPU；
+  K1 的 1.5s P95 目标未证明达成。K2–K5（本地/外部模型）因未配置模型标记 untested
+- 知识飞轮 F0/F1/F2 机制验证通过（文件修改后旧值失效、新值可见；删除来源后证据清零），
+  但受控小语料上未观察到成功率/覆盖率收益；F3–F5 标记 untested
+- 详见 [docs/benchmarks/three_modes_v0_6.md](docs/benchmarks/three_modes_v0_6.md) 与
+  [docs/benchmarks/knowledge_flywheel_v0_6.md](docs/benchmarks/knowledge_flywheel_v0_6.md)
+
 md 提取全流程评测（真实库 13,012 资产 / 12 道真实问答对，逐板块对账）：
 
 - 解析：218 个 md 全量覆盖，无空块 / 超限块；超长表格行整行入块
 - 分块与读取：`get_document_text` 拼接结果与磁盘原文去空白后逐字一致
 - 检索：词面可回答 10/12（修复代码文件撞词、跨词 3-gram 遮蔽、候选按插入序截断后）
-- 端到端：回答可回答 11/12，12/12 的答案数值都能在被引证据全文里找到（零编造）
+- 端到端：v0.5 回答链路可回答 11/12，12/12 的答案数值都能在被引证据全文里找到；
+  v0.6 已正式退出 Chat，保留证据与知识包作为可核验结果
 - MCP：外部 Agent 流（`search_knowledge` → `get_document_text`）12/12 可读到答案
 
 真实库（13,012 资产 / 382,678 chunk）：Project / Expanded / Global 三档检索中位约 1.9 / 2.0 / 2.3 秒；
@@ -356,21 +374,22 @@ md 提取全流程评测（真实库 13,012 资产 / 12 道真实问答对，逐
 - **OCR 只保留行坐标**，不还原表格结构与版面，没有手写专项
 - **不内置本地大模型**：Ollama 需自行安装；语义检索依赖外部 Embedding 服务，未使用 ANN，
   填了不支持 `/embeddings` 的模型时该通道会被静默跳过
-- **会话记忆只覆盖上一轮**：能解析「版本N / 第二个 / 它」，但不保留更早的对话状态，跨会话无记忆
+- **确定性知识只覆盖可抽取句式**：数值、定义、DOI、表头字段之外的结论仍需读原文；
+  抽取不到就返回缺口，不用模型补写
+- **三模式收益尚未完整验证**：K2–K5 与 F3–F5 因未配置模型标记 untested；
+  本地/外部模型只做增强，关闭后知识引擎照常工作
 - **跨盘移动**识别为「新增 + 失联」，不做自动合并
 - **网络盘 / SMB** 的监听可靠性未实测，主要依赖周期对账
 - **新建 / 删除 / 改名文件夹**会触发整源重扫，大目录会明显变慢
 - **短词检索**（<3 字符）走 LIKE 扫描，语料很大时比 FTS 慢
-- **引用只校验编号**：无法证明模型每句话都忠于证据，仍需点开来源核对
-- **不做表格汇总**：合计 / 平均 / 总额这类问题只定位表格并说明，不会真的计算
+- **不做表格汇总**：合计 / 平均 / 总额这类问题只定位表格与字段，不会真的计算
 - **压缩包默认不解压**：ZIP/7Z/RAR 只登记文件名与路径；需要内容时在盘点策略里改为标准解析
 - **超限文件有取舍**：纯文本超过 64MB 只采样前 8MB 并标注截断；PDF/PPTX 超过 64MB 仍跳过
-- **重排依赖外部模型**：只有配置生成模型并允许云端时，「知识解释 / 综合探索」才重排，
-  单次约 2–5 秒；精确查找、历史追溯与本地摘录模式仍靠关键词与路径打分
 - **全局项目统计需要扫描全部内容版本**：首次约 0.7 秒；普通项目统计已降至几十毫秒
 - **全局项目是虚拟的**：不写成员表，因此不能在全局项目里单独排除文件；排除请在子项目里做
 - **Local-only 目前只约束外部出口**：字段级脱敏与完整 Privacy Gateway 尚未实现
-- **MCP 只读**：不能在 Agent 侧创建项目、调整成员关系或创建外部接口
+- **MCP 默认只读**：不能在 Agent 侧创建项目、调整成员关系或创建外部接口；
+  候选知识提交需显式开启，且只进入待审池
 - **家族自动归并**：同一篇论文若前后版本标题与结构变化过大，可能被识别成两个家族
   （例如 `manuscript_v0.2~v0.7` 与 `clean_v0.8~v0.13`）；需要按最新版本与时间自行判断，
   当前不支持手动合并家族
@@ -382,3 +401,8 @@ md 提取全流程评测（真实库 13,012 资产 / 12 道真实问答对，逐
 - [docs/PROJECTS.md](docs/PROJECTS.md) — 项目知识空间、范围检索、API / MCP 与迁移
 - [docs/INGESTION.md](docs/INGESTION.md) — 解析与 OCR 策略
 - [docs/BREAKPOINT.md](docs/BREAKPOINT.md) — 开发断点与已知问题
+- [docs/research/knowledge_engine_v0_6.md](docs/research/knowledge_engine_v0_6.md) — 确定性知识引擎与候选治理
+- [docs/research/intelligence_provider_v0_6.md](docs/research/intelligence_provider_v0_6.md) — Provider 抽象、三模式与隐私
+- [docs/research/mcp_knowledge_v0_6.md](docs/research/mcp_knowledge_v0_6.md) — MCP 精简工具、知识包与候选回流
+- [docs/research/ui_chat_exit_v0_6.md](docs/research/ui_chat_exit_v0_6.md) — 知识库界面与 Chat 正式退出
+- [docs/audit/PHASE4_AUDIT.md](docs/audit/PHASE4_AUDIT.md) — Phase 4 审计与交付记录

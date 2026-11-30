@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 
-from shiyuan import answer, db, indexer, ocr, scanner, search, store
+from shiyuan import db, indexer, ocr, scanner, search, store
 
 
 @pytest.fixture()
@@ -59,33 +59,6 @@ def test_image_is_pending_then_searchable_via_ocr(conn, tmp_path, monkeypatch):
     assert coverage["ocr_pending"] == 0
 
 
-def test_scanned_pdf_uses_ocr_with_page_number(conn, tmp_path, monkeypatch):
-    _fake_engine(monkeypatch)
-    monkeypatch.setattr(ocr, "extract_pdf",
-                        lambda path, **kwargs: [ocr.Section(text="扫描页内容 麒麟", page=1)])
-    root = tmp_path / "扫描件"
-    root.mkdir()
-    writer = PdfWriter()
-    writer.add_blank_page(width=200, height=200)
-    with (root / "IMG_001.pdf").open("wb") as handle:
-        writer.write(handle)
-    source_id = _scan_and_index(conn, root)
-
-    assert indexer.ocr_pending_count(conn, source_id) == 1
-    assert search.stats(conn)["coverage"]["mixed_pdf"] == 0
-    result = indexer.index_ocr_pending(conn, source_id)
-    assert result["indexed"] == 1
-
-    hits = search.search(conn, "麒麟")
-    assert hits["total"] == 1
-    assert hits["items"][0]["page"] == 1
-    assert hits["items"][0]["index_level"] == "L2"
-
-    asked = answer.ask(conn, "麒麟")
-    assert asked["refused"] is False
-    assert asked["citations"][0]["ocr"] is True
-
-
 def test_pdf_with_text_layer_is_not_sent_to_ocr(conn, tmp_path, monkeypatch):
     _fake_engine(monkeypatch)
     called = {"pdf": 0}
@@ -121,61 +94,6 @@ def test_pdf_with_text_layer_is_not_sent_to_ocr(conn, tmp_path, monkeypatch):
     assert indexer.ocr_pending_count(conn, source_id) == 0
     indexer.index_ocr_pending(conn, source_id)
     assert called["pdf"] == 0
-
-
-def test_mixed_pdf_ocr_only_missing_pages_and_keeps_boxes(conn, tmp_path, monkeypatch):
-    _fake_engine(monkeypatch)
-    seen: dict[str, set[int] | None] = {}
-
-    def fake_extract_pdf(path, **kwargs):
-        seen["skip_pages"] = kwargs.get("skip_pages")
-        return [ocr.Section(text="第二页 麒麟", page=2, boxes=[[10, 20, 30, 40]])]
-
-    monkeypatch.setattr(ocr, "extract_pdf", fake_extract_pdf)
-    root = tmp_path / "混合版式"
-    root.mkdir()
-
-    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
-
-    writer = PdfWriter()
-    page = writer.add_blank_page(width=300, height=200)
-    font = DictionaryObject({
-        NameObject("/Type"): NameObject("/Font"),
-        NameObject("/Subtype"): NameObject("/Type1"),
-        NameObject("/BaseFont"): NameObject("/Helvetica"),
-    })
-    page[NameObject("/Resources")] = DictionaryObject({
-        NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})
-    })
-    stream = DecodedStreamObject()
-    stream.set_data(b"BT /F1 12 Tf 20 100 Td (page one text) Tj ET")
-    page[NameObject("/Contents")] = writer._add_object(stream)
-    writer.add_blank_page(width=300, height=200)
-    with (root / "mixed.pdf").open("wb") as handle:
-        writer.write(handle)
-
-    source_id = _scan_and_index(conn, root)
-    coverage = search.stats(conn)["coverage"]
-    assert coverage["mixed_pdf"] == 1
-    assert indexer.ocr_pending_count(conn, source_id) == 1
-
-    result = indexer.index_ocr_pending(conn, source_id)
-    assert result["indexed"] == 1
-    assert seen["skip_pages"] == {1}
-
-    hits = search.search(conn, "麒麟")
-    assert hits["total"] == 1
-    item = hits["items"][0]
-    assert item["page"] == 2
-    assert item["bbox"] == [[10, 20, 30, 40]]
-
-    asked = answer.ask(conn, "麒麟")
-    assert asked["citations"][0]["bbox"] == [[10, 20, 30, 40]]
-    assert search.stats(conn)["coverage"]["mixed_pdf"] == 0
-    signature = conn.execute(
-        "SELECT parser_signature FROM parse_artifacts WHERE parser_signature LIKE 'l2.%'"
-    ).fetchone()["parser_signature"]
-    assert signature == indexer.OCR_SIGNATURES["windows"]
 
 
 def test_chunk_sections_aligns_ocr_line_boxes():

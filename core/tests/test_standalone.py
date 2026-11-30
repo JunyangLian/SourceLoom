@@ -11,7 +11,7 @@ import socket
 
 import pytest
 
-from shiyuan import (answer, db, indexer, knowledge, knowledge_atoms,
+from shiyuan import (model_settings, db, indexer, knowledge, knowledge_atoms,
                      knowledge_pack, mcp_server, projects, scanner, search,
                      store, structured, topics, entities, retrieval)
 from shiyuan.mcp_server import MCPServer
@@ -57,10 +57,10 @@ def _seed(conn, tmp_path):
 
 
 def test_default_mode_has_no_generative_model(conn, no_network):
-    settings = answer.public_settings(conn)
+    settings = model_settings.public_settings(conn)
     assert settings["provider"] == "extractive"
     assert settings["has_key"] is False
-    assert knowledge.generated_enabled(answer.load_settings(conn)) is False
+    assert knowledge.generated_enabled(model_settings.load_settings(conn)) is False
     assert no_network["attempts"] == 0
 
 

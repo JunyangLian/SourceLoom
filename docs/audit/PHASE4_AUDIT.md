@@ -187,8 +187,11 @@
 - 新增知识库页：知识包查询（事实/原文陈述/证据）、知识页章节、智能增强设置
   （三模式、模型/地址/Key/外部传输授权）。
 - 前端 API 删除 ask/askStream/chat sessions 调用；主 bundle 413.5→226.1 kB。
-- 前端测试 22→17（移除 6 项对话测试，新增 1 项知识库测试），`tsc` 与构建通过。
-- 未完成：后端 `/api/ask`、`/api/ask/stream`、`/api/chat/sessions` 与
-  `answer.ask` 生成链路尚未移除；Embedding 设置暂无界面入口。报告：
+- 后端 Chat 正式退出：删除 `answer.py`/`planner.py`/`rerank.py`/`chat.py` 与
+  `/api/ask`、`/api/ask/stream`、`/api/chat/sessions*` 路由；设置迁移到
+  `model_settings.py`，外部令牌白名单同步收缩。
+- 删除 Chat 相关测试 4 个文件；后端 **331 passed / 3 deselected**（共 334），
+  前端 **17 passed**，`tsc` 与生产构建通过。
+- 历史会话表与数据保留，只移除读写入口。报告：
   [`docs/research/ui_chat_exit_v0_6.md`](../research/ui_chat_exit_v0_6.md)。
 

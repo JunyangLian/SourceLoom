@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from shiyuan import (answer, db, indexer, intelligence, knowledge, knowledge_atoms,
-                     projects, scanner, store)
+from shiyuan import (db, indexer, intelligence, knowledge, knowledge_atoms,
+                     model_settings, projects, scanner, store)
 
 
 @pytest.fixture()
@@ -27,7 +27,7 @@ def test_default_mode_is_standalone(conn):
 
 
 def test_external_provider_only_when_configured(conn):
-    answer.update_settings(conn, {
+    model_settings.update_settings(conn, {
         "provider": "openai", "model": "gpt-test",
         "api_key": "sk-test", "allow_cloud": True,
     })
@@ -41,7 +41,7 @@ def test_external_provider_only_when_configured(conn):
 
 def test_local_only_project_blocks_external_but_keeps_standalone(conn):
     project = projects.create_project(conn, "隐私项目", privacy_policy="local_only")
-    answer.update_settings(conn, {
+    model_settings.update_settings(conn, {
         "provider": "openai", "model": "gpt-test",
         "api_key": "sk-test", "allow_cloud": True,
     })
@@ -56,7 +56,7 @@ def test_local_only_project_blocks_external_but_keeps_standalone(conn):
 
 def test_local_model_is_allowed_in_local_only_project(conn):
     project = projects.create_project(conn, "隐私项目", privacy_policy="local_only")
-    answer.update_settings(conn, {"provider": "ollama", "model": "qwen2.5:4b"})
+    model_settings.update_settings(conn, {"provider": "ollama", "model": "qwen2.5:4b"})
 
     assert intelligence.mode(conn, project["project_id"]) == "local"
     resolved = intelligence.resolve(conn, "knowledge_extraction",
@@ -85,7 +85,7 @@ def _seed_asset(conn, tmp_path):
 
 def test_model_extraction_stays_in_candidate_pool(conn, tmp_path, monkeypatch):
     asset_id = _seed_asset(conn, tmp_path)
-    answer.update_settings(conn, {
+    model_settings.update_settings(conn, {
         "provider": "openai", "model": "gpt-test",
         "api_key": "sk-test", "allow_cloud": True,
     })
@@ -114,7 +114,7 @@ def test_model_extraction_stays_in_candidate_pool(conn, tmp_path, monkeypatch):
 def test_model_extraction_blocked_for_local_only_project(conn, tmp_path, monkeypatch):
     asset_id = _seed_asset(conn, tmp_path)
     project = projects.create_project(conn, "隐私项目", privacy_policy="local_only")
-    answer.update_settings(conn, {
+    model_settings.update_settings(conn, {
         "provider": "openai", "model": "gpt-test",
         "api_key": "sk-test", "allow_cloud": True,
     })
@@ -131,7 +131,7 @@ def test_model_extraction_blocked_for_local_only_project(conn, tmp_path, monkeyp
 
 def test_invalid_model_output_degrades_without_crash(conn, tmp_path, monkeypatch):
     asset_id = _seed_asset(conn, tmp_path)
-    answer.update_settings(conn, {
+    model_settings.update_settings(conn, {
         "provider": "openai", "model": "gpt-test",
         "api_key": "sk-test", "allow_cloud": True,
     })

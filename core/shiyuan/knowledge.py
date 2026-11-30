@@ -491,9 +491,9 @@ def run_round(conn_or_path) -> dict:
         close = True
     try:
         counters = {"generated": 0, "failed": 0, "budget": 0}
-        from . import answer
+        from . import model_settings
 
-        settings = answer.load_settings(conn)
+        settings = model_settings.load_settings(conn)
         if not generated_enabled(settings):
             return {**counters, "message": "未配置生成模型，衍生知识暂不生成"}
         remaining = budget.remaining_knowledge(conn)

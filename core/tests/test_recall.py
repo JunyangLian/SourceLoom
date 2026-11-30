@@ -6,7 +6,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from shiyuan import answer, db, embeddings, families, indexer, query, retrieval, scanner, search, store
+from shiyuan import db, embeddings, families, indexer, query, retrieval, scanner, search, store
 
 
 @pytest.fixture()
@@ -116,26 +116,6 @@ def test_short_gram_in_filename_does_not_hijack_topic_query(conn, tmp_path):
     hits = search.search(conn, "性染色体")
 
     assert hits["items"][0]["name"] == "性染色体说明.md"
-
-
-def test_path_followup_prefers_topic_result_file(conn, tmp_path):
-    root = tmp_path / "黄姑鱼小课题"
-    bsa = root / "bsa"
-    bsa.mkdir(parents=True)
-    (bsa / "BSA_Result_Strict.txt").write_text(
-        "Chrom\tPos\tRef\tAlt\nSuperscaffold1\t73571\tC\tG\n", encoding="utf-8")
-    (root / "draw_bsa.py").write_text("print('画图')\n", encoding="utf-8")
-    other = tmp_path / "其他项目"
-    other.mkdir()
-    (other / "machine_results.csv").write_text("result,output\n1,2\n", encoding="utf-8")
-    source = store.add_source(conn, root.parent)
-    scanner.scan_source(conn, source["source_id"])
-    indexer.index_pending(conn, source["source_id"])
-
-    hits = answer.retrieve(conn, "黄姑鱼 结果文件放在哪个目录", limit=3, path_only=True)
-
-    assert hits
-    assert hits[0].name == "BSA_Result_Strict.txt"
 
 
 def test_search_matches_folder_and_file_names(conn, tmp_path):
@@ -371,26 +351,6 @@ def test_long_numeric_values_are_identifiers_but_years_are_not():
     assert query.query_identifiers("广州 2021 年的 R&D 经费") == []
 
 
-def test_answer_citation_includes_version_and_mtime(conn, tmp_path):
-    _source(conn, tmp_path, {"记录.md": "本次样本量 42 例\n"})
-
-    evidence = answer.retrieve(conn, "样本量")
-    assert "更新于" in evidence[0].label()
-
-    result = answer.ask(conn, "样本量")
-    citation = result["citations"][0]
-    assert citation["version_id"].startswith("ver_")
-    assert citation["mtime"]
-
-
-def test_answer_uses_filename_hint_when_content_lacks_term(conn, tmp_path):
-    _source(conn, tmp_path, {"毒鳍记录.md": "物种：Acanthurus nigricans\n登录号：GCA_988281415.1\n"})
-
-    asked = answer.ask(conn, "毒鳍表里有哪些物种？")
-    assert asked["refused"] is False
-    assert any(item["name"] == "毒鳍记录.md" for item in asked["citations"])
-
-
 def test_embedding_settings_require_consent_and_hide_key(conn):
     assert embeddings.enabled(embeddings.load_settings(conn)) is False
 
@@ -587,19 +547,6 @@ def test_semantic_only_hit_is_merged_into_search(conn, tmp_path, monkeypatch):
     assert item["match"] == "semantic"
 
 
-def test_answer_uses_semantic_evidence(conn, tmp_path, monkeypatch):
-    embeddings.update_settings(conn, {"provider": "ollama", "model": "fake-embed"})
-    monkeypatch.setattr(embeddings, "embed_texts", lambda settings, texts: _fake_vectors(texts))
-    _source(conn, tmp_path, {"b.md": "深海鱼调查记录\n"})
-    embeddings.index_pending(conn)
-
-    result = answer.ask(conn, "海洋生物")
-
-    assert result["refused"] is False
-    assert result["citations"][0]["name"] == "b.md"
-    assert result["citations"][0]["semantic"] is True
-
-
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("SHIYUAN_HOME", str(tmp_path / "apphome"))
@@ -697,34 +644,6 @@ def test_api_query_settings_validation(client):
     assert client.put("/api/settings/query", json={"custom": "bad"}).status_code == 422
     too_long = [["长" * 40, "短"]]
     assert client.put("/api/settings/query", json={"custom": too_long}).status_code == 400
-
-
-def test_api_ask_stream_emits_status_and_done(client, tmp_path):
-    root = tmp_path / "资料"
-    root.mkdir()
-    (root / "记录.md").write_text("样本量 42 例\n", encoding="utf-8")
-    source_id = client.post("/api/sources", json={"root": str(root)}).json()["source_id"]
-    client.post(f"/api/sources/{source_id}/scan")
-    deadline = time.time() + 10
-    while time.time() < deadline:
-        if not client.get("/api/sources").json()["items"][0]["scanning"]:
-            break
-        time.sleep(0.05)
-
-    with client.stream("POST", "/api/ask/stream", json={"question": "样本量是多少"}) as response:
-        assert response.status_code == 200
-        body = "".join(response.iter_text())
-
-    events = [
-        json.loads(block[5:].strip())
-        for block in body.split("\n\n")
-        if block.startswith("data: ")
-    ]
-    types = [event["type"] for event in events]
-    assert types[0] == "status"
-    assert "done" in types
-    done = next(event for event in events if event["type"] == "done")["result"]
-    assert done["answer"]
 
 
 def test_index_all_pending_rebuilds_all_chunk_vectors(conn, tmp_path, monkeypatch):

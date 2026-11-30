@@ -2,7 +2,7 @@
 
 Core Engine 不依赖 Provider：没有模型时返回 None Provider，知识引擎照常工作。
 本模块只负责“选择哪个 Provider、是否允许在这个项目/任务上使用”，
-不直接实现模型调用；具体调用仍复用 answer / embeddings / knowledge 的现有请求层。
+不直接实现模型调用；具体调用仍复用 knowledge / embeddings 的现有请求层。
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from . import answer, knowledge, knowledge_atoms, projects
+from . import knowledge, knowledge_atoms, model_settings, projects
 
 NONE = "none"
 LOCAL = "local"
@@ -72,7 +72,7 @@ def _project_policy(conn: sqlite3.Connection,
 
 def mode(conn: sqlite3.Connection, project_id: str | None = None) -> str:
     """产品层三模式：standalone / local / external（受项目隐私策略降级）。"""
-    kind = _configured_kind(answer.load_settings(conn))
+    kind = _configured_kind(model_settings.load_settings(conn))
     if kind == EXTERNAL and _project_policy(conn, project_id) == "local_only":
         return LOCAL if _ollama_available(conn) else NONE
     return kind
@@ -80,16 +80,7 @@ def mode(conn: sqlite3.Connection, project_id: str | None = None) -> str:
 
 def _ollama_available(conn: sqlite3.Connection) -> bool:
     """本地模型只看配置，不做网络探测；未配置就按 None 处理。"""
-    row = conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'answer'").fetchone()
-    if row is None:
-        return False
-    import json
-
-    try:
-        settings = json.loads(row[0])
-    except (TypeError, ValueError):
-        return False
+    settings = model_settings.load_settings(conn)
     return settings.get("provider") == "ollama" and bool(settings.get("model"))
 
 
@@ -114,7 +105,7 @@ def resolve(conn: sqlite3.Connection, task: str, *,
     allowed = bool(_CAPABILITY_MATRIX.get(kind, {}).get(TASKS[task]))
     reason = None
     if kind == NONE:
-        configured = _configured_kind(answer.load_settings(conn))
+        configured = _configured_kind(model_settings.load_settings(conn))
         reason = ("project_local_only"
                   if configured == EXTERNAL
                   and _project_policy(conn, project_id) == "local_only"
@@ -131,7 +122,7 @@ def resolve(conn: sqlite3.Connection, task: str, *,
 def health_check(conn: sqlite3.Connection,
                  project_id: str | None = None) -> dict:
     """配置层健康检查：不发起网络请求，不接触密钥明文。"""
-    settings = answer.public_settings(conn)
+    settings = model_settings.public_settings(conn)
     kind = mode(conn, project_id)
     configured = settings.get("provider") in {"openai", "ollama"}
     return {
@@ -193,7 +184,7 @@ def extract_candidates(conn: sqlite3.Connection, asset_id: str, *,
     if not chunks:
         return {"status": "skipped", "reason": "no_chunks",
                 "candidates": 0, "promoted": 0}
-    settings = answer.load_settings(conn)
+    settings = model_settings.load_settings(conn)
     material = "\n\n".join(
         f"[chunk_id={chunk['chunk_id']}]\n{chunk['text'][:1200]}" for chunk in chunks)
     messages = [{"role": "system", "content": _PROMPT},
