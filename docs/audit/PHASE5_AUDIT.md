@@ -33,7 +33,7 @@ A6/A7 在 24 题上没有任何一题是 A5 未命中而 A6 命中的；A6 与 A
 | 代码 | `knowledge_atoms.py`、`knowledge_pack.py`、`intelligence.py`、`model_settings.py`、`mcp_server.py`、`api.py`、`KnowledgeView.tsx`、三个 benchmark |
 | 数据库 | `data/shiyuan.db`，4,412,235,776 字节，SHA256 `01687611…34e1ca` |
 | 数据集 | 120 题，123,871 字节，SHA256 `3582a4af…e3b015` |
-| 后端测试 | 344 passed / 3 deselected（共 347；基线 338，Task 44/45 新增 9 项） |
+| 后端测试 | 350 passed / 3 deselected（共 353；基线 338，Task 44–46 新增 15 项） |
 | 前端测试 | 17 passed |
 | 基线清单 | [`phase5_baseline.json`](phase5_baseline.json) |
 | 逐题原始结果 | `D:/ShiyuanData/evals/baseline_v0_7/`（含用户资料，不随仓库分发） |
@@ -202,18 +202,18 @@ K1 使用 `level=2`，A6/A7 使用 `level=1`；level 只影响 `related_entities
 | --- | ---: | --- |
 | v0.5.5（`5103081`） | 372 | 含 Chat / answer |
 | v0.6.0（`9635f7b`） | 336 | 移除 Chat/answer，新增知识引擎测试 |
-| 当前（Task 43 恢复 OCR + Task 44/45 原子评测与验证） | 347 | 344 passed / 3 deselected |
+| 当前（Task 43 恢复 OCR + Task 44–46） | 353 | 350 passed / 3 deselected |
 
 变化分解：
 
 | 类别 | 数量 | 明细 |
 | --- | ---: | --- |
 | 删除：Chat / answer | 66 | `test_answer.py` 52、`test_chat.py` 4、`test_recall.py` 5（answer/path followup/ask stream）、`test_knowledge.py` 4（answer.retrieve 注入）、`test_projects.py` 1（ask 项目范围） |
-| 新增：知识引擎 / Provider / MCP / 迁移 / 原子评测 | 41 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 18（含 Task 45 新增 4）、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2（v3→v4、回滚备份）、`test_atom_quality.py` 5 |
+| 新增：知识引擎 / Provider / MCP / 迁移 / 原子评测 / 对齐 | 47 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 18（含 Task 45 新增 4）、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2（v3→v4、回滚备份）、`test_atom_quality.py` 5、`test_query_constraints.py` 6 |
 | 恢复：OCR 回归 | 2 | 扫描 PDF 页码/L2、混合 PDF skip_pages/bbox |
 | 其他修改 | — | `test_ocr.py` 删除的 2 项含 answer 断言，本轮已还原纯 OCR 断言 |
 
-372 − 66 + 41 = 347。
+372 − 66 + 47 = 353。
 
 ### 6.2 前端
 
@@ -315,3 +315,24 @@ python -m benchmarks.agent_eval `
 - 新增 4 项测试，覆盖否定/不确定/外部研究、主体绑定、谓词校验与能力声明；
 - 当前后端 **344 passed / 3 deselected（共 347）**；
 - 仍未实现限定条件、多值绑定、跨句指代与领域规则包，已在规范中标记。
+
+### Task 46
+
+- 新增 `core/shiyuan/query_constraints.py`：确定性抽取主体、谓词、值类型、年份、
+  性别/实验组/阶段限定条件；无法解析的约束保持为空；
+- `knowledge_pack.build` 增加 `direct_support / partial_support / related_context /
+  conflicting_evidence / constraint_mismatch / uncertain` 判定；
+- 新增 `status`、`direct_facts`、`partial_facts`、`related_context`、
+  `unresolved_constraints`、`constraints`；`facts` 只保留 direct，避免相关背景冒充答案；
+- 同一 subject/predicate/unit 出现不同值 → `conflicts`，相关原子降为 partial；
+- 示例：无性别限定的“70 个样本”不再回答“雌性样本有多少”，
+  `status=insufficient_evidence`，`unresolved_constraints=["qualifier:sex"]`；
+- 新增 6 项测试，当前 **350 passed / 3 deselected（共 353）**；
+- 规范：[`docs/architecture/query_knowledge_alignment.md`](../architecture/query_knowledge_alignment.md)。
+
+### 影响说明
+
+- 本轮不改变默认混合检索排序，A5 仍是生产默认证据策略；
+- Knowledge Pack 的 `facts` 变得更严格，可能减少返回事实数，这是预期行为；
+- 需要重新跑 K1/A6/A7 才能量化对齐后的事实覆盖、无答案与任务成功变化，
+  不能沿用 v0.6 的 0.4333 / 0.25 / 0.50 直接下结论。

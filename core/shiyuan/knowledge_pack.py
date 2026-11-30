@@ -10,10 +10,11 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
-from . import (entities, evidence, knowledge_atoms, projects, search, store,
-               topics)
+from . import (entities, evidence, knowledge_atoms, projects, query_constraints,
+               search, store, topics)
 
 DEFAULT_FACTS = 8
 DEFAULT_CHARS = 6000
@@ -30,10 +31,16 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
     if not text:
         return {
             "query": text,
+            "status": "ambiguous_query",
             "scope": {"project_id": project_id, "used": scope},
-            "facts": [], "source_statements": [], "structured_results": [],
-            "evidence": [], "related_entities": [], "related_topics": [],
-            "related_documents": [], "conflicts": [], "missing_evidence": [],
+            "facts": [], "direct_facts": [], "partial_facts": [],
+            "related_context": [], "source_statements": [],
+            "structured_results": [], "evidence": [],
+            "related_entities": [], "related_topics": [],
+            "related_documents": [], "conflicts": [],
+            "unresolved_constraints": [],
+            "constraints": {"query": text, "extraction_method": "deterministic"},
+            "missing_evidence": [],
             "coverage": {"reason": "empty_query"},
             "freshness": {"as_of": store.now_iso()},
             "budget": {"max_facts": limit, "max_chars": max_chars,
@@ -54,9 +61,67 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
         limit=limit, max_chars=max_chars, search_result=search_result)
     facts = atoms["items"]
     primary = collected.get("primary_evidence") or []
+    constraints = query_constraints.extract(text)
+    for fact in facts:
+        state, reasons = query_constraints.align_atom(constraints, fact)
+        fact["match_status"] = state
+        fact["alignment_reasons"] = reasons
+
+    # 同一 subject/predicate/unit 出现不同 value 时标记冲突，不直接当答案。
+    groups: dict[tuple, list[dict]] = {}
+    for fact in facts:
+        if fact.get("value") is None:
+            continue
+        if fact.get("match_status") not in {"direct_support", "partial_support"}:
+            continue
+        key = (fact.get("subject") or "", fact.get("predicate") or "",
+               fact.get("unit") or "")
+        groups.setdefault(key, []).append(fact)
+    conflicts = []
+    for (subject, predicate, unit), items in groups.items():
+        values = {
+            json.dumps(item.get("value"), ensure_ascii=False, sort_keys=True)
+            for item in items
+        }
+        if len(values) <= 1:
+            continue
+        conflicts.append({
+            "subject": subject, "predicate": predicate, "unit": unit,
+            "values": sorted(values),
+            "atom_ids": [item["atom_id"] for item in items],
+        })
+        for item in items:
+            item["match_status"] = "conflicting_evidence"
+            item["alignment_reasons"] = ["conflicting_values"]
+
+    direct_facts = [fact for fact in facts
+                    if fact.get("match_status") == "direct_support"]
+    partial_facts = [fact for fact in facts
+                     if fact.get("match_status") in
+                     {"partial_support", "conflicting_evidence"}]
+    related_context = [fact for fact in facts
+                       if fact.get("match_status") in
+                       {"related_context", "constraint_mismatch", "uncertain"}]
+    visible_facts = direct_facts + partial_facts
+    unresolved = sorted({
+        reason for fact in facts for reason in fact.get("alignment_reasons") or []
+    })
+    if direct_facts:
+        status = "supported"
+    elif unresolved:
+        status = "insufficient_evidence"
+    elif partial_facts:
+        status = "partially_supported"
+    elif related_context:
+        status = "related_only"
+    elif primary:
+        status = "insufficient_evidence"
+    else:
+        status = "no_match"
+    facts = direct_facts
     source_statements = []
     seen: set[str] = set()
-    for fact in facts:
+    for fact in visible_facts:
         for item in fact.get("evidence") or []:
             key = item.get("evidence_id") or item.get("quote") or ""
             if not key or key in seen:
@@ -74,18 +139,27 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
             })
     pack = {
         "query": text,
+        "status": status,
         "scope": {"project_id": project_id, "used": scope},
         "facts": facts,
+        "direct_facts": direct_facts,
+        "partial_facts": partial_facts,
+        "related_context": related_context,
         "source_statements": source_statements,
         "structured_results": [],
         "evidence": primary,
         "related_entities": [],
         "related_topics": [],
         "related_documents": [],
-        "conflicts": [],
+        "conflicts": conflicts,
+        "unresolved_constraints": unresolved,
+        "constraints": constraints,
         "missing_evidence": [],
         "coverage": {
             "facts": len(facts),
+            "direct_facts": len(direct_facts),
+            "partial_facts": len(partial_facts),
+            "related_context": len(related_context),
             "source_statements": len(source_statements),
             "evidence": len(primary),
             "atoms_scanned": atoms.get("total", 0),
