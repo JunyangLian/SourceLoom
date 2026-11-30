@@ -63,7 +63,7 @@ v0.6 把 SourceLoom 从“检索 + 对话”推进为“**确定性知识引擎 
 | 前端测试 | **17 passed** |
 | `tsc --noEmit` + `vite build` | 通过；主 bundle 226.10 kB（gzip 71.47 kB） |
 | Sidecar 构建 | PyInstaller onedir 成功 |
-| 安装包 | `SourceLoom_0.6.0_x64-setup.exe`，138.54 MiB |
+| 安装包 | `SourceLoom_0.6.0_x64-setup.exe`，138.55 MiB |
 | 安装后 `/api/health` | `0.6.0` |
 | 安装后 MCP | `serverInfo.version=0.6.0`；默认 23 工具，开启写权限 24，essential 5 |
 | v3→v4 迁移 | 自动化测试通过；4.4 GB 真实库副本迁移成功，原数据保留并生成 4.4 GB 备份 |

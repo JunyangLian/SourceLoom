@@ -25,7 +25,7 @@ PyInstaller sidecar 与 Tauri 安装包。
 | 前端单元测试 | 17 passed | `cd desktop && npm test`（Vitest + jsdom + Testing Library） |
 | Tauri 壳编译 | 通过 | `cd desktop/src-tauri && cargo check` / `cargo build`（需 `CARGO_TARGET_DIR` 指向 ASCII 路径，见 README） |
 | 桌面端启动 | 通过 | 安装版窗口显示「本地核心已就绪」，WebView2 经 Tauri `api_token` 命令取令牌后调用 `/api/health`、`/api/stats` |
-| 桌面端安装包 | 完成 | `SourceLoom_0.6.0_x64-setup.exe`（138.54 MiB，v0.6：确定性知识引擎、Knowledge Pack、三模式界面、Chat 退出、MCP 知识工具与 v3→v4 迁移；onedir 核心随包分发，含项目知识空间、多格式解析、OCR 双引擎、MCP `--mcp`、API 令牌与 DPAPI）；安装版数据目录为 `<安装根>\data`；解析签名 `l1.v5` |
+| 桌面端安装包 | 完成 | `SourceLoom_0.6.0_x64-setup.exe`（138.55 MiB，v0.6：确定性知识引擎、Knowledge Pack、三模式界面、Chat 退出、MCP 知识工具与 v3→v4 迁移；onedir 核心随包分发，含项目知识空间、多格式解析、OCR 双引擎、MCP `--mcp`、API 令牌与 DPAPI）；安装版数据目录为 `<安装根>\data`；解析签名 `l1.v5` |
 
 ## 二、已实现范围（M1）
 

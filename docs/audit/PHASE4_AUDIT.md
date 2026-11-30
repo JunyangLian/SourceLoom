@@ -210,8 +210,8 @@
 ## 十三、Task 42 安装、迁移与最终验证
 
 - 版本统一为 `0.6.0`；Sidecar 与 NSIS 安装包重新构建。
-- 安装包：`SourceLoom_0.6.0_x64-setup.exe`，145,271,571 字节（138.54 MiB），
-  SHA256 `32A0252261B812ED772B102DAB24C5F65685AEFB326FBBA630AD49990ADCEC06`。
+- 安装包：`SourceLoom_0.6.0_x64-setup.exe`，145,280,605 字节（138.55 MiB），
+  SHA256 `E2125F1542A240D7DA4DBC638330431AD25AE63867D7836BEDBEB2DD38724EEA`。
 - 静默安装到临时目录后：`/api/health=0.6.0`、MCP `serverInfo.version=0.6.0`、
   默认 23 工具、开启写权限 24、essential 5；静默卸载退出码 0。
 - v3→v4 迁移：自动备份 + 新增知识表 + 原数据保留；新增自动化测试

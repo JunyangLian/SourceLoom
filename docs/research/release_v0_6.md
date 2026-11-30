@@ -12,8 +12,8 @@
 | 桌面端版本 | `desktop/package.json`、`package-lock.json`、`tauri.conf.json`、`Cargo.toml`、`Cargo.lock` → `0.6.0` |
 | Sidecar | `core/dist/shiyuan-core/`（PyInstaller onedir，随包分发） |
 | 安装包 | `D:\cargo-target\release\bundle\nsis\SourceLoom_0.6.0_x64-setup.exe` |
-| 安装包大小 | 145,271,571 字节（138.54 MiB） |
-| SHA256 | `32A0252261B812ED772B102DAB24C5F65685AEFB326FBBA630AD49990ADCEC06` |
+| 安装包大小 | 145,280,605 字节（138.55 MiB） |
+| SHA256 | `E2125F1542A240D7DA4DBC638330431AD25AE63867D7836BEDBEB2DD38724EEA` |
 
 构建命令（与 README 一致）：
 
