@@ -49,6 +49,7 @@ Start-Process $setup -ArgumentList "/S","/D=D:\...\install-060" -Wait
 | --- | --- |
 | 安装器退出码 | 0 |
 | 安装目录 | `binaries\shiyuan-core\shiyuan-core.exe`、`SourceLoom.exe`、`uninstall.exe` 均存在 |
+| **原地升级** | 先装 v0.5.5，再对同一目录装 v0.6.0：两次退出码均为 0，核心替换为新版本 |
 | `/api/health` | `{"status":"ok","version":"0.6.0"}` |
 | MCP `initialize` | `serverInfo.version = 0.6.0`，`name = shiyuan-mcp` |
 | MCP 默认工具数 | 23（未开启写权限） |
