@@ -346,7 +346,8 @@ def quantize_static_calibrated(
 
 def run_onnx(cache: Path, model_path: Path, *, threads: int = 4,
              pairs: list[tuple] | None = None,
-             docs: dict | None = None) -> dict:
+             docs: dict | None = None,
+             decision: str = "threshold") -> dict:
     try:
         import numpy as np
         import onnxruntime as ort
@@ -391,11 +392,18 @@ def run_onnx(cache: Path, model_path: Path, *, threads: int = 4,
                 ).astype("int64")
         logits = session.run(outputs, feed)[0][0]
         probabilities = np.exp(logits) / np.exp(logits).sum()
-        pred = 1 if float(probabilities[entail]) >= 0.5 else 0
+        contradiction = 2
+        if decision == "compare":
+            pred = 1 if float(probabilities[entail]) >= float(
+                probabilities[contradiction]) else 0
+        else:
+            pred = 1 if float(probabilities[entail]) >= 0.5 else 0
         latencies.append((time.perf_counter() - begin) * 1000)
         rows.append({"doc": doc_key, "claim": claim, "label": label,
                      "pred": pred, "category": category,
-                     "entail_prob": round(float(probabilities[entail]), 4)})
+                     "entail_prob": round(float(probabilities[entail]), 4),
+                     "contradiction_prob": round(
+                         float(probabilities[contradiction]), 4)})
     return {
         "status": "ok", "model": str(model_path),
         "bytes": Path(model_path).stat().st_size,
