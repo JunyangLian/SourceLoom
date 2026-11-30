@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import (budget, db, derived, extractors, ingest, inventory, knowledge, ocr,
-               store, shortwords)
+from . import (budget, db, derived, extractors, ingest, inventory, knowledge,
+               knowledge_atoms, ocr, store, shortwords)
 from . import sections as section_index
 
 # 解析器与切块策略的版本签名；改动提取逻辑或分块参数时必须同步升级。
@@ -252,6 +252,11 @@ def index_version(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
         section_index.rebuild_version(conn, row["version_id"], force=True)
         derived.mark_dirty(conn)
         knowledge.enqueue(conn, "summary", "document", row["asset_id"])
+        # 确定性知识按资产增量抽取：内容未变的文件不重复处理。
+        try:
+            knowledge_atoms.extract_asset(conn, row["asset_id"])
+        except Exception:
+            pass
     return state
 
 
@@ -649,6 +654,10 @@ def index_ocr_version(conn: sqlite3.Connection, row, engine: str | None = None) 
         section_index.rebuild_version(conn, row["version_id"], force=True)
         derived.mark_dirty(conn)
         knowledge.enqueue(conn, "summary", "document", row["asset_id"])
+        try:
+            knowledge_atoms.extract_asset(conn, row["asset_id"])
+        except Exception:
+            pass
     return state
 
 

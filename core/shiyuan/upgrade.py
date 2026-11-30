@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import derived, entities, sections, shortwords, topics
+from . import (derived, entities, knowledge_atoms, sections, shortwords,
+               topics)
 
 
 def _count(conn: sqlite3.Connection, table: str) -> int:
@@ -21,21 +22,27 @@ def _count(conn: sqlite3.Connection, table: str) -> int:
 
 
 def pending(conn: sqlite3.Connection) -> dict:
-    """返回哪些派生索引还没建；空库全部为 False。"""
+    """返回哪些派生索引还没建；空库全部为 False。
+
+    实体/主题除了“从未构建”外，正文变化后的脏标记也算待处理。
+    旧实现只看 built 标记，导致脏索引被 organize 无条件清掉却未重建。
+    """
     chunks = _count(conn, "chunks")
     if not chunks:
-        return {"bigram": False, "sections": False,
-                "topics": False, "entities": False, "chunks": 0}
+        return {"bigram": False, "sections": False, "topics": False,
+                "entities": False, "atoms": False, "chunks": 0}
     missing_sections = conn.execute(
         "SELECT 1 FROM content_versions v"
         " WHERE EXISTS (SELECT 1 FROM chunks c WHERE c.version_id = v.version_id)"
         " AND NOT EXISTS (SELECT 1 FROM document_sections s"
         "  WHERE s.version_id = v.version_id) LIMIT 1").fetchone() is not None
+    status = derived.status(conn)
     return {
         "bigram": _count(conn, "chunk_bigram") < chunks,
         "sections": missing_sections,
-        "topics": not derived.built(conn, "topics"),
-        "entities": not derived.built(conn, "entities"),
+        "topics": not status["topics_built"] or status["topics_stale"],
+        "entities": not status["entities_built"] or status["entities_stale"],
+        "atoms": knowledge_atoms.pending_count(conn) > 0,
         "chunks": chunks,
     }
 
@@ -54,6 +61,8 @@ def run(conn: sqlite3.Connection, *, progress=None) -> dict:
     if todo["topics"]:
         result["steps"]["topics"] = topics.rebuild(conn)
         derived.clear_topics(conn)
+    if todo["atoms"]:
+        result["steps"]["atoms"] = knowledge_atoms.backfill(conn, limit=500)
     conn.commit()
     result["remaining"] = pending(conn)
     return result

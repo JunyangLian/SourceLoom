@@ -22,8 +22,9 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import (__version__, answer, chat, config, db, embeddings, external, families,
-               indexer, ingest, inventory, knowledge, maintenance, ocr, projects, query,
-               scanner, search, secrets_store, store, updates, upgrade, watcher)
+               indexer, ingest, inventory, knowledge, knowledge_pack, maintenance,
+               ocr, projects, query, scanner, search, secrets_store, store, updates,
+               upgrade, watcher)
 from .config import db_path
 
 
@@ -79,7 +80,8 @@ async def lifespan(app: FastAPI):
     # 旧库升级后新表是空的：在后台补齐 bigram / 章节 / 实体 / 主题。
     pending_upgrade = upgrade.pending(conn)
     conn.close()
-    if any(pending_upgrade[key] for key in ("bigram", "sections", "topics", "entities")):
+    if any(pending_upgrade[key] for key in ("bigram", "sections", "topics",
+                                             "entities", "atoms")):
         maintenance.start("organize", None, db_path())
     _prepare_api_token(app)
     manager = None
@@ -453,6 +455,17 @@ def run_search(request: Request, q: str = "", limit: int = 50, offset: int = 0,
     result["scope"] = {"requested": requested, "used": requested,
                        "expanded": False, "project_id": project_id}
     return result
+
+
+@app.get("/api/knowledge/pack")
+def knowledge_pack_view(request: Request, q: str = "", limit: int = 8,
+                        max_chars: int = 6000, level: int = 1,
+                        project_id: str | None = None,
+                        conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """统一知识包：结构化事实 + 原文陈述 + 证据，Standalone 模式可用。"""
+    project_id, _ = _scope_request(request, conn, project_id, None)
+    return knowledge_pack.build(conn, q, project_id=project_id, limit=limit,
+                                max_chars=max_chars, level=level)
 
 
 @app.get("/api/freshness")

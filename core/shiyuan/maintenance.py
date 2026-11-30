@@ -12,8 +12,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import (budget, db, derived, embeddings, indexer, knowledge, ocr,
-               scanner, sections, store, upgrade)
+from . import (budget, db, derived, embeddings, indexer, knowledge,
+               knowledge_atoms, ocr, scanner, sections, store, upgrade)
 
 ACTIONS = {"reindex", "retry", "ocr", "cleanup", "embed", "knowledge", "organize"}
 
@@ -80,8 +80,8 @@ def _run(kind: str, source_id: str | None, store_path) -> None:
                             raise
                         conn.rollback()
                         time.sleep(5)
-                derived.clear_entities(conn)
-                derived.clear_topics(conn)
+                # 脏标记只在真正重建后由 upgrade.run 清除；这里不再无条件清除，
+                # 否则重建失败或跳过时会误报“派生索引已就绪”。
                 conn.commit()
                 store.log_event(conn, "maintenance_organize", source_id,
                                 detail=json.dumps(result, ensure_ascii=False),
@@ -256,4 +256,5 @@ def stats(conn: sqlite3.Connection) -> dict:
         "vector_skipped": embeddings.skipped_count(conn),
         "embedding": embeddings.public_settings(conn),
         "knowledge": knowledge.stats(conn),
+        "knowledge_atoms": knowledge_atoms.stats(conn),
     }

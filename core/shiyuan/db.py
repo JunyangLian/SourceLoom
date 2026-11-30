@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .config import db_path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -541,6 +541,91 @@ CREATE TABLE IF NOT EXISTS knowledge_vectors (
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_vectors_model
     ON knowledge_vectors(model);
+
+-- v4：确定性知识引擎。KnowledgeAtom 只保存可回溯原文的高价值知识，
+-- 不把每个 chunk / 实体提及 / 单元格都物化成原子知识。
+CREATE TABLE IF NOT EXISTS knowledge_atoms (
+    atom_id           TEXT PRIMARY KEY,
+    knowledge_type    TEXT NOT NULL,              -- fact/definition/method/parameter/measurement/relation...
+    subject           TEXT NOT NULL DEFAULT '',
+    predicate         TEXT NOT NULL DEFAULT '',
+    value_json        TEXT,                       -- JSON：数值、对象或关系目标
+    value_type        TEXT NOT NULL DEFAULT '',   -- number/string/object
+    unit              TEXT NOT NULL DEFAULT '',
+    qualifiers_json   TEXT NOT NULL DEFAULT '{}', -- 阶段/群体/时间/条件等限定
+    statement         TEXT NOT NULL,              -- 可逐字核对的原文陈述
+    origin_method     TEXT NOT NULL,              -- deterministic_rule/native_parser/table_extraction/...
+    origin_provider   TEXT NOT NULL DEFAULT 'none',
+    origin_model      TEXT,
+    extractor_version TEXT NOT NULL DEFAULT '1.0',
+    lifecycle_status  TEXT NOT NULL DEFAULT 'candidate',
+    verification_level TEXT NOT NULL DEFAULT 'unverified',
+    content_hash      TEXT NOT NULL UNIQUE,
+    valid_from        TEXT,
+    valid_to          TEXT,
+    recorded_at       TEXT,
+    supersedes        TEXT,
+    superseded_by     TEXT,
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_atoms_type_status
+    ON knowledge_atoms(knowledge_type, lifecycle_status);
+CREATE INDEX IF NOT EXISTS idx_atoms_subject
+    ON knowledge_atoms(subject);
+
+-- 原子知识的证据：一条知识可以有多个来源；删除来源时只删证据，
+-- 由治理层决定知识是保留（仍有其他来源）还是标记 unsupported。
+CREATE TABLE IF NOT EXISTS knowledge_atom_evidence (
+    evidence_id  TEXT PRIMARY KEY,
+    atom_id      TEXT NOT NULL REFERENCES knowledge_atoms(atom_id) ON DELETE CASCADE,
+    asset_id     TEXT NOT NULL,
+    version_id   TEXT,
+    chunk_id     TEXT,
+    page         INTEGER,
+    sheet        TEXT,
+    char_start   INTEGER,
+    char_end     INTEGER,
+    quote        TEXT NOT NULL,
+    locator_json TEXT NOT NULL DEFAULT '{}',
+    created_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_atom_evidence_atom
+    ON knowledge_atom_evidence(atom_id);
+CREATE INDEX IF NOT EXISTS idx_atom_evidence_asset
+    ON knowledge_atom_evidence(asset_id);
+
+-- 统一候选池：确定性规则、模型、Agent、用户提交都先进入这里，
+-- 校验通过后才晋升为 knowledge_atoms。
+CREATE TABLE IF NOT EXISTS knowledge_candidates (
+    candidate_id    TEXT PRIMARY KEY,
+    knowledge_type  TEXT NOT NULL,
+    statement       TEXT NOT NULL DEFAULT '',
+    payload_json    TEXT NOT NULL,
+    source          TEXT NOT NULL,              -- deterministic_rule/local_model/external_model/external_agent/user
+    agent_identifier TEXT,
+    request_id      TEXT,
+    status          TEXT NOT NULL DEFAULT 'pending', -- pending/promoted/merged/needs_review/rejected
+    reason          TEXT,
+    atom_id         TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_candidates_status
+    ON knowledge_candidates(status, updated_at);
+
+-- 每个资产的知识抽取进度：同一 content version 只抽取一次，
+-- 文件内容变化后重新抽取该资产，而不是重建全库知识。
+CREATE TABLE IF NOT EXISTS knowledge_atom_assets (
+    asset_id    TEXT PRIMARY KEY,
+    version_id  TEXT NOT NULL,
+    state       TEXT NOT NULL DEFAULT 'done',   -- done / failed
+    atom_count  INTEGER NOT NULL DEFAULT 0,
+    updated_at  TEXT NOT NULL
+);
 """
 
 
