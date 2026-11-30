@@ -331,6 +331,16 @@ def run(*, models_dir: Path, threads: int = 4, with_onnx: bool = True) -> dict:
                 ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:  # noqa: BLE001
             pass
+    def _hybrid(det_rows: list[dict], nli_rows: list[dict]) -> dict:
+        merged = [{**row, "pred": int(bool(row["pred"]) and bool(det["pred"]))}
+                  for row, det in zip(nli_rows, det_rows)]
+        return {"status": "ok", "rows": merged, **_metrics(merged)}
+
+    result["hybrid_det_nli"] = {
+        "status": "untested", "reason": "mdeberta未运行"}
+    if result["mdeberta"].get("status") == "ok":
+        result["hybrid_det_nli"] = _hybrid(
+            deterministic_rows, result["mdeberta"]["rows"])
     if with_onnx and result["mdeberta"].get("status") == "ok":
         onnx_path = models_dir / "mdeberta_xnli.onnx"
         int8_path = models_dir / "mdeberta_xnli_int8.onnx"
@@ -386,18 +396,29 @@ def _write_report(path: Path, result: dict) -> None:
 
     lines.append(row("deterministic", result["deterministic"]))
     lines.append(row("mDeBERTa XNLI (PyTorch)", result["mdeberta"]))
+    if result.get("hybrid_det_nli", {}).get("status") == "ok":
+        lines.append(row("deterministic + mDeBERTa（先拒后判）",
+                         result["hybrid_det_nli"]))
     if result.get("onnx_fp32"):
         lines.append(row("mDeBERTa ONNX fp32", result["onnx_fp32"]))
     if result.get("onnx_int8"):
         lines.append(row("mDeBERTa ONNX INT8", result["onnx_int8"]))
-    lines.extend(["", "## 失败类别（确定性基线）", "",
-                  "| 类别 | 条数 | 预测错误 |", "| --- | ---: | ---: |"])
+    lines.extend(["", "## 失败类别（确定性 vs 组合）", "",
+                  "| 类别 | 条数 | 确定性错误 | 组合错误 |",
+                  "| --- | ---: | ---: | ---: |"])
     categories: dict[str, list[dict]] = {}
     for row_data in result["deterministic"]["rows"]:
         categories.setdefault(row_data["category"], []).append(row_data)
+    hybrid_rows = result.get("hybrid_det_nli", {}).get("rows") or []
+    hybrid_by_category: dict[str, list[dict]] = {}
+    for row_data in hybrid_rows:
+        hybrid_by_category.setdefault(row_data["category"], []).append(row_data)
     for category, rows in sorted(categories.items()):
         errors = sum(1 for item in rows if item["pred"] != item["label"])
-        lines.append(f"| {category} | {len(rows)} | {errors} |")
+        combo = hybrid_by_category.get(category) or []
+        combo_errors = (sum(1 for item in combo if item["pred"] != item["label"])
+                        if combo else "—")
+        lines.append(f"| {category} | {len(rows)} | {errors} | {combo_errors} |")
     int8 = result.get("onnx_int8") or {}
     fp32 = result.get("onnx_fp32") or {}
     if int8.get("status") == "ok":
@@ -450,6 +471,9 @@ def main(argv: list[str] | None = None) -> int:
         "mdeberta": {key: result["mdeberta"].get(key)
                      for key in ("status", "reason", "accuracy", "f1",
                                  "latency_p50_ms", "latency_p95_ms")},
+        "hybrid_det_nli": {key: result["hybrid_det_nli"].get(key)
+                           for key in ("status", "accuracy", "precision",
+                                       "recall", "f1")},
         "onnx_fp32": {key: (result.get("onnx_fp32") or {}).get(key)
                       for key in ("status", "accuracy", "f1", "latency_p50_ms")},
         "onnx_int8": {key: (result.get("onnx_int8") or {}).get(key)

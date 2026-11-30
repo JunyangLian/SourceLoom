@@ -8,30 +8,31 @@
 | 方案 | 状态 | Accuracy | Precision | Recall | F1 | P50 ms | P95 ms | 体积 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | deterministic | ok | 0.625 | 0.5 | 1.0 | 0.6667 | — | — | — |
-| mDeBERTa XNLI (PyTorch) | ok | 0.8333 | 0.6923 | 1.0 | 0.8182 | 220.8 | 263.3 | — |
-| mDeBERTa ONNX fp32 | ok | 0.8333 | 0.6923 | 1.0 | 0.8182 | 62.5 | 109.5 | 1116 MB |
-| mDeBERTa ONNX INT8 | ok | 0.375 | 0.375 | 1.0 | 0.5455 | 48.3 | 86.9 | 338 MB |
+| mDeBERTa XNLI (PyTorch) | ok | 0.8333 | 0.6923 | 1.0 | 0.8182 | 199.3 | 217.8 | — |
+| deterministic + mDeBERTa（先拒后判） | ok | 0.875 | 0.75 | 1.0 | 0.8571 | — | — | — |
+| mDeBERTa ONNX fp32 | ok | 0.8333 | 0.6923 | 1.0 | 0.8182 | 56.7 | 74.4 | 1116 MB |
+| mDeBERTa ONNX INT8 | ok | 0.375 | 0.375 | 1.0 | 0.5455 | 38.9 | 48.9 | 338 MB |
 
-## 失败类别（确定性基线）
+## 失败类别（确定性 vs 组合）
 
-| 类别 | 条数 | 预测错误 |
-| --- | ---: | ---: |
-| ambiguous_time | 1 | 1 |
-| negation | 2 | 1 |
-| related_only | 1 | 1 |
-| supported | 9 | 0 |
-| unsupported_detail | 1 | 0 |
-| wrong_method | 1 | 1 |
-| wrong_qualifier | 2 | 2 |
-| wrong_stage | 1 | 0 |
-| wrong_time | 2 | 0 |
-| wrong_unit | 1 | 1 |
-| wrong_value | 3 | 2 |
+| 类别 | 条数 | 确定性错误 | 组合错误 |
+| --- | ---: | ---: | ---: |
+| ambiguous_time | 1 | 1 | 1 |
+| negation | 2 | 1 | 0 |
+| related_only | 1 | 1 | 0 |
+| supported | 9 | 0 | 0 |
+| unsupported_detail | 1 | 0 | 0 |
+| wrong_method | 1 | 1 | 0 |
+| wrong_qualifier | 2 | 2 | 0 |
+| wrong_stage | 1 | 0 | 0 |
+| wrong_time | 2 | 0 | 0 |
+| wrong_unit | 1 | 1 | 1 |
+| wrong_value | 3 | 2 | 1 |
 
 ## ONNX 部署验证
 
-- fp32 体积 1116 MB，P50 62.5 ms；
-- INT8 体积 338 MB，P50 48.3 ms，RSS 636.4 MB；
+- fp32 体积 1116 MB，P50 56.7 ms；
+- INT8 体积 338 MB，P50 38.9 ms，RSS 714.7 MB；
 - 逐条一致率：**0.5417**；
 - **负结果**：动态 INT8 明显掉点（全部预测为“受支持”），不能直接部署；需要静态量化 + 校准集，或保留 fp32。
 

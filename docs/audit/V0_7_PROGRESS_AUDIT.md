@@ -80,13 +80,17 @@
   | 方案 | Accuracy | F1 | P50 | 体积 |
   | --- | ---: | ---: | ---: | ---: |
   | 逐字规则基线 | 0.625 | 0.667 | — | — |
-  | mDeBERTa PyTorch | 0.8333 | 0.8182 | 220.8 ms | 约 1.1 GB |
-  | mDeBERTa ONNX fp32 | 0.8333 | 0.8182 | 62.5 ms | 1.1 GB |
-  | mDeBERTa ONNX INT8（动态） | 0.375 | 0.5455 | 48.3 ms | 338 MB |
+  | mDeBERTa PyTorch | 0.8333 | 0.8182 | 199.3 ms | 约 1.1 GB |
+  | 确定性 + mDeBERTa | **0.875** | **0.8571** | — | — |
+  | mDeBERTa ONNX fp32 | 0.8333 | 0.8182 | 56.7 ms | 1.1 GB |
+  | mDeBERTa ONNX INT8（动态） | 0.375 | 0.5455 | 38.9 ms | 338 MB |
 
 - 部署结论：ONNX fp32 与 PyTorch 同分、约 3.5× 加速，可作为候选分发形态；
   **动态 INT8 是负结果**（全部判为支持、与 fp32 一致率 0.54），
   必须静态量化 + 校准或改用专用核验模型，不能直接部署；
+- 工具注意：`onnxruntime.quantization.quantize_dynamic` 在含中文的临时目录下
+  会报 `model-inferred.onnx` 不存在；量化时把 `TEMP/TMP` 指到 ASCII 路径
+  （如 `D:/ShiyuanData/tmp`），其余测试仍可用仓库 `.tmp`；
 - 真实语料复测（137 条 Gold Atom，测试 53 对，文档家族隔离）：
 
   | 方案 | Accuracy | Precision | Recall | F1 |
