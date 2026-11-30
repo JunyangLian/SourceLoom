@@ -250,6 +250,11 @@
   公开/授权的中文语义数据、人工复核、新的独立留出集，以及合并后的 ONNX 导出验证；
 - 真实语料只能用于评测，**不得用于训练**（用户文件训练禁令）。
 
+复核队列已生成：`D:/ShiyuanData/evals/review_v0_7/claims_review.csv`
+（独立 44 条 + 合成抽样 40 条，共 84 条；当前完成 0 条），
+`python -m benchmarks.review_queue --check/--merge` 可校验完成度并合并为 JSONL。
+复核完成前不得训练，也不得宣称人工质量。
+
 结论：不启动 SourceLoom-KM 正式训练，也不接入生产；保留这条 LoRA 探针线，
 等数据与复核补齐后再评估。
 

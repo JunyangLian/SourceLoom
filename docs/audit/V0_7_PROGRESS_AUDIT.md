@@ -8,7 +8,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**390 passed / 3 deselected（共 393）**；
+- 后端测试：**392 passed / 3 deselected（共 395）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -112,6 +112,9 @@
   0.75→0.833），真实 test 53 误支持 6→5、Precision 0.793→0.821；
   同模板提升明显、真实迁移有限，方向可行但仍远低于 95%；
   不启动正式训练、不接入生产，真实语料只评测不训练；
+- 复核队列：`D:/ShiyuanData/evals/review_v0_7/claims_review.csv`
+  （独立 44 + 合成抽样 40，共 84；当前 0 完成）；`review_queue --check/--merge`
+  可校验并合并；复核完成前不得训练或宣称人工质量；
 - 工具注意：`onnxruntime.quantization.quantize_dynamic` 在含中文的临时目录下
   会报 `model-inferred.onnx` 不存在；量化时把 `TEMP/TMP` 指到 ASCII 路径
   （如 `D:/ShiyuanData/tmp`），其余测试仍可用仓库 `.tmp`；
