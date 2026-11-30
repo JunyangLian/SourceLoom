@@ -66,6 +66,15 @@ def test_uie_parsers_read_taskflow_shapes():
         {("项目A", "项目")}, {("项目A的样本量", "项目")}) == 1
 
 
+def test_positive_kind_flags_copied_excerpts():
+    assert verifier._positive_kind("abc", "abc") == "quote_identical"
+    assert verifier._positive_kind("abcdef", "abc") == "quote_contained"
+    assert verifier._positive_kind("abcdef", "xyz") == "independent"
+    assert verifier.Pair("abcdef", "abc", 1, "supported", "f").tautological
+    assert not verifier.Pair(
+        "abcdef", "xyz", 0, "wrong_value", "f").tautological
+
+
 def test_build_pairs_labels_positive_and_negative():
     atoms = [{
         "subject": "本次实验",

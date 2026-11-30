@@ -44,6 +44,27 @@ class Pair:
     label: int
     mutation: str
     family: str
+    positive_kind: str = ""
+
+    @property
+    def tautological(self) -> bool:
+        """正例陈述是否只是原文引文的复制/包含片断。
+
+        Gold Atom 的 `source_excerpt` 直接取自引文，因此这类正例不能证明
+        模型具备“核验独立陈述”的能力；单独统计，避免高估质量。
+        """
+        if self.label != 1:
+            return False
+        return self.statement == self.quote or self.statement in self.quote \
+            or self.quote in self.statement
+
+
+def _positive_kind(quote: str, statement: str) -> str:
+    if statement == quote:
+        return "quote_identical"
+    if statement in quote or quote in statement:
+        return "quote_contained"
+    return "independent"
 
 
 def _replace_number(statement: str, value: str, delta: int) -> str | None:
@@ -108,7 +129,8 @@ def build_pairs(atoms: list[dict], *, test_only: bool = False) -> tuple[list[Pai
         if not quote or not statement:
             continue
         bucket = test if freeze_splits._is_test_family(family) else dev
-        bucket.append(Pair(quote, statement, 1, "supported", family))
+        bucket.append(Pair(quote, statement, 1, "supported", family,
+                           _positive_kind(quote, statement)))
         other = next((subject for subject in subjects
                       if subject and subject not in statement), "")
         for name, mutated in mutations(statement, other_subject=other):
@@ -211,11 +233,26 @@ def _report(path: Path, result: dict) -> None:
         f"- 证据对：开发 {result['dev']['pairs']} / 测试 {result['test']['pairs']}",
         f"- 负例构造：{', '.join(f'{name}×{count}' for name, count in result['mutations'].items())}",
         "",
-        "## 测试集（按文档家族隔离）",
+        "## 构造审计（先看这一节）",
+        "",
+        "| 数据 | 正例 | 与引文完全相同 | 引文包含陈述 | 独立陈述 |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for split in ("dev", "test"):
+        audit = result["audit"][split]
+        lines.append(f"| {split} | {audit['positives']} | {audit['quote_identical']} | "
+                     f"{audit['quote_contained']} | {audit['independent']} |")
+    lines.extend([
+        "",
+        "Gold Atom 的 `source_excerpt` 直接取自引文，正例并非独立撰写的陈述。",
+        "因此下面的 recall/F1 被构造抬高：模型只需识别“同一段文字”，",
+        "不能证明它具备核验独立陈述的能力。当前测试集独立陈述正例为 0。",
+        "",
+        "## 测试集（按文档家族隔离，含复制型正例）",
         "",
         "| 方案 | Accuracy | Precision | Recall | F1 |",
         "| --- | ---: | ---: | ---: | ---: |",
-    ]
+    ])
     for name, data in result["test_scores"].items():
         lines.append(f"| {name} | {data['accuracy']} | {data['precision']} | "
                      f"{data['recall']} | {data['f1']} |")
@@ -232,6 +269,18 @@ def _report(path: Path, result: dict) -> None:
         for threshold, data in result["thresholds"].items():
             lines.append(f"| {threshold} | {data['accuracy']} | {data['precision']} | "
                          f"{data['recall']} | {data['f1']} |")
+    if result.get("independent_test"):
+        lines.extend([
+            "", "## 去掉复制型正例后的测试集（全部负例 + 独立正例）", "",
+            "| 方案 | 对数 | Accuracy | Precision | Recall | F1 |",
+            "| --- | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for name, data in result["independent_test"].items():
+            lines.append(f"| {name} | {data['pairs']} | {data['accuracy']} | "
+                         f"{data['precision']} | {data['recall']} | {data['f1']} |")
+        lines.append("")
+        lines.append("独立正例为 0 时 Recall 必然为 0；该表只能看“负例拒绝能力”，"
+                     "不能当作完整的证据核验指标。")
     lines.extend(["", "## 各类变异的误判（mDeBERTa，阈值 0.5）", "",
                   "| 变异 | 条数 | 判为支持（应为 0） |", "| --- | ---: | ---: |"])
     for mutation, count in result["test_mutation_errors"].items():
@@ -240,8 +289,10 @@ def _report(path: Path, result: dict) -> None:
         "",
         "## 说明",
         "",
-        "- 正例来自已有 llm_verified 问题集的原文引文；负例由确定性规则改写生成，",
-        "  不是人工标注，也不是模型生成的“真实错误”；",
+        "- 正例的陈述与引文相同或互为子串（见构造审计），不是独立撰写的 claim；",
+        "  负例由确定性规则改写生成，不是人工标注，也不是模型生成的“真实错误”；",
+        "- 因此本报告只能说明“模型能否在原文中拒绝明显改写的数字/年份/否定”，",
+        "  不能说明“模型能核验独立陈述”；95% 精度目标仍未验证；",
         "- 交叉验证的是“引文能否支持陈述”，不判断陈述是否回答了用户问题；",
         "- 真实语料仅在本地 CPU 推理，未上传任何外部服务；",
         "- 测试集按文档家族隔离，避免同一文件的引文同时出现在开发与测试；",
@@ -255,18 +306,41 @@ def _report(path: Path, result: dict) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _audit(pairs: list[Pair]) -> dict:
+    positives = [pair for pair in pairs if pair.label == 1]
+    kinds = Counter(pair.positive_kind for pair in positives)
+    return {
+        "pairs": len(pairs),
+        "positives": len(positives),
+        "negatives": len(pairs) - len(positives),
+        "quote_identical": kinds.get("quote_identical", 0),
+        "quote_contained": kinds.get("quote_contained", 0),
+        "independent": kinds.get("independent", 0),
+    }
+
+
+def _independent_rows(pairs: list[Pair], rows: list[dict]) -> list[dict]:
+    """只保留“陈述不是引文复制”的正例与全部负例。"""
+    return [row for pair, row in zip(pairs, rows) if not pair.tautological]
+
+
 def run(atoms_path: Path, *, models: Path) -> dict:
     atoms = [json.loads(line) for line in
              atoms_path.open(encoding="utf-8") if line.strip()]
     dev, test = build_pairs(atoms)
     mutations = Counter(pair.mutation for pair in dev + test
                         if pair.label == 0)
+    det_dev = deterministic(dev)
+    det_test = deterministic(test)
     result: dict = {
         "atoms": len(atoms),
-        "dev": _metric(deterministic(dev)),
-        "test": _metric(deterministic(test)),
+        "audit": {"dev": _audit(dev), "test": _audit(test)},
+        "dev": _metric(det_dev),
+        "test": _metric(det_test),
         "mutations": dict(mutations),
-        "test_scores": {"deterministic": _metric(deterministic(test))},
+        "test_scores": {"deterministic": _metric(det_test)},
+        "independent_test": {"deterministic": _metric(
+            _independent_rows(test, det_test))},
         "test_mutation_errors": {},
     }
     bundle = _load_onnx(models)
@@ -278,10 +352,14 @@ def run(atoms_path: Path, *, models: Path) -> dict:
         result["test_scores"]["mdeberta_onnx"] = metrics
         # 组合策略：确定性规则先拒（逐字反证），其余再交给 NLI。
         # 这是集成时的保守方向，避免单靠模型阈值牺牲召回。
-        det_rows = deterministic(test)
+        det_rows = det_test
         hybrid = [{**row, "pred": int(bool(row["pred"]) and bool(det["pred"]))}
                   for row, det in zip(rows, det_rows)]
         result["test_scores"]["hybrid_det_nli"] = _metric(hybrid)
+        result["independent_test"]["mdeberta_onnx"] = _metric(
+            _independent_rows(test, rows))
+        result["independent_test"]["hybrid_det_nli"] = _metric(
+            _independent_rows(test, hybrid))
         # 阈值敏感性：模型默认 0.5 时一个负例都没拒，需要看更高阈值能否
         # 在保住召回的同时把误支持压下去（不做自动调参，只报告）。
         sweep = {}
