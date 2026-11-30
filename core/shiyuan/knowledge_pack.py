@@ -120,3 +120,100 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
             })
         pack["related_documents"] = documents
     return pack
+
+
+_PAGE_TYPES = [
+    ("fact", "已知事实"),
+    ("measurement", "关键参数"),
+    ("definition", "概念与定义"),
+    ("relation", "显式关系"),
+]
+
+
+def compile_page(conn: sqlite3.Connection, *, project_id: str | None = None,
+                 max_facts: int = 40) -> dict:
+    """模板化知识页：确定性派生视图，不调用模型、不写入独立事实表。
+
+    每个条目都带 atom_id 与证据引用；没有内容的章节返回空列表，
+    不生成占位结论。
+    """
+    scope = projects.scope_for(conn, project_id, None)
+    project = projects.get_project(conn, project_id) if project_id else None
+    allowed = projects.allowed_assets(conn, project_id, scope)
+    rows = conn.execute(
+        "SELECT * FROM knowledge_atoms WHERE lifecycle_status = 'active'"
+        " ORDER BY updated_at DESC LIMIT 500").fetchall()
+    visible = []
+    for row in rows:
+        evidence_assets = {
+            item["asset_id"] for item in conn.execute(
+                "SELECT asset_id FROM knowledge_atom_evidence WHERE atom_id = ?",
+                (row["atom_id"],))
+        }
+        if allowed is not None and not evidence_assets & allowed:
+            continue
+        visible.append((row, evidence_assets))
+        if len(visible) >= max_facts * 2:
+            break
+    sections = []
+    for knowledge_type, title in _PAGE_TYPES:
+        items = []
+        for row, evidence_assets in visible:
+            if row["knowledge_type"] != knowledge_type or len(items) >= max_facts:
+                continue
+            items.append({
+                "atom_id": row["atom_id"],
+                "statement": row["statement"],
+                "value": row["value_json"],
+                "unit": row["unit"],
+                "verification_level": row["verification_level"],
+                "evidence_assets": sorted(evidence_assets),
+            })
+        sections.append({"id": knowledge_type, "title": title, "items": items})
+    sources = [{"source_id": row["source_id"], "label": row["label"],
+                "root_uri": row["root_uri"]}
+               for row in projects.list_sources(
+                   conn, project_id or projects.GLOBAL_PROJECT_ID)]
+    if project_id and allowed is not None:
+        placeholders = ",".join("?" for _ in allowed) if allowed else None
+        if placeholders:
+            topic_rows = conn.execute(
+                f"SELECT t.topic_id, t.label, t.doc_count FROM document_topics t"
+                f" JOIN topic_documents td ON td.topic_id = t.topic_id"
+                f" WHERE td.asset_id IN ({placeholders})"
+                f" GROUP BY t.topic_id ORDER BY SUM(td.weight) DESC LIMIT 10",
+                sorted(allowed)).fetchall()
+        else:
+            topic_rows = []
+    else:
+        topic_rows = conn.execute(
+            "SELECT topic_id, label, doc_count FROM document_topics"
+            " ORDER BY doc_count DESC LIMIT 10").fetchall()
+    candidates = {
+        row["status"]: row["n"] for row in conn.execute(
+            "SELECT status, COUNT(*) AS n FROM knowledge_candidates"
+            " GROUP BY status")
+    }
+    return {
+        "scope": {"project_id": project_id, "used": scope},
+        "project": ({"project_id": project["project_id"], "name": project["name"],
+                     "description": project.get("description") or ""}
+                    if project else None),
+        "sections": [
+            {"id": "background", "title": "项目背景",
+             "items": ([{"text": project.get("description") or project["name"]}]
+                       if project else [])},
+            {"id": "sources", "title": "资料来源", "items": sources},
+            *sections,
+            {"id": "topics", "title": "相关主题",
+             "items": [{"topic_id": row["topic_id"], "label": row["label"],
+                        "doc_count": row["doc_count"]} for row in topic_rows]},
+            {"id": "candidates", "title": "待核验候选",
+             "items": [{"status": status, "count": count}
+                       for status, count in candidates.items()
+                       if status in {"pending", "needs_review"}]},
+        ],
+        "coverage": knowledge_atoms.coverage(conn),
+        "generated_at": store.now_iso(),
+        "statement": "知识页是派生视图，结论必须回到 atom_id 与原始证据核对。",
+    }

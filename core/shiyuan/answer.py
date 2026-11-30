@@ -1712,6 +1712,33 @@ def _merge_evidence(left: list[Evidence], right: list[Evidence],
     return merged
 
 
+def _external_model_allowed(conn: sqlite3.Connection, project_id: str | None,
+                            evidence: list[Evidence]) -> tuple[bool, str]:
+    """项目隐私策略：local_only 项目禁止把证据发送给云端模型。
+
+    未指定项目时也不能靠“换一个入口”绕过：只要本次证据涉及 local_only 项目，
+    就拒绝外部模型调用。Ollama/本地模型不受此限制。
+    """
+    if project_id:
+        row = conn.execute(
+            "SELECT privacy_policy FROM projects WHERE project_id = ?",
+            (project_id,)).fetchone()
+        if row is not None and row["privacy_policy"] == "local_only":
+            return False, project_id
+        return True, ""
+    asset_ids = [item.asset_id for item in evidence if item.asset_id]
+    if not asset_ids:
+        return True, ""
+    placeholders = ",".join("?" for _ in asset_ids)
+    row = conn.execute(
+        f"SELECT p.project_id FROM project_assets pa"
+        f" JOIN projects p ON p.project_id = pa.project_id"
+        f" WHERE pa.asset_id IN ({placeholders})"
+        f"   AND p.privacy_policy = 'local_only'"
+        f"   AND p.status = 'active' LIMIT 1", asset_ids).fetchone()
+    return (False, row["project_id"]) if row is not None else (True, "")
+
+
 def _ask(conn: sqlite3.Connection, question: str, *, source_id: str | None = None,
          ext: str | None = None, top_k: int | None = None,
          history: list[str] | None = None,
@@ -1989,15 +2016,22 @@ def _ask(conn: sqlite3.Connection, question: str, *, source_id: str | None = Non
         if on_delta is not None:
             on_delta(answer)
         warning = None
-    elif provider == "openai":
-        answer = _openai_answer(settings, text, evidence, previous, plan_note,
-                                include_path=path_question, on_delta=on_delta,
-                                previous_answer=previous_answer if previous else None)
-        warning = _citation_warning(answer, len(evidence))
     else:
-        answer = _ollama_answer(settings, text, evidence, previous, plan_note,
-                                include_path=path_question, on_delta=on_delta,
-                                previous_answer=previous_answer if previous else None)
+        if provider == "openai":
+            allowed, blocked_project = _external_model_allowed(
+                conn, project_id, evidence)
+            if not allowed:
+                raise AnswerError(
+                    "项目隐私策略为 local_only，禁止将证据发送给云端模型；"
+                    "请改用本地摘录或本地模型。")
+        if provider == "openai":
+            answer = _openai_answer(settings, text, evidence, previous, plan_note,
+                                    include_path=path_question, on_delta=on_delta,
+                                    previous_answer=previous_answer if previous else None)
+        else:
+            answer = _ollama_answer(settings, text, evidence, previous, plan_note,
+                                    include_path=path_question, on_delta=on_delta,
+                                    previous_answer=previous_answer if previous else None)
         warning = _citation_warning(answer, len(evidence))
 
     if not answer:

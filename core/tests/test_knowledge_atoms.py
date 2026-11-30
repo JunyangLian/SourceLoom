@@ -193,6 +193,19 @@ def test_empty_pack_does_not_fabricate(conn):
     assert pack["coverage"]["reason"] == "empty_query"
 
 
+def test_compiled_page_is_derived_and_source_linked(conn, tmp_path):
+    _source(conn, tmp_path, {"实验记录.md": "本次实验共采集 65 个样本。\n"})
+
+    page = knowledge_pack.compile_page(conn)
+    sections = {section["id"]: section for section in page["sections"]}
+    assert sections["measurement"]["items"]
+    item = sections["measurement"]["items"][0]
+    assert item["atom_id"].startswith("kn_")
+    assert item["evidence_assets"]
+    assert sections["sources"]["items"]
+    assert page["statement"].startswith("知识页是派生视图")
+
+
 def test_pack_api_route_uses_knowledge(conn, tmp_path, monkeypatch):
     _source(conn, tmp_path, {"实验记录.md": "本次实验共采集 65 个样本。\n"})
     monkeypatch.setenv("SHIYUAN_HOME", str(tmp_path / "apphome"))

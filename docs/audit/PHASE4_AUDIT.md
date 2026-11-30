@@ -132,5 +132,20 @@
   Task 32 验收见 [`docs/research/knowledge_engine_v0_6.md`](../research/knowledge_engine_v0_6.md)。
 
 尚未完成：真实库全量抽取与知识质量评测、MCP Knowledge Pack 工具、
-Provider 抽象与模型增强、Chat 退出、三模式/飞轮 Benchmark。
+三模式/飞轮 Benchmark、Chat 退出、安装包与最终报告。
+
+## 七、Phase 4B 进展（本轮）
+
+- 新增 `intelligence.py`：None/Local/External 三模式、任务能力矩阵、
+  项目策略降级与配置层健康检查；`GET /api/intelligence`。
+- 修复隐私缺口：`/api/ask` 与模型增强在 `local_only` 项目下拒绝云端调用；
+  全局查询若证据涉及 local_only 资产同样拒绝；Ollama 本地模型放行。
+- 模型增强最小闭环：`extract_candidates` 复用统一请求层，模型输出只进候选池，
+  不自动晋升；非法 JSON/超时/未知 chunk 均降级，不影响 Core Engine。
+- 模板知识页：`GET /api/knowledge/page`，章节条目带 atom_id 与证据资产，
+  不写独立事实表、不调用模型。
+- 验证：`test_intelligence.py` 8 项、`test_answer_privacy.py` 3 项、
+  知识页 1 项；全量 400 项中 397 passed（3 项 LibreOffice 环境问题）。
+- 真实模型收益未测（无可用凭据），Task 35 标记 untested。报告：
+  [`docs/research/intelligence_provider_v0_6.md`](../research/intelligence_provider_v0_6.md)。
 

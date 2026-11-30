@@ -22,9 +22,9 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import (__version__, answer, chat, config, db, embeddings, external, families,
-               indexer, ingest, inventory, knowledge, knowledge_pack, maintenance,
-               ocr, projects, query, scanner, search, secrets_store, store, updates,
-               upgrade, watcher)
+               indexer, ingest, intelligence, inventory, knowledge, knowledge_pack,
+               maintenance, ocr, projects, query, scanner, search, secrets_store,
+               store, updates, upgrade, watcher)
 from .config import db_path
 
 
@@ -455,6 +455,23 @@ def run_search(request: Request, q: str = "", limit: int = 50, offset: int = 0,
     result["scope"] = {"requested": requested, "used": requested,
                        "expanded": False, "project_id": project_id}
     return result
+
+
+@app.get("/api/intelligence")
+def intelligence_view(request: Request,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """三模式与任务级 Provider 能力；不发起网络请求。"""
+    return intelligence.status(conn)
+
+
+@app.get("/api/knowledge/page")
+def knowledge_page_view(request: Request, project_id: str | None = None,
+                        max_facts: int = 40,
+                        conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """模板化知识页：确定性派生视图，每个条目可回到原子知识与原文证据。"""
+    project_id, _ = _scope_request(request, conn, project_id, None)
+    return knowledge_pack.compile_page(conn, project_id=project_id,
+                                       max_facts=max_facts)
 
 
 @app.get("/api/knowledge/pack")
