@@ -8,7 +8,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**383 passed / 3 deselected（共 386）**；
+- 后端测试：**386 passed / 3 deselected（共 389）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -100,7 +100,11 @@
   5 个正例误拒，组合仍漏 5 个负例；
 - 决策：零样本现成模型不能达到 95% 证据核验目标，暂不接入；
   微调在原理上有必要，但 44 条独立数据不足，先扩充并人工复核，暂不启动训练；
-- ONNX fp32 离线部署检查：冷启动 10.3 s、热推理 P50 44.8 ms、RSS 1.67 GB、
+- Phase C 合成数据：840/240/120（按文档切分、无泄漏、清单可校验）；
+  零样本 test 120 条：逐字 0.5833、mDeBERTa 0.775（P 0.6716）、组合 0.75；
+  `plan_vs_actual` 10/10、`entity_swap` 5/5、`wrong_action` 5/5 误支持，
+  `supported_arithmetic` 5/10 误拒；合成模板只作训练增强，不作评测集；
+  微调暂缓：缺人工复核，4 GB GPU 被 GRPO 占用；
   模型 1.1 GB；离线加载通过，但缓存快照缺少 `LICENSE`，分发前必须补齐；
   8 GB 内存机器只能作为可选组件懒加载；
 - 工具注意：`onnxruntime.quantization.quantize_dynamic` 在含中文的临时目录下
