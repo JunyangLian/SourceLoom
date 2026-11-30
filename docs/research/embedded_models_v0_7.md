@@ -1,0 +1,95 @@
+# 内嵌专用模型研究与横评（v0.7 Phase A）
+
+> 目的：为「内嵌式知识智能引擎」选择可随 Windows 安装包分发、CPU 可推理的专用模型。
+> 本页只记录**已核对**的事实与待验证项；官方宣传成绩不作为选型依据。
+> 核对日期：2026-11-30。
+
+## 一、候选模型事实表
+
+| 模型 | 参数 / 编码器 | 语言 | 许可证 | 权重分发 | CPU / ONNX 现状 | 适用任务 |
+| --- | --- | --- | --- | --- | --- | --- |
+| GLiNER2 `gliner2.5-multi-v1` | 287M / mDeBERTa-v3-base | 多语言 | Apache-2.0 | HuggingFace 公开 | 官方声明 CPU 优先；ONNX 未见官方说明（待验证） | 实体、关系、分类、结构化记录 |
+| GLiNER2 `gliner2.5-small-v1` | 74M / DeBERTa-v3-xsmall | 英文 | Apache-2.0 | 公开 | 明确面向边缘 CPU | 英文快速抽取 |
+| GLiNER2 `gliner2-multi-v1` | ~205M / mDeBERTa-v3-base | 多语言 | Apache-2.0 | 公开 | 同上 | 多语言 span 抽取 |
+| mDeBERTa-v3-base-mnli-xnli | 0.3B / 12 层 768 hidden | 16 语言（XNLI） | MIT | 公开，HF 页面带 ONNX 标记 | 可导出 ONNX；本轮实测 CPU/INT8 | 证据核验、语义蕴含、冲突判断 |
+| MiniCheck-Flan-T5-Large | 770M | 英文 | MIT | 公开 | PyTorch 推理；ONNX 待验证 | 句子级事实核验 |
+| MiniCheck-RoBERTa/DeBERTa-Large | 0.4B | 英文 | MIT | 公开 | 待验证 | 同上（更快） |
+| NuExtract-2.0-2B | 2B / Qwen2-VL | 多语言 | MIT | 公开 | 图像-文本模型，CPU 成本高；ONNX 未见官方说明 | 复杂结构化抽取 |
+| PaddleNLP UIE `uie-base` | 12L768H（约 118M） | 中文 | Apache-2.0 | 公开 | Paddle 推理；ONNX 需 Paddle2ONNX（待验证） | 中文实体/关系/事件抽取 |
+| UIE `uie-mini / micro / nano` | 6L384H / 4L384H / 4L312H | 中文 | Apache-2.0 | 公开 | CPU 友好（待实测） | 轻量中文抽取 |
+| UIE `uie-m-base / m-large` | 12L768H / 24L1024H | 中英 | Apache-2.0 | 公开 | 待验证 | 中英混合抽取 |
+| tiny-graph-extractor | Qwen3.5-0.8B + QLoRA/GRPO | 英文为主 | 仓库方法 | 非成品权重 | 训练方法参考，非 ONNX 交付 | 关系抽取训练方法 |
+| Qwen3-4B（对照） | 4B | 多语言 | Apache-2.0 | 公开 | CPU 推理慢，权重约 8GB | 通用对照基线 |
+
+事实来源见文末。未列出“官方准确率”作为结论，原因是任务、语料与指标口径不同。
+
+## 二、按任务的选择倾向（待实测确认）
+
+| 任务 | 首选 | 理由 | 需要验证 |
+| --- | --- | --- | --- |
+| Evidence Verification（P0） | mDeBERTa XNLI / MiniCheck | 专用 NLI 模型小、可离线、中文有 XNLI 训练 | 中文真实语料准确率、误判类型 |
+| Query Alignment（P0） | 确定性约束 + NLI 组合 | 查询约束多数可规则化，语义部分用 NLI 判“是否回答问题” | 组合阈值与误拒绝率 |
+| Knowledge Extraction | GLiNER2 multi / UIE | schema 驱动，参数 200–300M | 中文数值、单位、限定条件保留 |
+| Knowledge Matching | NLI + 规则（家族/数值） | 冲突与重复更多是结构问题 | 条件差异与时间版本 |
+| Classification | GLiNER2.5-Decide / 规则 | 多标签分类小模型足够 | 中文标签稳定性 |
+| Entity & Relation | GLiNER2 multi / UIE | 都支持零样本 schema | 关系方向与证据绑定 |
+| Knowledge Composition（P2） | 外部大模型（可选） | 复杂编排不宜用小模型硬扛 | 成本与收益 |
+
+## 三、部署约束（Phase B）
+
+- 目标：ONNX Runtime CPU + INT8；权重作为独立资源文件，不嵌入核心 EXE；
+- 目标体积：总参数约 300M、权重约 300MB、安装包 ≤ 600MB；
+- 8GB RAM 可运行、16GB 推荐、无独显、无网络可用；
+- 生产环境不依赖 Ollama、CUDA 或完整 PyTorch；
+- 可关闭、可替换、可独立升级；模型不可用时回退确定性能力。
+
+## 四、风险与待验证项
+
+1. **中文证据核验质量未知**：mDeBERTa 的 XNLI 性能是非英语平均 ≈80% 量级，
+   不能假定中文达到英文水平；必须在本项目语料上实测。
+2. **模型置信度不是事实依据**：NLI 输出只作为候选过滤与排序信号，
+   仍要通过证据、权限、版本、限定条件与生命周期校验。
+3. **许可证与分发**：GLiNER2 / UIE / mDeBERTa / MiniCheck / NuExtract 均允许商用，
+   但需在发行包中保留许可证与来源说明；Bespoke-MiniCheck-7B 需商业授权，暂不采用。
+4. **ONNX 一致性**：DeBERTa 系列导出可行，但量化后阈值可能需要校准；
+   本轮用 INT8 与 fp32 的逐条一致率判断。
+5. **训练数据合规**：不得使用用户私人文件训练；训练集只用公开数据、
+   合成样本与明确授权语料。
+
+## 五、本轮实际执行
+
+- 已实现 [`core/benchmarks/embedded_models_eval.py`](../../core/benchmarks/embedded_models_eval.py)：
+  24 条受控中英证据对，比较确定性基线、mDeBERTa NLI、ONNX fp32 与 INT8；
+- 结果与失败类别：[`docs/benchmarks/embedded_models_v0_7.md`](../benchmarks/embedded_models_v0_7.md)；
+- 未实际推理的模型（GLiNER2、UIE、MiniCheck、NuExtract）标记 untested，
+  不以文档能力替代实测。
+
+## 六、本轮实测结论（2026-11-30，24 条中英证据对）
+
+| 方案 | Accuracy | F1 | P50 | 说明 |
+| --- | ---: | ---: | ---: | --- |
+| 逐字规则基线 | 0.625 | 0.667 | — | 召回 1.0、精度 0.5，凡“数字与主体都在原文”即判支持 |
+| mDeBERTa XNLI（PyTorch） | 0.8333 | 0.8182 | 220.8 ms | 仍需 CPU 4 线程，机器同时跑 QLoRA |
+| mDeBERTa ONNX fp32 | 0.8333 | 0.8182 | 62.5 ms | 与 PyTorch 同分，约 3.5× 加速，体积 1.1 GB |
+| mDeBERTa ONNX 动态 INT8 | 0.375 | 0.5455 | 48.3 ms | **负结果**：全部预测为支持，与 fp32 一致率 0.54 |
+
+结论：
+
+- mDeBERTa 作为“证据核验”候选成立：相对逐字基线显著减少误支持，
+  但 24 条样本不足以证明中文真实语料达到 95% 精度；
+- ONNX fp32 是可行的分发形态；**动态 INT8 不可直接用**，
+  需要静态量化 + 校准集（或用 MiniCheck 的专用蒸馏模型）；
+- 下一步应把证据对扩到 100–200 条中文真实失败案例，
+  并实际跑 GLiNER2 multi / UIE / MiniCheck 后再决定是否启动 SourceLoom-KM；
+- 在质量与资源未达标前，不把任何模型接入生产链路。
+
+## 七、事实来源
+
+- GLiNER2 仓库与模型表：<https://github.com/fastino-ai/GLiNER2>
+- mDeBERTa-v3-base-mnli-xnli：<https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-mnli-xnli>
+- MiniCheck 仓库与 Flan-T5-Large 模型卡：<https://github.com/Liyan06/MiniCheck>、
+  <https://huggingface.co/lytang/MiniCheck-Flan-T5-Large>
+- NuExtract-2.0-2B：<https://huggingface.co/numind/NuExtract-2.0-2B>
+- PaddleNLP UIE：<https://huggingface.co/PaddlePaddle/uie-base>
+- tiny-graph-extractor：<https://github.com/rst0070/tiny-graph-extractor>
+- Qwen3-4B：<https://huggingface.co/Qwen/Qwen3-4B>

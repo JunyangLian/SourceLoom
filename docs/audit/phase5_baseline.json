@@ -83,6 +83,11 @@
       "backend_total": 374,
       "backend_passed": 371,
       "note": "Task 51 新增 7 项候选治理/批量审核/积压/API 测试"
+    },
+    "post_phase_a": {
+      "backend_total": 376,
+      "backend_passed": 373,
+      "note": "Phase A 新增 2 项模型横评确定性基线测试"
     }
   },
   "frozen_regression_k0": {

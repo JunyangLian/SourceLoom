@@ -50,7 +50,7 @@
 | 模型配置 | `provider=ollama` 但 `base_url` 指向云端 | 设置页表达不一致，需产品修正 |
 | 知识覆盖 | 可答题 gold 资产直接事实覆盖约 5% | Pack 事实能力受限，需专用模型/抽取增强 |
 | 表格结构 | 单元格/邻接值不物化为原子 | 表格题走 `query_table` / 原文证据 |
-| 磁盘 | 剩余约 11 GB，4.4 GB 库快照多次复制受限 | 大规模评测需先清理空间 |
+| 磁盘 | D 盘约 7.8 GB；**C 盘曾不足 100 MB**，导致 pytest/ORT 临时文件写失败 | 运行测试与量化时把 `TEMP/TMP` 指到仓库 `.tmp`，并先清理空间 |
 
 ## 五、暂停与保留范围
 
@@ -69,3 +69,26 @@
 3. 用真实失败案例决定是否启动 SourceLoom-KM 微调。
 
 未经验证的模型不进入生产链路；所有结论以实测数据为准。
+
+## 七、Phase A/B 首轮执行结果（2026-11-30）
+
+- 事实核查完成：GLiNER2 / mDeBERTa XNLI / MiniCheck / NuExtract / UIE /
+  tiny-graph-extractor / Qwen3-4B 的参数、语言、许可证与部署形态，
+  见 [`embedded_models_v0_7.md`](../research/embedded_models_v0_7.md)；
+- 实际推理（24 条中英证据对，自建语料，不含用户资料）：
+
+  | 方案 | Accuracy | F1 | P50 | 体积 |
+  | --- | ---: | ---: | ---: | ---: |
+  | 逐字规则基线 | 0.625 | 0.667 | — | — |
+  | mDeBERTa PyTorch | 0.8333 | 0.8182 | 220.8 ms | 约 1.1 GB |
+  | mDeBERTa ONNX fp32 | 0.8333 | 0.8182 | 62.5 ms | 1.1 GB |
+  | mDeBERTa ONNX INT8（动态） | 0.375 | 0.5455 | 48.3 ms | 338 MB |
+
+- 部署结论：ONNX fp32 与 PyTorch 同分、约 3.5× 加速，可作为候选分发形态；
+  **动态 INT8 是负结果**（全部判为支持、与 fp32 一致率 0.54），
+  必须静态量化 + 校准或改用专用核验模型，不能直接部署；
+- 决策：暂不启动 SourceLoom-KM 训练。先扩到 100–200 条中文真实失败案例，
+  并实际跑 GLiNER2 multi / UIE / MiniCheck；
+- 报告：[`embedded_models_v0_7.md`](../benchmarks/embedded_models_v0_7.md)；
+- 代码：`core/benchmarks/embedded_models_eval.py` 与
+  `core/tests/test_embedded_models_eval.py`（不下载模型也能跑确定性部分）。
