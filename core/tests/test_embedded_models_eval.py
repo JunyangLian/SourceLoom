@@ -1,6 +1,7 @@
 """Phase A：专用模型横评的确定性基线（不下载模型）。"""
 
 from benchmarks import embedded_models_eval as evaluator
+from benchmarks import evidence_verification_eval as verifier
 
 DOC = "本次实验共采集 70 个样本。雌性样本共采集 30 个。雄性样本共采集 40 个。"
 
@@ -27,3 +28,25 @@ def test_metrics_math_and_dataset_shape():
     assert len(pairs) >= 20
     assert any(row[2] == 0 for row in pairs)
     assert any(row[2] == 1 for row in pairs)
+
+
+def test_mutations_change_statement_and_keep_gold_semantics():
+    statement = "2017年汕头市数据共包含 11 个指标。"
+    changed = verifier.mutations(statement, other_subject="项目A的样本量")
+    names = {name for name, text in changed}
+    assert "wrong_value" in names
+    assert "wrong_time" in names
+    assert all(text != statement for _, text in changed)
+
+
+def test_build_pairs_labels_positive_and_negative():
+    atoms = [{
+        "subject": "本次实验",
+        "source_excerpt": "本次实验共采集 70 个样本。",
+        "evidence_refs": [{"asset": r"D:\资料\实验记录.md", "quote": "本次实验共采集 70 个样本"}],
+    }]
+    dev, test = verifier.build_pairs(atoms)
+    pairs = dev + test
+    assert any(pair.label == 1 for pair in pairs)
+    assert any(pair.label == 0 for pair in pairs)
+    assert all(pair.quote for pair in pairs)

@@ -87,8 +87,21 @@
 - 部署结论：ONNX fp32 与 PyTorch 同分、约 3.5× 加速，可作为候选分发形态；
   **动态 INT8 是负结果**（全部判为支持、与 fp32 一致率 0.54），
   必须静态量化 + 校准或改用专用核验模型，不能直接部署；
-- 决策：暂不启动 SourceLoom-KM 训练。先扩到 100–200 条中文真实失败案例，
-  并实际跑 GLiNER2 multi / UIE / MiniCheck；
-- 报告：[`embedded_models_v0_7.md`](../benchmarks/embedded_models_v0_7.md)；
+- 真实语料复测（137 条 Gold Atom，测试 53 对，文档家族隔离）：
+
+  | 方案 | Accuracy | Precision | Recall | F1 |
+  | --- | ---: | ---: | ---: | ---: |
+  | 逐字规则 | 0.8491 | 0.7419 | 1.0 | 0.8519 |
+  | mDeBERTa ONNX | 0.8868 | 0.7931 | 1.0 | 0.8846 |
+  | 确定性 + NLI 组合 | 1.0 | 1.0 | 1.0 | （构造偏差） |
+
+- 阈值 0.7/0.8/0.9 时 mDeBERTa 精度 0.895/0.917/1.0，召回 0.739/0.478/0.304；
+  **没有单一阈值同时达到 95% 精度与可接受召回**；
+- 组合策略 1.0 是负例构造偏差（负例都由数值/年份改写），不能作为生产可用性证据；
+- 决策：暂不启动 SourceLoom-KM 训练，也不把 mDeBERTa 接入生产门禁。
+  下一步先构造人工/独立标注的语义型负例（限定条件、跨句、同义改写），
+  再决定是否微调知识核验模型；同时实际跑 GLiNER2 multi / UIE / MiniCheck；
+- 报告：[`embedded_models_v0_7.md`](../benchmarks/embedded_models_v0_7.md)、
+  [`evidence_verification_v0_7.md`](../benchmarks/evidence_verification_v0_7.md)；
 - 代码：`core/benchmarks/embedded_models_eval.py` 与
   `core/tests/test_embedded_models_eval.py`（不下载模型也能跑确定性部分）。
