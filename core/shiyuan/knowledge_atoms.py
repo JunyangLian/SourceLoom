@@ -20,7 +20,7 @@ import uuid
 
 from . import projects, query, store, structured
 
-EXTRACTOR_VERSION = "1.0"
+EXTRACTOR_VERSION = "1.1"
 ATOM_SOURCE = "deterministic_rule"
 TABLE_EXTS = {"csv", "tsv", "xlsx", "xls", "xlsm"}
 MAX_CHUNKS_PER_ASSET = 4000
@@ -37,6 +37,62 @@ KNOWLEDGE_TYPES = {
 _AUTO_PROMOTE_SOURCES = {
     "deterministic_rule", "native_parser", "table_extraction", "user_confirmed",
 }
+
+# 抽取器能力声明：明确可处理类型、晋升条件与已知失败，避免“所有类型都靠一条正则”。
+EXTRACTORS = {
+    "native_metadata_extractor": {
+        "knowledge_types": {"fact"},
+        "predicates": {"document_metadata"},
+        "auto_promote": True,
+        "precondition": "当前内容版本存在 chunk",
+        "known_failure": "标题缺失时退回文件名",
+    },
+    "numeric_statement_extractor": {
+        "knowledge_types": {"measurement"},
+        "predicates": {"value"},
+        "auto_promote": True,
+        "precondition": "主体 + 明确系动词 + 数值 + 单位；非否定、非推测、非引用他人研究",
+        "known_failure": "表格单元格、邻接数值、跨句指代不抽取",
+    },
+    "definition_extractor": {
+        "knowledge_types": {"definition"},
+        "predicates": {"defined_as"},
+        "auto_promote": True,
+        "precondition": "主体 + 是指/定义为；非否定、非推测",
+        "known_failure": "长定义截断；嵌套定义只取第一层",
+    },
+    "identifier_extractor": {
+        "knowledge_types": {"relation"},
+        "predicates": {"mentions_doi"},
+        "auto_promote": True,
+        "precondition": "正文出现 DOI 标识符",
+        "known_failure": "只记录提及关系，不判断 DOI 内容真伪",
+    },
+    "table_record_extractor": {
+        "knowledge_types": {"fact"},
+        "predicates": {"table_field"},
+        "auto_promote": True,
+        "precondition": "仅表头字段；不逐单元格物化",
+        "known_failure": "单元格值、合并表头、公式缓存值不进入原子知识",
+    },
+}
+
+_PREDICATE_RULES = {
+    "measurement": {"value"},
+    "definition": {"defined_as"},
+    "fact": {"document_metadata", "table_field"},
+    "relation": {"mentions_doi"},
+}
+
+# 否定、推测与他人研究：保留原文，但不生成确定性结构化事实。
+_NEGATION = re.compile(
+    r"(?:未|并未|尚未|从未|没有|不曾)(?:使用|采用|检测|发现|纳入|采集|保留|达到|是|为)"
+    r"|(?:并非|不是|不属于|不支持|不能|不会)")
+_UNCERTAIN = re.compile(
+    r"(?:可能|或许|也许|推测|估计|预计|疑似|有待|尚不|不确定|大约|约)")
+_EXTERNAL_REFERENCE = re.compile(
+    r"(?:研究表明|研究显示|据报道|文献显示|已有研究|前人研究|引自|参考了)")
+
 
 _UNITS = (
     "个", "例", "份", "条", "对", "次", "人", "只", "株", "尾", "张", "台",
@@ -92,11 +148,15 @@ def _quote_in_text(quote: str, text: str) -> bool:
 
 
 def _validate(conn: sqlite3.Connection, payload: dict,
-              evidence: list[dict]) -> list[str]:
+              evidence: list[dict], source: str = "") -> list[str]:
     """结构 + 证据校验；返回错误列表，空列表表示可以晋升。"""
     errors: list[str] = []
     if payload.get("knowledge_type") not in KNOWLEDGE_TYPES:
         errors.append("unsupported_knowledge_type")
+    if source in _AUTO_PROMOTE_SOURCES:
+        allowed = _PREDICATE_RULES.get(payload.get("knowledge_type"))
+        if allowed and payload.get("predicate") not in allowed:
+            errors.append("unsupported_predicate")
     statement = (payload.get("statement") or "").strip()
     if not statement:
         errors.append("empty_statement")
@@ -104,6 +164,7 @@ def _validate(conn: sqlite3.Connection, payload: dict,
         errors.append("statement_too_long")
     if not evidence:
         errors.append("missing_evidence")
+    quotes: list[str] = []
     for item in evidence:
         asset_id = str(item.get("asset_id") or "")
         if not asset_id or not _asset_available(conn, asset_id):
@@ -123,6 +184,7 @@ def _validate(conn: sqlite3.Connection, payload: dict,
         elif not item.get("locator"):
             errors.append("missing_locator")
         quote = re.sub(r"\s+", "", str(item.get("quote") or ""))
+        quotes.append(quote)
         if payload.get("value_type") == "number":
             value = payload.get("value")
             candidates = {str(value), str(int(value))} if isinstance(value, (int, float)) else {str(value)}
@@ -132,6 +194,11 @@ def _validate(conn: sqlite3.Connection, payload: dict,
             unit = str(payload.get("unit") or "")
             if unit and unit not in quote:
                 errors.append("unit_not_in_quote")
+    if (source in _AUTO_PROMOTE_SOURCES
+            and payload.get("knowledge_type") in {"measurement", "definition"}):
+        subject = re.sub(r"\s+", "", str(payload.get("subject") or ""))
+        if subject and not any(subject in quote for quote in quotes):
+            errors.append("subject_not_in_quote")
     return sorted(set(errors))
 
 
@@ -183,7 +250,7 @@ def submit(conn: sqlite3.Connection, payload: dict, *,
          json.dumps(payload, ensure_ascii=False), source, agent_identifier,
          request_id, now, now))
 
-    errors = _validate(conn, payload, evidence)
+    errors = _validate(conn, payload, evidence, source=source)
     if errors:
         conn.execute(
             "UPDATE knowledge_candidates SET status = 'rejected', reason = ?,"
@@ -278,7 +345,11 @@ def _extract_chunk(conn: sqlite3.Connection, asset_name: str,
     for sentence in _sentences(text):
         if added >= budget:
             break
-        match = _MEASUREMENT.search(sentence)
+        # 否定、推测、引用他人研究：保留原文，不生成确定性结构化事实。
+        unsafe = bool(_NEGATION.search(sentence)
+                      or _UNCERTAIN.search(sentence)
+                      or _EXTERNAL_REFERENCE.search(sentence))
+        match = _MEASUREMENT.search(sentence) if not unsafe else None
         if match and _subject_ok(match.group("subject")):
             raw = match.group("value").replace(",", "")
             try:
@@ -298,7 +369,7 @@ def _extract_chunk(conn: sqlite3.Connection, asset_name: str,
             }, evidence=[_chunk_evidence(chunk, sentence)])
             added += 1 if result["status"] != "rejected" else 0
             continue
-        match = _DEFINITION.search(sentence)
+        match = _DEFINITION.search(sentence) if not unsafe else None
         if match and _subject_ok(match.group("subject")):
             subject = match.group("subject").strip(" ，,、：:")
             definition = match.group("definition").strip()

@@ -33,7 +33,7 @@ A6/A7 在 24 题上没有任何一题是 A5 未命中而 A6 命中的；A6 与 A
 | 代码 | `knowledge_atoms.py`、`knowledge_pack.py`、`intelligence.py`、`model_settings.py`、`mcp_server.py`、`api.py`、`KnowledgeView.tsx`、三个 benchmark |
 | 数据库 | `data/shiyuan.db`，4,412,235,776 字节，SHA256 `01687611…34e1ca` |
 | 数据集 | 120 题，123,871 字节，SHA256 `3582a4af…e3b015` |
-| 后端测试 | 340 passed / 3 deselected（共 343；基线 338，Task 44 新增 5 项） |
+| 后端测试 | 344 passed / 3 deselected（共 347；基线 338，Task 44/45 新增 9 项） |
 | 前端测试 | 17 passed |
 | 基线清单 | [`phase5_baseline.json`](phase5_baseline.json) |
 | 逐题原始结果 | `D:/ShiyuanData/evals/baseline_v0_7/`（含用户资料，不随仓库分发） |
@@ -202,18 +202,18 @@ K1 使用 `level=2`，A6/A7 使用 `level=1`；level 只影响 `related_entities
 | --- | ---: | --- |
 | v0.5.5（`5103081`） | 372 | 含 Chat / answer |
 | v0.6.0（`9635f7b`） | 336 | 移除 Chat/answer，新增知识引擎测试 |
-| 当前（Task 43 恢复 OCR + Task 44 原子评测） | 343 | 340 passed / 3 deselected |
+| 当前（Task 43 恢复 OCR + Task 44/45 原子评测与验证） | 347 | 344 passed / 3 deselected |
 
 变化分解：
 
 | 类别 | 数量 | 明细 |
 | --- | ---: | --- |
 | 删除：Chat / answer | 66 | `test_answer.py` 52、`test_chat.py` 4、`test_recall.py` 5（answer/path followup/ask stream）、`test_knowledge.py` 4（answer.retrieve 注入）、`test_projects.py` 1（ask 项目范围） |
-| 新增：知识引擎 / Provider / MCP / 迁移 / 原子评测 | 37 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 14、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2（v3→v4、回滚备份）、`test_atom_quality.py` 5 |
+| 新增：知识引擎 / Provider / MCP / 迁移 / 原子评测 | 41 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 18（含 Task 45 新增 4）、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2（v3→v4、回滚备份）、`test_atom_quality.py` 5 |
 | 恢复：OCR 回归 | 2 | 扫描 PDF 页码/L2、混合 PDF skip_pages/bbox |
 | 其他修改 | — | `test_ocr.py` 删除的 2 项含 answer 断言，本轮已还原纯 OCR 断言 |
 
-372 − 66 + 37 = 343。
+372 − 66 + 41 = 347。
 
 ### 6.2 前端
 
@@ -286,3 +286,32 @@ python -m benchmarks.agent_eval `
 下一步：Task 44，建立可人工核验的 Gold Atom 标注结构与评测指标；
 在没有人工标注条件时，先用规则核验状态和公开/授权语料完成可执行部分，
 不得把未核验结果称为人工 Gold。
+
+## 十、Task 44/45 执行结果
+
+### Task 44
+
+- 新增 [`docs/architecture/knowledge_quality.md`](../architecture/knowledge_quality.md)：
+  Gold Atom 结构、四种标注状态、困难样本清单与指标定义；
+- 新增 `core/benchmarks/atom_quality_eval.py` 与 `core/tests/test_atom_quality.py`；
+- 从已有 `llm_verified` 问题集生成 **137 条 `rule_verified`** 开发集：
+  - Recall **0.0073**（1 / 137）；
+  - Precision 只是下界（Gold 只覆盖问题 facts，不是资产全量知识）；
+  - Unsupported Claim Rate 0.0；
+  - subject / predicate / qualifier / polarity / modality 无 Gold，标记 not_measured；
+- 低召回的主要原因是设计边界：表格单元格与空格分隔表的邻接数值不物化为原子，
+  继续走 `query_table` / 原文证据；不是评测器故障；
+- 人工 Gold 阻塞：没有人工标注人员，未建立 300–500 条 `human_verified`，
+  不宣称 Knowledge Precision / Recall 最终成绩。报告：
+  [`docs/benchmarks/atom_quality_v0_7.md`](../benchmarks/atom_quality_v0_7.md)。
+
+### Task 45
+
+- `knowledge_atoms.py` 新增 `EXTRACTORS` 能力声明与 `EXTRACTOR_VERSION=1.1`；
+- deterministic 来源新增验证：
+  - `subject_not_in_quote`：主体不在引文中直接拒绝；
+  - `unsupported_predicate`：谓词与知识类型不匹配直接拒绝；
+  - 否定句、不确定句、引用他人研究句不生成确定性事实，保留原文；
+- 新增 4 项测试，覆盖否定/不确定/外部研究、主体绑定、谓词校验与能力声明；
+- 当前后端 **344 passed / 3 deselected（共 347）**；
+- 仍未实现限定条件、多值绑定、跨句指代与领域规则包，已在规范中标记。

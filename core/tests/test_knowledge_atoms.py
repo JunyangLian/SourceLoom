@@ -64,6 +64,58 @@ def test_definition_and_doi_relation_are_extracted(conn, tmp_path):
     assert doi
 
 
+def test_negated_uncertain_and_external_claims_are_not_extracted(conn, tmp_path):
+    _source(conn, tmp_path, {"说明.md":
+            "本研究未使用 GATK 进行变异检测。\n"
+            "该基因可能参与脂质代谢。\n"
+            "已有研究表明样本为 88 个。\n"})
+
+    assert not _atoms(conn, knowledge_type="measurement")
+    assert not _atoms(conn, knowledge_type="definition")
+
+
+def test_deterministic_subject_must_appear_in_quote(conn, tmp_path):
+    _source(conn, tmp_path, {"记录.md": "本实验共采集 65 个样本。\n"})
+    chunk = conn.execute("SELECT * FROM chunks LIMIT 1").fetchone()
+
+    result = knowledge_atoms.submit(conn, {
+        "knowledge_type": "measurement", "subject": "另一研究",
+        "predicate": "value", "value": 65, "value_type": "number",
+        "unit": "个", "statement": "另一研究采集 65 个样本。",
+    }, evidence=[{"asset_id": chunk["asset_id"], "version_id": chunk["version_id"],
+                  "chunk_id": chunk["chunk_id"], "quote": "本实验共采集 65 个样本"}])
+    conn.commit()
+
+    assert result["status"] == "rejected"
+    assert "subject_not_in_quote" in result["reason"]
+
+
+def test_deterministic_unsupported_predicate_is_rejected(conn, tmp_path):
+    _source(conn, tmp_path, {"记录.md": "本实验共采集 65 个样本。\n"})
+    chunk = conn.execute("SELECT * FROM chunks LIMIT 1").fetchone()
+
+    result = knowledge_atoms.submit(conn, {
+        "knowledge_type": "measurement", "subject": "本实验",
+        "predicate": "estimated_value", "value": 65, "value_type": "number",
+        "unit": "个", "statement": "本实验共采集 65 个样本。",
+    }, evidence=[{"asset_id": chunk["asset_id"], "version_id": chunk["version_id"],
+                  "chunk_id": chunk["chunk_id"], "quote": "本实验共采集 65 个样本"}])
+    conn.commit()
+
+    assert result["status"] == "rejected"
+    assert "unsupported_predicate" in result["reason"]
+
+
+def test_extractor_capability_declarations():
+    assert "numeric_statement_extractor" in knowledge_atoms.EXTRACTORS
+    extractor = knowledge_atoms.EXTRACTORS["numeric_statement_extractor"]
+    assert extractor["knowledge_types"] == {"measurement"}
+    assert extractor["predicates"] == {"value"}
+    assert extractor["auto_promote"] is True
+    assert extractor["known_failure"]
+    assert knowledge_atoms.EXTRACTOR_VERSION == "1.1"
+
+
 def test_same_statement_from_two_files_shares_one_atom(conn, tmp_path):
     _source(conn, tmp_path, {
         "甲.md": "甲文件补充说明。\n实验共采集 12 个样本。\n",

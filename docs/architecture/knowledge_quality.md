@@ -153,3 +153,49 @@ Task 44 要求覆盖：
 6. 冻结测试集后才用于最终结论。
 
 在人工 Gold 完成前，任何“知识准确率 ≥95%”的说法都不成立。
+
+## 七、抽取器能力声明（Task 45）
+
+代码位置：`core/shiyuan/knowledge_atoms.py` 的 `EXTRACTORS` 与 `EXTRACTOR_VERSION = 1.1`。
+
+| 抽取器 | 知识类型 | 谓词 | 自动晋升前置条件 | 已知失败 |
+| --- | --- | --- | --- | --- |
+| `native_metadata_extractor` | fact | `document_metadata` | 当前版本有 chunk | 标题缺失退回文件名 |
+| `numeric_statement_extractor` | measurement | `value` | 主体 + 系动词 + 数值 + 单位；非否定、非推测、非引用他人研究 | 表格单元格、邻接数值、跨句指代 |
+| `definition_extractor` | definition | `defined_as` | 主体 + “是指/定义为”；非否定、非推测 | 长定义截断；嵌套定义 |
+| `identifier_extractor` | relation | `mentions_doi` | 正文出现 DOI | 只记录提及，不判断 DOI 内容 |
+| `table_record_extractor` | fact | `table_field` | 仅表头字段 | 单元格值、合并表头、公式缓存值 |
+
+### 7.1 新增验证规则
+
+- **主体必须在引文中**：deterministic measurement / definition 的 subject 不在引文里时，
+  拒绝并记录 `subject_not_in_quote`；
+- **谓词必须匹配知识类型**：deterministic 来源使用未声明的谓词时，
+  拒绝并记录 `unsupported_predicate`；
+- **否定句不生成确定性事实**：包含“未使用 / 未检测 / 并非 / 不是”等模式时，
+  保留原文 chunk，不产出 measurement/definition；
+- **不确定句不自动晋升**：包含“可能 / 或许 / 估计 / 预计 / 大约 / 有待”等模式时，
+  不产出确定性事实；
+- **引用他人研究不当作当前研究事实**：包含“研究表明 / 据报道 / 文献显示”等模式时，
+  不产出确定性事实；
+- DOI 提及关系不受上述限制，因为它表达的是“文档提到该标识符”。
+
+### 7.2 失败降级
+
+抽取失败或跳过时：
+
+- 不影响 chunk 与原文检索；
+- 不生成虚假原子；
+- 不调用生成式模型；
+- 不自动把失败任务升级为外部模型；
+- 原文仍可通过 `search / collect_evidence / get_document_text / query_table` 获取。
+
+### 7.3 当前未实现
+
+- 时间、阶段、群体、实验条件等限定条件的结构化提取；
+- 多值句子的主体-数值逐项绑定；
+- 跨句指代消解；
+- 表格单元格级知识原子（按设计不物化，继续走结构化表格查询）；
+- 领域专用规则包（科研/财务/合同）与版本化规则注册表。
+
+这些能力在 Task 46/49 的数据与评测中继续验证，不在缺少 Gold 时宣称已支持。

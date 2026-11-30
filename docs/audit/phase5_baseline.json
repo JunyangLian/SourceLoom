@@ -48,6 +48,11 @@
       "backend_total": 343,
       "backend_passed": 340,
       "note": "Task 44 新增 5 项 atom_quality 测试"
+    },
+    "post_task45": {
+      "backend_total": 347,
+      "backend_passed": 344,
+      "note": "Task 45 新增 4 项抽取验证测试"
     }
   }
 }
