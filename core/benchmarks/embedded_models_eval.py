@@ -186,7 +186,8 @@ def _entail_index(model) -> int:
 
 
 def run_mdeberta(cache: Path, *, threads: int = 4,
-                 pairs: list[tuple] | None = None) -> dict:
+                 pairs: list[tuple] | None = None,
+                 docs: dict | None = None) -> dict:
     try:
         import torch
         tokenizer, model = _load_torch_model(cache)
@@ -199,7 +200,7 @@ def run_mdeberta(cache: Path, *, threads: int = 4,
     latencies = []
     started = time.perf_counter()
     for doc_key, claim, label, category in (pairs or PAIRS):
-        doc = DOCS[doc_key]
+        doc = (docs or DOCS)[doc_key]
         begin = time.perf_counter()
         inputs = tokenizer(doc, claim, truncation=True, max_length=512,
                            return_tensors="pt")
@@ -344,7 +345,8 @@ def quantize_static_calibrated(
 
 
 def run_onnx(cache: Path, model_path: Path, *, threads: int = 4,
-             pairs: list[tuple] | None = None) -> dict:
+             pairs: list[tuple] | None = None,
+             docs: dict | None = None) -> dict:
     try:
         import numpy as np
         import onnxruntime as ort
@@ -372,7 +374,7 @@ def run_onnx(cache: Path, model_path: Path, *, threads: int = 4,
     rows = []
     latencies = []
     for doc_key, claim, label, category in (pairs or PAIRS):
-        doc = DOCS[doc_key]
+        doc = (docs or DOCS)[doc_key]
         begin = time.perf_counter()
         encoded = tokenizer(doc, claim, truncation=True, max_length=512,
                             return_tensors="np")
