@@ -131,8 +131,9 @@
   [`docs/research/open_source_phase4_v0_6.md`](../research/open_source_phase4_v0_6.md)，
   Task 32 验收见 [`docs/research/knowledge_engine_v0_6.md`](../research/knowledge_engine_v0_6.md)。
 
-尚未完成：真实库全量抽取与知识质量评测、MCP Knowledge Pack 工具、
-三模式/飞轮 Benchmark、Chat 退出、安装包与最终报告。
+当时尚未完成、后续已补齐：MCP Knowledge Pack 工具、三模式/飞轮/Agent Benchmark、
+Chat 退出、安装包与最终报告（见下文各节）。真实库全量抽取与知识质量评测仍未完成，
+已在 v0.6 总结中标记为限制。
 
 ## 七、Phase 4B 进展（本轮）
 
@@ -156,7 +157,8 @@
 - 新增 `submit_knowledge_candidate`，默认关闭；开启后仍只进候选池、
   不自动晋升，支持 `request_id` 幂等与可见资产校验；
 - 报告：[`docs/research/mcp_knowledge_v0_6.md`](../research/mcp_knowledge_v0_6.md)。
-- 尚未完成：K0–K5、F0–F5、A0–A7 Benchmark；三模式界面；Chat 退出。
+- 以上为 Phase 4C 第一步状态；后续 K0/K1、F0–F2、A4–A7、三模式界面、
+  Chat 退出与发布验证见下文。
 
 ## 九、Task 38 三模式 Benchmark（K0/K1 已跑）
 
@@ -164,8 +166,8 @@
   按 gold 资产抽取知识、同题跑检索与 Knowledge Pack、输出 JSON 与 Markdown。
 - 120 题真实集结果：K1 Pack Fact Coverage **0.4333**，高于检索片段 **0.365**
   （+6.8pp）；Pack Gold Asset Coverage 0.48；无答案 1.0；hit@1/hit@10 与 K0 相同。
-- 负结果：K1 P95 7.00 s（K0 4.39 s），本次运行同时有用户本地模型评测占用 CPU/GPU，
-  绝对延迟不能与空闲基线比较；但 K1 的 1.5 s P95 目标尚未证明达成。
+- 负结果：最终复跑 K1 P95 4.609 s（K0 1.844 s），同机有用户模型训练/评测占用 CPU/GPU，
+  绝对延迟不能与空闲基线比较；K1 的 1.5 s P95 目标仍未证明达成。
   Knowledge Pack 已复用同一次检索，仍需优化慢查询候选窗口并在空闲环境复测。
 - hit@1 本次快照为 0.43（v0.5.5 记录 0.45），检索代码未改，差异来自活库变化；
   不据此判断回退。
