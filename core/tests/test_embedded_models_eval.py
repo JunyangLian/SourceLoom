@@ -2,6 +2,7 @@
 
 from benchmarks import embedded_models_eval as evaluator
 from benchmarks import evidence_verification_eval as verifier
+from benchmarks import gliner_extraction_eval as gliner
 
 DOC = "本次实验共采集 70 个样本。雌性样本共采集 30 个。雄性样本共采集 40 个。"
 
@@ -37,6 +38,18 @@ def test_mutations_change_statement_and_keep_gold_semantics():
     assert "wrong_value" in names
     assert "wrong_time" in names
     assert all(text != statement for _, text in changed)
+
+
+def test_gliner_parsers_accept_common_shapes():
+    entities = gliner._parse_entities(
+        {"entities": {"方法": ["GATK"], "样本": ["70 个样本"]}})
+    assert entities == {("gatk", "方法"), ("70个样本", "样本")}
+    relations = gliner._parse_relations(
+        {"relation_extraction": {"works_for": [("John", "Apple")]}})
+    assert relations == {("john", "works_for", "apple")}
+    matched = gliner._relaxed_entity(
+        {("2017年", "年份")}, {("2017年汕头市数据共包含", "年份")})
+    assert matched == {("2017年", "年份")}
 
 
 def test_build_pairs_labels_positive_and_negative():

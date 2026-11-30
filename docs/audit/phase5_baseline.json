@@ -85,9 +85,9 @@
       "note": "Task 51 新增 7 项候选治理/批量审核/积压/API 测试"
     },
     "post_phase_a": {
-      "backend_total": 378,
-      "backend_passed": 375,
-      "note": "Phase A 新增 4 项模型横评/证据构造测试"
+      "backend_total": 379,
+      "backend_passed": 376,
+      "note": "Phase A 新增 5 项模型横评/证据构造/GLiNER2 解析测试"
     }
   },
   "frozen_regression_k0": {
