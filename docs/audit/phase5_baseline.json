@@ -30,12 +30,24 @@
     "agent-v06.json": {
       "bytes": 73353,
       "sha256": "9b344469130f55e5043e6b98cefd799ae6cce1846eed4aa372f89dcc61f506da"
+    },
+    "gold_atoms_dev.jsonl": {
+      "bytes": 155942,
+      "sha256": "1f2a369c5a5f23d86d2e2036e23354d62bc2181df6bdc5391a4a6866db948a9d"
+    },
+    "atom_quality_dev.json": {
+      "note": "D:/ShiyuanData/evals/baseline_v0_7/atom_quality_dev.json"
     }
   },
   "tests": {
     "backend_total": 338,
     "backend_passed": 335,
     "backend_deselected": 3,
-    "frontend_passed": 17
+    "frontend_passed": 17,
+    "post_task44": {
+      "backend_total": 343,
+      "backend_passed": 340,
+      "note": "Task 44 新增 5 项 atom_quality 测试"
+    }
   }
 }

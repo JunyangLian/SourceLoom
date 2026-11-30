@@ -33,7 +33,7 @@ A6/A7 在 24 题上没有任何一题是 A5 未命中而 A6 命中的；A6 与 A
 | 代码 | `knowledge_atoms.py`、`knowledge_pack.py`、`intelligence.py`、`model_settings.py`、`mcp_server.py`、`api.py`、`KnowledgeView.tsx`、三个 benchmark |
 | 数据库 | `data/shiyuan.db`，4,412,235,776 字节，SHA256 `01687611…34e1ca` |
 | 数据集 | 120 题，123,871 字节，SHA256 `3582a4af…e3b015` |
-| 后端测试 | 335 passed / 3 deselected（共 338） |
+| 后端测试 | 340 passed / 3 deselected（共 343；基线 338，Task 44 新增 5 项） |
 | 前端测试 | 17 passed |
 | 基线清单 | [`phase5_baseline.json`](phase5_baseline.json) |
 | 逐题原始结果 | `D:/ShiyuanData/evals/baseline_v0_7/`（含用户资料，不随仓库分发） |
@@ -202,18 +202,18 @@ K1 使用 `level=2`，A6/A7 使用 `level=1`；level 只影响 `related_entities
 | --- | ---: | --- |
 | v0.5.5（`5103081`） | 372 | 含 Chat / answer |
 | v0.6.0（`9635f7b`） | 336 | 移除 Chat/answer，新增知识引擎测试 |
-| 当前（Task 43 恢复 OCR） | 338 | 335 passed / 3 deselected |
+| 当前（Task 43 恢复 OCR + Task 44 原子评测） | 343 | 340 passed / 3 deselected |
 
 变化分解：
 
 | 类别 | 数量 | 明细 |
 | --- | ---: | --- |
 | 删除：Chat / answer | 66 | `test_answer.py` 52、`test_chat.py` 4、`test_recall.py` 5（answer/path followup/ask stream）、`test_knowledge.py` 4（answer.retrieve 注入）、`test_projects.py` 1（ask 项目范围） |
-| 新增：知识引擎 / Provider / MCP / 迁移 | 32 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 14、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2（v3→v4、回滚备份） |
+| 新增：知识引擎 / Provider / MCP / 迁移 / 原子评测 | 37 | `test_intelligence.py` 8、`test_knowledge_atoms.py` 14、`test_standalone.py` 4、`test_mcp.py` +4、`test_projects.py` +2（v3→v4、回滚备份）、`test_atom_quality.py` 5 |
 | 恢复：OCR 回归 | 2 | 扫描 PDF 页码/L2、混合 PDF skip_pages/bbox |
 | 其他修改 | — | `test_ocr.py` 删除的 2 项含 answer 断言，本轮已还原纯 OCR 断言 |
 
-372 − 66 + 32 = 338。
+372 − 66 + 37 = 343。
 
 ### 6.2 前端
 
