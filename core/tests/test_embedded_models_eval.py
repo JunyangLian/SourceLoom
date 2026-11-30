@@ -66,6 +66,14 @@ def test_uie_parsers_read_taskflow_shapes():
         {("项目A", "项目")}, {("项目A的样本量", "项目")}) == 1
 
 
+def test_semantic_pairs_are_diagnostic_and_balanced():
+    pairs = evaluator.SEMANTIC_PAIRS
+    assert len(pairs) >= 15
+    assert any(pair[2] == 1 for pair in pairs)
+    assert any(pair[2] == 0 for pair in pairs)
+    assert all(pair[0] in evaluator.DOCS for pair in pairs)
+
+
 def test_threshold_sweep_finds_separation():
     rows = [{"label": 1, "entail_prob": 0.9},
             {"label": 0, "entail_prob": 0.1}]

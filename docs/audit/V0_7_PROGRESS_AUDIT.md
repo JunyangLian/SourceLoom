@@ -8,7 +8,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**379 passed / 3 deselected（共 382）**；
+- 后端测试：**380 passed / 3 deselected（共 383）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -91,6 +91,10 @@
   **静态 QDQ + 200 条开发集校准同样是负结果**：概率塌缩到 0.67–0.78，
   阈值扫描最优 F1 仅 0.429，且 P50 178 ms 慢于 fp32 的 58 ms；
   结论是当前 DeBERTa NLI 只能保留 fp32，或换更小的专用核验模型；
+- 语义型诊断集（17 条，后补，非独立测试集）：逐字 0.647、mDeBERTa 0.588、
+  组合 0.647（召回降到 0.571）；零样本 NLI 对跨句拼接、过度概括、限定条件错配、
+  阶段倒置给出 0.83–0.997 的高置信误支持，同时误拒“雄性比雌性多”
+  “指标逐年增加”等支持型陈述；既不能做生产门禁，也不适合做兜底；
 - 工具注意：`onnxruntime.quantization.quantize_dynamic` 在含中文的临时目录下
   会报 `model-inferred.onnx` 不存在；量化时把 `TEMP/TMP` 指到 ASCII 路径
   （如 `D:/ShiyuanData/tmp`），其余测试仍可用仓库 `.tmp`；

@@ -71,6 +71,36 @@ PAIRS = [
     ("en_city", "The sample has 11 indicators.", 1, "supported"),
 ]
 
+# 语义型诊断集：在看到初版 24 条错误后补充，用于暴露规则覆盖不到的错误。
+# 它不是独立测试集，不能用于宣称泛化准确率。
+SEMANTIC_PAIRS = [
+    ("zh_exp", "本次实验共采集 70 个样本，质控后全部保留。", 0, "cross_clause"),
+    ("zh_exp", "本次实验的样本全部通过质控。", 0, "overgeneralization"),
+    ("zh_exp", "本次实验共采集 70 个样本，其中雄性样本 40 个。", 1,
+     "supported_conjunction"),
+    ("zh_exp", "本次实验采集了 70 个质控后样本。", 0, "qualifier_attachment"),
+    ("zh_exp", "质控前保留了 65 个样本。", 0, "stage_inversion"),
+    ("zh_exp", "雌性样本比雄性样本多。", 0, "comparison_inversion"),
+    ("zh_exp", "雄性样本比雌性样本多。", 1, "supported_comparison"),
+    ("zh_exp", "雌性样本共采集 30 个，质控后保留 65 个。", 1,
+     "supported_conjunction"),
+    ("zh_city", "2018 年汕头市数据包含的指标数比 2017 年多。", 1,
+     "supported_comparison"),
+    ("zh_city", "2018 年汕头市数据包含的指标数比 2017 年少。", 0,
+     "comparison_inversion"),
+    ("zh_city", "汕头市数据每年都包含 11 个指标。", 0, "overgeneralization"),
+    ("zh_city", "2017 至 2018 年汕头市数据指标数逐年增加。", 1,
+     "supported_trend"),
+    ("zh_method", "本研究只使用 GATK，不使用其他工具。", 0, "unsupported_only"),
+    ("zh_method", "本研究使用 GATK 进行变异检测，未使用 BWA 进行比对。", 1,
+     "supported_conjunction"),
+    ("zh_method", "BWA 被用于变异检测。", 0, "entity_swap"),
+    ("en_city", "The sample was collected in 2017 with 11 indicators.", 1,
+     "supported_conjunction"),
+    ("en_city", "The sample was collected in 2017, and the number of "
+     "indicators increased in 2018.", 0, "unsupported_temporal"),
+]
+
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
@@ -155,7 +185,8 @@ def _entail_index(model) -> int:
     return 0
 
 
-def run_mdeberta(cache: Path, *, threads: int = 4) -> dict:
+def run_mdeberta(cache: Path, *, threads: int = 4,
+                 pairs: list[tuple] | None = None) -> dict:
     try:
         import torch
         tokenizer, model = _load_torch_model(cache)
@@ -167,7 +198,7 @@ def run_mdeberta(cache: Path, *, threads: int = 4) -> dict:
     rows = []
     latencies = []
     started = time.perf_counter()
-    for doc_key, claim, label, category in PAIRS:
+    for doc_key, claim, label, category in (pairs or PAIRS):
         doc = DOCS[doc_key]
         begin = time.perf_counter()
         inputs = tokenizer(doc, claim, truncation=True, max_length=512,
@@ -312,7 +343,8 @@ def quantize_static_calibrated(
                 "detail": str(exc)[:300]}
 
 
-def run_onnx(cache: Path, model_path: Path, *, threads: int = 4) -> dict:
+def run_onnx(cache: Path, model_path: Path, *, threads: int = 4,
+             pairs: list[tuple] | None = None) -> dict:
     try:
         import numpy as np
         import onnxruntime as ort
@@ -339,7 +371,7 @@ def run_onnx(cache: Path, model_path: Path, *, threads: int = 4) -> dict:
     entail = int(config.get("entailment_index", 0))
     rows = []
     latencies = []
-    for doc_key, claim, label, category in PAIRS:
+    for doc_key, claim, label, category in (pairs or PAIRS):
         doc = DOCS[doc_key]
         begin = time.perf_counter()
         encoded = tokenizer(doc, claim, truncation=True, max_length=512,
@@ -419,6 +451,33 @@ def run(*, models_dir: Path, threads: int = 4, with_onnx: bool = True,
     if result["mdeberta"].get("status") == "ok":
         result["hybrid_det_nli"] = _hybrid(
             deterministic_rows, result["mdeberta"]["rows"])
+    semantic_rows = []
+    for doc_key, claim, label, category in SEMANTIC_PAIRS:
+        pred, reason = deterministic(DOCS[doc_key], claim)
+        semantic_rows.append({"doc": doc_key, "claim": claim, "label": label,
+                              "pred": pred, "reason": reason,
+                              "category": category})
+    semantic: dict = {
+        "pairs": len(SEMANTIC_PAIRS),
+        "deterministic": {"status": "ok", **_metrics(semantic_rows)},
+    }
+    if result["mdeberta"].get("status") == "ok":
+        sem_md = run_mdeberta(models_dir, threads=threads,
+                              pairs=SEMANTIC_PAIRS)
+        if sem_md.get("status") == "ok":
+            semantic["mdeberta"] = {
+                key: sem_md.get(key) for key in
+                ("status", "accuracy", "precision", "recall", "f1",
+                 "latency_p50_ms")}
+            semantic["hybrid_det_nli"] = _hybrid(
+                semantic_rows, sem_md["rows"])
+            semantic["hybrid_det_nli"].pop("rows", None)
+            semantic["errors"] = [
+                {"category": row["category"], "claim": row["claim"],
+                 "label": row["label"], "pred": row["pred"],
+                 "prob": row["entail_prob"]}
+                for row in sem_md["rows"] if row["pred"] != row["label"]]
+    result["semantic"] = semantic
     if with_onnx and result["mdeberta"].get("status") == "ok":
         onnx_path = models_dir / "mdeberta_xnli.onnx"
         int8_path = models_dir / "mdeberta_xnli_int8.onnx"
@@ -428,6 +487,17 @@ def run(*, models_dir: Path, threads: int = 4, with_onnx: bool = True,
             try:
                 result["onnx_fp32"] = run_onnx(models_dir, onnx_path,
                                                threads=threads)
+                try:
+                    sem_onnx = run_onnx(models_dir, onnx_path,
+                                        threads=threads,
+                                        pairs=SEMANTIC_PAIRS)
+                    result["semantic"]["onnx_fp32"] = {
+                        key: sem_onnx.get(key) for key in
+                        ("status", "accuracy", "precision", "recall", "f1",
+                         "latency_p50_ms")}
+                except Exception:  # noqa: BLE001
+                    result["semantic"]["onnx_fp32"] = {
+                        "status": "failed", "reason": "semantic推理异常"}
             except Exception as exc:  # noqa: BLE001 - 推理失败只记录，不影响结论
                 result["onnx_fp32"] = {"status": "failed",
                                        "reason": type(exc).__name__,
@@ -593,6 +663,37 @@ def _write_report(path: Path, result: dict) -> None:
             f"（{static_quantize.get('reason')}："
             f"{static_quantize.get('detail', '')[:160]}）",
         ])
+    semantic = result.get("semantic") or {}
+    if semantic:
+        lines.extend([
+            "", "## 语义型诊断集（后补，非独立测试集）", "",
+            f"- 对数：{semantic.get('pairs')}（比较、过度概括、条件错配、跨文档）",
+            "", "| 方案 | Accuracy | Precision | Recall | F1 | 延迟 |",
+            "| --- | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        names = (("deterministic", "deterministic"), ("mdeberta", "mDeBERTa"),
+                 ("onnx_fp32", "ONNX fp32"),
+                 ("hybrid_det_nli", "确定性 + NLI"))
+        for key, label in names:
+            data = semantic.get(key) or {}
+            if data.get("status") not in (None, "ok"):
+                continue
+            latency = data.get("latency_p50_ms", "—")
+            lines.append(f"| {label} | {data.get('accuracy')} | "
+                         f"{data.get('precision')} | {data.get('recall')} | "
+                         f"{data.get('f1')} | {latency} |")
+        lines.append("")
+        lines.append("该集在看到初版 24 条错误后补充，用于诊断零样本模型能否处理"
+                     "规则覆盖不到的错误，不能当作泛化准确率。")
+        errors = semantic.get("errors") or []
+        if errors:
+            lines.extend(["", "### mDeBERTa 误判明细", "",
+                          "| 类别 | 陈述（截断） | 标签 | 预测 | 支持概率 |",
+                          "| --- | --- | ---: | ---: | ---: |"])
+            for item in errors:
+                lines.append(
+                    f"| {item['category']} | {item['claim'][:38]} | "
+                    f"{item['label']} | {item['pred']} | {item['prob']} |")
     lines.extend([
         "",
         "## 说明",
@@ -651,6 +752,10 @@ def main(argv: list[str] | None = None) -> int:
                              for key in ("status", "accuracy", "f1",
                                          "latency_p50_ms", "bytes")},
         "onnx_static_agreement": result.get("onnx_static_agreement"),
+        "semantic": {name: {key: (data or {}).get(key) for key in
+                            ("accuracy", "precision", "recall", "f1")}
+                     for name, data in result.get("semantic", {}).items()
+                     if isinstance(data, dict) and "accuracy" in data},
     }
     if args.json:
         target = Path(args.json)
