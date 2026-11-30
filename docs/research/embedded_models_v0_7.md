@@ -275,6 +275,29 @@ PyTorch 与 ONNX 在三个集合上的预测**一致率均为 1.0**：
 - 真实 Precision 仍只有 0.8214（误支持 5/53），低于 95% 门槛，不能接入生产；
 - 体积仍约 1.1 GB，INT8 已判负，分发体积问题未解决。
 
+### 内嵌 Provider 质量门禁（Phase D 前置）
+
+新增 [`core/shiyuan/embedded.py`](../../core/shiyuan/embedded.py)，并接入
+`/api/intelligence` 的 `embedded` 字段。生产加载必须同时满足：
+
+- `quality_status=production`；
+- `precision ≥ 0.95`；
+- `human_gold=true`；
+- 目录含 `model.onnx`、tokenizer、`config.json`、`LICENSE`；
+- `manifest.sha256` 与文件一致。
+
+用当前 LoRA 探针模型打包实测（`package_embedded.py`，硬链避免重复占用）：
+
+```
+installed=false
+production_ready=false
+reason=missing_files:LICENSE;quality_status:experimental;precision_below_0.95;no_human_gold
+```
+
+结论：分发与加载链路已实现，但门禁按证据拒绝该模型；`load_verifier()` 返回 None，
+调用方回退确定性能力。要进入生产，必须补齐许可证、完成人工复核、达到 95% 精度，
+并重新生成 manifest。
+
 ### 未跑模型的取舍（明确记为 untested）
 
 | 模型 | 决定 | 理由 |

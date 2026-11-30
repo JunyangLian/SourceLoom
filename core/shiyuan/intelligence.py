@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from . import knowledge, knowledge_atoms, model_settings, projects
+from . import embedded, knowledge, knowledge_atoms, model_settings, projects
 
 NONE = "none"
 LOCAL = "local"
@@ -142,6 +142,7 @@ def status(conn: sqlite3.Connection) -> dict:
         "mode": mode(conn),
         "capabilities": capabilities(conn),
         "health": health_check(conn),
+        "embedded": embedded.status(),
         "allowed_tasks": {task: resolve(conn, task)["allowed"] for task in TASKS},
     }
 
