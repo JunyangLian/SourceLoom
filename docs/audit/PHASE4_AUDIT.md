@@ -126,9 +126,10 @@
 - 增量：解析后按资产抽取；文件变化撤回该资产证据后重抽；
   `upgrade.pending` 把脏标记视为待处理；organize 不再无条件清脏标记；
   organize 每轮按资产补齐知识（上限 500）。
-- 验证：新增 12 项测试，全量 384 项中 381 passed、3 项 LibreOffice 转换
-  受本机环境阻塞（与改动无关）。详见
-  [`docs/research/knowledge_engine_v0_6.md`](../research/knowledge_engine_v0_6.md)。
+- 验证：新增 16 项测试（知识引擎 12 + Standalone 4），全量 388 项中 385 passed、
+  3 项 LibreOffice 转换受本机环境阻塞（与改动无关）。Task 26 源码研究见
+  [`docs/research/open_source_phase4_v0_6.md`](../research/open_source_phase4_v0_6.md)，
+  Task 32 验收见 [`docs/research/knowledge_engine_v0_6.md`](../research/knowledge_engine_v0_6.md)。
 
 尚未完成：真实库全量抽取与知识质量评测、MCP Knowledge Pack 工具、
 Provider 抽象与模型增强、Chat 退出、三模式/飞轮 Benchmark。

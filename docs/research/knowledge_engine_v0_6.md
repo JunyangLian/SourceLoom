@@ -2,7 +2,7 @@
 
 > 日期：2026-11-30  
 > 基线：v0.5.5（commit `5103081`）  
-> 范围：Task 27–29、Task 30（REST）、Task 31（按资产增量）  
+> 范围：Task 26 源码研究、Task 27–29、Task 30（REST）、Task 31（按资产增量）、Task 32 Standalone 验收  
 > 约束：不依赖任何生成式模型；同快照同题集；未验证的能力明确标记未完成。
 
 ## 一、本轮完成内容
@@ -66,14 +66,36 @@
 - organize 增加按资产知识补齐（每轮上限 500 个资产），未完成的资产留到下一轮；
 - `/api/stats` 增加 `knowledge_atoms` 统计（原子数、证据数、候选状态、抽取覆盖）。
 
-## 二、验证
+## 二、任务 26 / 32 补充
+
+### 2.1 Task 26 源码研究
+
+已完成 Octop Memory（commit `8366513`）、Graphiti（`343a7bb`）、GraphRAG（`bc7c828`）
+的源码级研究与 LazyGraphRAG 公开博客核对，结论见
+[`open_source_phase4_v0_6.md`](open_source_phase4_v0_6.md)。关键采用项：
+不可变原始事件 + 候选双表、五检查降级制、冲突双方保留、双时间字段、
+内容哈希 chunk id 与固定种子社区划分；明确拒绝图数据库、多租户 HTTP MCP、
+强制 LLM 抽取/判重。
+
+### 2.2 Task 32 Standalone 验收
+
+`core/tests/test_standalone.py` 在显式阻断网络（`socket.connect` / 
+`create_connection` 抛错）且无 API Key 的环境下验证：
+
+- 默认 `provider=extractive`、`has_key=false`、衍生知识生成关闭；
+- 扫描/解析/检索/章节/主题/实体/结构化查询/知识抽取/Pack/MCP 搜索均可运行；
+- 文件变化后检索与原子知识按资产更新；
+- 项目范围过滤仍然生效；
+- 全过程网络连接尝试为 0。
+
+## 三、验证
 
 | 项目 | 结果 |
 | --- | --- |
-| 新增测试 | `core/tests/test_knowledge_atoms.py` 12 项 |
-| 全量后端测试 | **381 passed / 3 deselected**（共 384） |
+| 新增测试 | `test_knowledge_atoms.py` 12 项 + `test_standalone.py` 4 项 |
+| 全量后端测试 | **385 passed / 3 deselected**（共 388） |
 | LibreOffice 用例 | 3 项因本机 `soffice --convert-to` 挂起（手工 `--version` 正常，转换无输出后超时），与本次改动无关；未改 `extractors.py` |
-| 测试覆盖点 | 抽取、证据校验、引文不存在拒绝、模型来源不自动晋升、多来源合并、文件变更替换、表格字段、统计/覆盖、Pack、项目范围、REST 路由、空查询不编造 |
+| 测试覆盖点 | 抽取、证据校验、引文不存在拒绝、模型来源不自动晋升、多来源合并、文件变更替换、表格字段、统计/覆盖、Pack、项目范围、REST 路由、空查询不编造、Standalone 无网络 |
 | 无模型依赖 | 上述测试全部在默认 `provider=none`、无 API Key、无网络调用下通过 |
 
 未做/未声称：
@@ -83,7 +105,7 @@
 - 实体/主题仍是全量重建，真正细粒度更新只有知识层已做到按资产；
 - Knowledge Pack 尚未接入 MCP（Task 37）；未做模型增强（Task 33–36）。
 
-## 三、风险与下一步
+## 四、风险与下一步
 
 1. **首次升级成本**：v3→v4 会触发一次数据库备份；大库需预留磁盘空间。
 2. **知识抽取覆盖**：现有规则只覆盖明确数值/释义/DOI/表头，Fact Coverage
