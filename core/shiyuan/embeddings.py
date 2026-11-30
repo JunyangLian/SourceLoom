@@ -768,30 +768,35 @@ def _cached_scores(conn: sqlite3.Connection, model: str, query_vector: list[floa
                  cache["ids"][candidates[index]]) for index in order]
 
 
+def warm_cache() -> None:
+    """同步预热向量缓存与本地向量模型；失败不影响功能，查询时会再处理。
+
+    基准测试也调用它，把本地模型冷启动从首个查询里剥离出来单独计量。
+    """
+    conn = None
+    try:
+        conn = db.connect()
+        settings = load_settings(conn)
+        if not enabled(settings):
+            return
+        if settings["provider"] == "ollama":
+            # 让本地服务先把模型加载进内存，首个检索不必等冷启动。
+            try:
+                embed_texts(settings, ["检索预热"])
+            except EmbeddingError:
+                pass
+        with _VECTOR_CACHE_LOCK:
+            _refresh_cache(conn, settings["model"])
+    except Exception:  # noqa: BLE001 - 预热失败不影响功能，查询时会再处理
+        return
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def warm_cache_async() -> None:
     """后台预热向量缓存与本地向量模型；有新增向量时顺带追加，不重复整库重建。"""
-    def worker() -> None:
-        conn = None
-        try:
-            conn = db.connect()
-            settings = load_settings(conn)
-            if not enabled(settings):
-                return
-            if settings["provider"] == "ollama":
-                # 让本地服务先把模型加载进内存，首个检索不必等冷启动。
-                try:
-                    embed_texts(settings, ["检索预热"])
-                except EmbeddingError:
-                    pass
-            with _VECTOR_CACHE_LOCK:
-                _refresh_cache(conn, settings["model"])
-        except Exception:  # noqa: BLE001 - 预热失败不影响功能，查询时会再处理
-            return
-        finally:
-            if conn is not None:
-                conn.close()
-
-    threading.Thread(target=worker, daemon=True, name="embedding-warm").start()
+    threading.Thread(target=warm_cache, daemon=True, name="embedding-warm").start()
 
 
 _SCOPE_ALLOWED = "_shiyuan_scope_allowed"

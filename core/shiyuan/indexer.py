@@ -127,6 +127,9 @@ def _write_artifact(conn: sqlite3.Connection, row: sqlite3.Row, *, state: str, q
                     page_count: int = 0, text_pages: int = 0,
                     image_count: int = 0) -> str:
     artifact_id = store.new_id("art")
+    # 只有库原本已被 bigram 完整覆盖时才能推进水位；否则水位会跳过
+    # 尚未回填的旧 chunk（升级后先入库、后跑回填的场景）。
+    can_advance = shortwords.covered(conn)
     char_count = sum(len(section.text) for section in sections)
     conn.execute(
         "INSERT INTO parse_artifacts (artifact_id, version_id, parser_signature, state, quality,"
@@ -152,6 +155,10 @@ def _write_artifact(conn: sqlite3.Connection, row: sqlite3.Row, *, state: str, q
             "INSERT INTO chunk_bigram (rowid, tokens) VALUES (?, ?)",
             (cursor.lastrowid, shortwords.tokens(chunk.text)),
         )
+        last_rowid = int(cursor.lastrowid)
+    if chunks and can_advance:
+        # 新 chunk 已同步写入 bigram，推进水位；短词查询据此跳过整表计数。
+        shortwords.advance(conn, last_rowid)
     return state
 
 

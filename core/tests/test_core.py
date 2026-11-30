@@ -290,8 +290,10 @@ def test_bigram_fallback_matches_instr_and_cleans_up(conn, tmp_path):
     names = [item["name"] for item in bigram["items"]]
     assert "样本记录.md" in names
 
-    # 删除 bigram 行，强制走 instr 兜底；结果应与 bigram 路径一致。
+    # 模拟升级前尚未回填索引的库：bigram 行与回填水位都不存在，
+    # 查询应回退 instr 兜底，结果与 bigram 路径一致。
     conn.execute("DELETE FROM chunk_bigram")
+    conn.execute("DELETE FROM app_settings WHERE key = 'bigram_backfill_rowid'")
     conn.commit()
     instr = search.search(conn, "物种", use_vector=False)
     assert [item["name"] for item in instr["items"]] == names

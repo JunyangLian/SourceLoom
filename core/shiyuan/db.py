@@ -176,6 +176,10 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE INDEX IF NOT EXISTS idx_chunks_artifact ON chunks(artifact_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_version ON chunks(version_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_asset ON chunks(asset_id);
+-- 证据上下文只读目标 chunk 前后各一段；没有 (version_id, ordinal) 联合索引时，
+-- 整篇只有一章的大文件必须先扫完该章的全部 chunk 才能定位邻接片段。
+CREATE INDEX IF NOT EXISTS idx_chunks_version_ordinal
+    ON chunks(version_id, ordinal);
 -- 项目统计需要「某资产的 chunk + 是否有向量」，复合索引避免回表读正文。
 CREATE INDEX IF NOT EXISTS idx_chunks_asset_chunk ON chunks(asset_id, chunk_id);
 

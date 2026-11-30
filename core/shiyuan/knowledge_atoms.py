@@ -568,7 +568,8 @@ def _atom_dict(row: sqlite3.Row) -> dict:
 
 
 def search(conn: sqlite3.Connection, text: str, *, limit: int = 10,
-           project_id: str | None = None) -> dict:
+           project_id: str | None = None,
+           allowed_assets: set[str] | None = None) -> dict:
     """在正式知识里做词面匹配；只返回 active 且证据可见的知识。"""
     text = (text or "").strip()
     limit = max(1, min(limit, 50))
@@ -577,8 +578,12 @@ def search(conn: sqlite3.Connection, text: str, *, limit: int = 10,
     terms = [term for term in query.analyze(text)["variants"] if len(term) >= 2][:8]
     if not terms:
         return {"query": text, "total": 0, "items": [], "scope": "global"}
-    scope = projects.scope_for(conn, project_id, None)
-    allowed = projects.allowed_assets(conn, project_id, scope)
+    if allowed_assets is not None:
+        scope = "provided"
+        allowed = allowed_assets
+    else:
+        scope = projects.scope_for(conn, project_id, None)
+        allowed = projects.allowed_assets(conn, project_id, scope)
     clauses = []
     params: list[str] = []
     for term in terms:
@@ -588,6 +593,18 @@ def search(conn: sqlite3.Connection, text: str, *, limit: int = 10,
     rows = conn.execute(
         "SELECT * FROM knowledge_atoms WHERE lifecycle_status = 'active'"
         f" AND ({' OR '.join(clauses)}) LIMIT 500", params).fetchall()
+
+    # 批量取证据资产，避免项目范围内逐原子 N+1 查询。
+    visible_assets: dict[str, set[str]] = {}
+    if allowed is not None and rows:
+        atom_ids = [row["atom_id"] for row in rows]
+        marks = ",".join("?" for _ in atom_ids)
+        for evidence in conn.execute(
+                "SELECT atom_id, asset_id FROM knowledge_atom_evidence"
+                f" WHERE atom_id IN ({marks})", atom_ids):
+            visible_assets.setdefault(evidence["atom_id"], set()).add(
+                evidence["asset_id"])
+
     scored: list[tuple[int, sqlite3.Row]] = []
     lowered = text.lower()
     for row in rows:
@@ -596,32 +613,34 @@ def search(conn: sqlite3.Connection, text: str, *, limit: int = 10,
         if not hits:
             continue
         if allowed is not None:
-            visible = {
-                evidence["asset_id"] for evidence in conn.execute(
-                    "SELECT asset_id FROM knowledge_atom_evidence"
-                    " WHERE atom_id = ?", (row["atom_id"],))
-            }
+            visible = visible_assets.get(row["atom_id"], set())
             if not visible & allowed:
                 continue
         score = hits * 10 + (5 if lowered in haystack else 0)
         scored.append((score, row))
     scored.sort(key=lambda item: (-item[0], item[1]["atom_id"]))
+    selected = scored[:limit]
+    evidence_map: dict[str, list[dict]] = {}
+    if selected:
+        selected_ids = [row["atom_id"] for _, row in selected]
+        marks = ",".join("?" for _ in selected_ids)
+        for evidence in conn.execute(
+                "SELECT * FROM knowledge_atom_evidence"
+                f" WHERE atom_id IN ({marks}) ORDER BY created_at", selected_ids):
+            evidence_map.setdefault(evidence["atom_id"], []).append({
+                "evidence_id": evidence["evidence_id"],
+                "asset_id": evidence["asset_id"],
+                "chunk_id": evidence["chunk_id"],
+                "page": evidence["page"],
+                "sheet": evidence["sheet"],
+                "quote": evidence["quote"],
+                "locator": json.loads(evidence["locator_json"] or "{}"),
+            })
     items = []
-    for score, row in scored[:limit]:
+    for score, row in selected:
         item = _atom_dict(row)
         item["score"] = score
-        item["evidence"] = [
-            {"evidence_id": evidence["evidence_id"],
-             "asset_id": evidence["asset_id"],
-             "chunk_id": evidence["chunk_id"],
-             "page": evidence["page"],
-             "sheet": evidence["sheet"],
-             "quote": evidence["quote"],
-             "locator": json.loads(evidence["locator_json"] or "{}")}
-            for evidence in conn.execute(
-                "SELECT * FROM knowledge_atom_evidence WHERE atom_id = ?"
-                " ORDER BY created_at LIMIT 3", (row["atom_id"],)).fetchall()
-        ]
+        item["evidence"] = evidence_map.get(row["atom_id"], [])[:3]
         items.append(item)
     return {"query": text, "total": len(items), "items": items,
             "scope": scope}

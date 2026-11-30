@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 
 from . import (entities, evidence, knowledge_atoms, projects, query_constraints,
                search, store, topics)
@@ -27,6 +28,7 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
     limit = max(1, min(int(limit), 20))
     max_chars = max(200, min(int(max_chars), 40_000))
     level = max(1, min(int(level), 3))
+    started = time.perf_counter()
     scope = projects.scope_for(conn, project_id, None)
     if not text:
         return {
@@ -45,27 +47,41 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
             "freshness": {"as_of": store.now_iso()},
             "budget": {"max_facts": limit, "max_chars": max_chars,
                        "used_facts": 0, "used_chars": 0},
+            "timings": {"total_ms": round((time.perf_counter() - started) * 1000, 1)},
             "next_cursor": None,
         }
-    atoms = knowledge_atoms.search(conn, text, limit=limit, project_id=project_id)
+    atom_started = time.perf_counter()
     allowed, excluded = projects.asset_filter(conn, project_id, scope)
+    atoms = knowledge_atoms.search(
+        conn, text, limit=limit, project_id=project_id,
+        allowed_assets=allowed)
+    atom_ms = (time.perf_counter() - atom_started) * 1000
     priority = (projects.asset_filter(conn, project_id, "project")[0]
                 if project_id else None)
+    search_stages: dict = {}
+    search_started = time.perf_counter()
     search_result = search.search(
         conn, text, limit=min(evidence.MAX_CANDIDATES, max(limit * 5, 24)),
         allowed_assets=allowed, excluded_assets=excluded,
-        priority_assets=priority, drop_stale=True)
+        priority_assets=priority, drop_stale=True, profile=search_stages)
+    search_ms = (time.perf_counter() - search_started) * 1000
+    collect_stages: dict = {}
+    collect_started = time.perf_counter()
     collected = evidence.collect(
         conn, text, project_id=project_id, allowed_assets=allowed,
         excluded_assets=excluded, priority_assets=priority,
-        limit=limit, max_chars=max_chars, search_result=search_result)
+        limit=limit, max_chars=max_chars, search_result=search_result,
+        profile=collect_stages)
+    collect_ms = (time.perf_counter() - collect_started) * 1000
     facts = atoms["items"]
     primary = collected.get("primary_evidence") or []
+    align_started = time.perf_counter()
     constraints = query_constraints.extract(text)
     for fact in facts:
         state, reasons = query_constraints.align_atom(constraints, fact)
         fact["match_status"] = state
         fact["alignment_reasons"] = reasons
+    align_ms = (time.perf_counter() - align_started) * 1000
 
     # 同一 subject/predicate/unit 出现不同 value 时标记冲突，不直接当答案。
     groups: dict[tuple, list[dict]] = {}
@@ -175,6 +191,16 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
             "used_chars": (collected.get("budget") or {}).get("used_chars", 0),
             "truncated": (collected.get("budget") or {}).get("truncated", False),
         },
+        "timings": {
+            "atom_search_ms": round(atom_ms, 1),
+            "base_search_ms": round(search_ms, 1),
+            "evidence_collect_ms": round(collect_ms, 1),
+            "alignment_ms": round(align_ms, 1),
+            "search_stages": {key: round(value, 1) for key, value in
+                              search_stages.items()},
+            "evidence_stages": {key: round(value, 1) for key, value in
+                                collect_stages.items()},
+        },
         "next_cursor": None,
     }
     if level >= 2:
@@ -203,6 +229,7 @@ def build(conn: sqlite3.Connection, text: str, *, project_id: str | None = None,
                 "sheet": item.get("sheet"),
             })
         pack["related_documents"] = documents
+    pack["timings"]["total_ms"] = round((time.perf_counter() - started) * 1000, 1)
     return pack
 
 

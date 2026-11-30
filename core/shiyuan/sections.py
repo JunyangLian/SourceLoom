@@ -224,16 +224,20 @@ def sections_for_chunks(conn: sqlite3.Connection,
         marks = ",".join("?" for _ in batch)
         for row in conn.execute(
                 "SELECT cs.chunk_id, s.section_id, s.title, s.level,"
-                " s.parent_section_id, s.ordinal"
+                " s.parent_section_id, s.ordinal AS section_ordinal,"
+                " c.version_id, c.ordinal AS chunk_ordinal"
                 " FROM chunk_sections cs"
                 " JOIN document_sections s ON s.section_id = cs.section_id"
+                " JOIN chunks c ON c.chunk_id = cs.chunk_id"
                 f" WHERE cs.chunk_id IN ({marks})", batch):
             result[row["chunk_id"]] = {
                 "section_id": row["section_id"],
                 "section_title": row["title"],
                 "section_level": int(row["level"]),
                 "parent_section_id": row["parent_section_id"],
-                "section_ordinal": int(row["ordinal"]),
+                "section_ordinal": int(row["section_ordinal"]),
+                "version_id": row["version_id"],
+                "chunk_ordinal": int(row["chunk_ordinal"]),
             }
     return result
 
@@ -244,24 +248,23 @@ def contexts_for(conn: sqlite3.Connection, chunk_ids: list[str],
     owners = sections_for_chunks(conn, chunk_ids)
     if not owners:
         return {}
-    by_section: dict[str, set[str]] = {}
-    for chunk_id, info in owners.items():
-        by_section.setdefault(info["section_id"], set()).add(chunk_id)
+    # 只读目标 chunk 前后各 radius 条，而不是把整章正文都取出来：
+    # 大表格/长报告可能整篇只有一章，旧写法每次要拉取数万条 chunk。
+    # chunk 在同一版本内按 ordinal 连续，章节是连续区间，因此窗口查询
+    # 只需 (version_id, ordinal) 范围 + 章节归属校验。
     contexts: dict[str, str] = {}
-    for section_id, targets in by_section.items():
+    for chunk_id, info in owners.items():
+        ordinal = int(info["chunk_ordinal"])
         rows = conn.execute(
-            "SELECT c.chunk_id, c.text FROM chunk_sections cs"
-            " JOIN chunks c ON c.chunk_id = cs.chunk_id"
-            " WHERE cs.section_id = ? ORDER BY cs.section_ordinal",
-            (section_id,)).fetchall()
-        texts = [(row["chunk_id"], row["text"] or "") for row in rows]
-        position = {chunk_id: index for index, (chunk_id, _) in enumerate(texts)}
-        for chunk_id in targets:
-            index = position.get(chunk_id)
-            if index is None:
-                continue
-            low = max(0, index - radius)
-            high = min(len(texts), index + radius + 1)
-            joined = "\n".join(text for _, text in texts[low:high])
-            contexts[chunk_id] = " ".join(joined.split())[:1200]
+            "SELECT c.chunk_id, c.text FROM chunks c"
+            " WHERE c.version_id = ? AND c.ordinal BETWEEN ? AND ?"
+            " AND EXISTS (SELECT 1 FROM chunk_sections cs"
+            "             WHERE cs.chunk_id = c.chunk_id AND cs.section_id = ?)"
+            " ORDER BY c.ordinal",
+            (info["version_id"], max(0, ordinal - radius), ordinal + radius,
+             info["section_id"])).fetchall()
+        texts = [row["text"] or "" for row in rows]
+        if not texts:
+            continue
+        contexts[chunk_id] = " ".join("\n".join(texts).split())[:1200]
     return contexts

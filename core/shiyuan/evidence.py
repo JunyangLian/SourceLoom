@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import entities, families, projects, search, sections, topics
+from . import entities, families, profiling, projects, search, sections, topics
 
 DEFAULT_LIMIT = 8
 DEFAULT_MAX_CHARS = 6000
@@ -76,7 +76,8 @@ def collect(conn: sqlite3.Connection, query: str, *,
             limit: int = DEFAULT_LIMIT,
             max_chars: int = DEFAULT_MAX_CHARS,
             include_related: bool = True,
-            search_result: dict | None = None) -> dict:
+            search_result: dict | None = None,
+            profile: dict | None = None) -> dict:
     text = (query or "").strip()
     limit = max(1, min(int(limit), 20))
     max_chars = max(200, min(int(max_chars), 40_000))
@@ -100,6 +101,7 @@ def collect(conn: sqlite3.Connection, query: str, *,
     suggested_topics: list[dict] = []
     topic_members: dict[str, set[str]] = {}
     if include_related:
+        topic_started = profiling.now()
         try:
             topic_result = topics.search(conn, text, limit=5, project_id=project_id)
             suggested_topics = topic_result.get("items") or []
@@ -107,6 +109,8 @@ def collect(conn: sqlite3.Connection, query: str, *,
                 conn, [entry["topic_id"] for entry in suggested_topics])
         except sqlite3.Error:
             suggested_topics = []
+        finally:
+            profiling.add_ms(profile, "topic_lookup_ms", topic_started)
 
     selected: list[dict] = []
     selected_ids: set[str] = set()
@@ -173,8 +177,10 @@ def collect(conn: sqlite3.Connection, query: str, *,
 
     # 只对选中的少量 chunk 取章节上下文，避免为全部候选构造成本。
     chunk_ids = [item["chunk_id"] for item in selected if item.get("chunk_id")]
+    sections_started = profiling.now()
     owners = sections.sections_for_chunks(conn, chunk_ids) if chunk_ids else {}
     contexts = sections.contexts_for(conn, chunk_ids) if chunk_ids else {}
+    profiling.add_ms(profile, "sections_ms", sections_started)
     # 预算：片段本身先占额度（选择阶段已保证总和不超过 max_chars），
     # 剩余额度才分配给邻近章节上下文，保证 total ≤ max_chars。
     leftover = max_chars - sum(
@@ -195,6 +201,7 @@ def collect(conn: sqlite3.Connection, query: str, *,
 
     alternatives: list[dict] = []
     seen_alternatives: set[str] = set()
+    alternatives_started = profiling.now()
     if primary:
         family_ids = [unit.get("family_id") for unit in selected
                       if unit.get("family_id")]
@@ -219,6 +226,7 @@ def collect(conn: sqlite3.Connection, query: str, *,
                     break
             if len(alternatives) >= MAX_ALTERNATIVES:
                 break
+    profiling.add_ms(profile, "alternatives_ms", alternatives_started)
 
     related: dict = {}
     if include_related:
@@ -228,6 +236,7 @@ def collect(conn: sqlite3.Connection, query: str, *,
              "representatives": entry.get("representatives", [])}
             for entry in suggested_topics
         ]
+        entity_started = profiling.now()
         try:
             entity_result = entities.search(conn, text, limit=3,
                                             project_id=project_id)
@@ -239,6 +248,8 @@ def collect(conn: sqlite3.Connection, query: str, *,
             ]
         except sqlite3.Error:
             related["entities"] = []
+        finally:
+            profiling.add_ms(profile, "entity_lookup_ms", entity_started)
 
     topic_coverage = {
         "suggested": [entry["label"] for entry in suggested_topics],

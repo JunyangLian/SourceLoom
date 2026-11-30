@@ -59,6 +59,40 @@ def backfill(conn: sqlite3.Connection, *, batch: int = 500,
     return done
 
 
+def covered(conn: sqlite3.Connection) -> bool:
+    """判断 bigram 索引是否已覆盖当前全部 chunk（O(1)，不数行数）。
+
+    水位只会由回填和 indexer 推进，两者写入 chunk 时都同步写了 bigram，
+    因此「最大 chunk rowid ≤ 水位」等价于「没有未被索引的 chunk」。
+    `SELECT COUNT(*) FROM chunk_bigram` 在 70 万行库上约 500 ms，
+    不能放进每次短词查询的热路径。
+    """
+    row = conn.execute(
+        "SELECT value FROM app_settings WHERE key = ?", (WATERMARK_KEY,)).fetchone()
+    if row is None or not str(row[0]).isdigit():
+        return False
+    watermark = int(row[0])
+    max_rowid = int(conn.execute("SELECT MAX(rowid) FROM chunks").fetchone()[0] or 0)
+    if max_rowid <= watermark:
+        return True
+    # 水位之后新增的 chunk 通常由 indexer 同步写入 bigram，只检查这一段尾部，
+    # 而不是统计整张倒排表的行数。
+    missing = conn.execute(
+        "SELECT COUNT(*) FROM chunks c WHERE c.rowid > ?"
+        " AND NOT EXISTS (SELECT 1 FROM chunk_bigram WHERE rowid = c.rowid)",
+        (watermark,)).fetchone()[0]
+    return int(missing) == 0
+
+
+def advance(conn: sqlite3.Connection, rowid: int) -> None:
+    """indexer 写入 chunk + bigram 后推进水位；只增不减，避免并发写回退。"""
+    conn.execute(
+        "INSERT INTO app_settings(key, value) VALUES (?, ?)"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        " WHERE CAST(app_settings.value AS INTEGER) < CAST(excluded.value AS INTEGER)",
+        (WATERMARK_KEY, str(int(rowid))))
+
+
 def match_query(units: list[str]) -> str:
     """把查询短词拼成 FTS5 的 OR 匹配串；ASCII 统一小写，与建库一致。"""
     seen: list[str] = []

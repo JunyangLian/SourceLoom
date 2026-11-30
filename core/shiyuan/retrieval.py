@@ -596,10 +596,13 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
         if bigram_table is not None:
             # bigram 完整覆盖时，短词的 2-gram 已全部入索引；它 0 命中意味着
             # instr 也不可能命中，跳过全表扫描（无答案问题的主要慢路径）。
-            chunks_n = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
-            bigram_n = conn.execute(
-                "SELECT COUNT(*) FROM chunk_bigram").fetchone()[0]
-            bigram_complete = chunks_n > 0 and bigram_n >= chunks_n
+            # 优先用水位判断（O(1)）；旧库没有水位时才回退到计数。
+            bigram_complete = shortwords.covered(conn)
+            if not bigram_complete:
+                chunks_n = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+                bigram_n = conn.execute(
+                    "SELECT COUNT(*) FROM chunk_bigram").fetchone()[0]
+                bigram_complete = chunks_n > 0 and bigram_n >= chunks_n
         if bigram_table is not None and fallback_units:
             # ASCII 2–3 字符也走 bigram：建库与查询使用同一套切分（连续 2–3 字符
             # 词），后处理还会按词边界过滤，语义与 instr 一致；bigram 没有命中时
