@@ -100,6 +100,9 @@
   5 个正例误拒，组合仍漏 5 个负例；
 - 决策：零样本现成模型不能达到 95% 证据核验目标，暂不接入；
   微调在原理上有必要，但 44 条独立数据不足，先扩充并人工复核，暂不启动训练；
+- ONNX fp32 离线部署检查：冷启动 10.3 s、热推理 P50 44.8 ms、RSS 1.67 GB、
+  模型 1.1 GB；离线加载通过，但缓存快照缺少 `LICENSE`，分发前必须补齐；
+  8 GB 内存机器只能作为可选组件懒加载；
 - 工具注意：`onnxruntime.quantization.quantize_dynamic` 在含中文的临时目录下
   会报 `model-inferred.onnx` 不存在；量化时把 `TEMP/TMP` 指到 ASCII 路径
   （如 `D:/ShiyuanData/tmp`），其余测试仍可用仓库 `.tmp`；
