@@ -83,4 +83,5 @@ python -m benchmarks.review_queue --merge D:/ShiyuanData/evals/review_v0_7/revie
 - 人工 Gold 仍为 0；模型复核不能替代人工确认；
 - 真实/独立留出集未达到 95% 精度；
 - 许可证未补齐，安装包分发未验证；
-- Embedded Provider 仅完成门禁、加载路径与性能验证，未接入生产调用链。
+- Embedded Provider 已接入 `knowledge_atoms.submit` 的晋升前检查，但当前无
+  生产模型，实际仍回退确定性；门禁、加载路径与性能验证已完成。
