@@ -159,9 +159,12 @@ python -m benchmarks.km_distill --task aligner \
   --teacher /content/km_a3 --train /content/km_v0_1.jsonl \
   --dev /content/km_v0_1.jsonl \
   --output /content/km_minilm_aligner --epochs 2 --batch 4 --grad-accum 8 \
-  --lr 2e-5 --max-length 192 \
+  --lr 2e-5 --max-length 192 --class-weights \
   --teacher-cache /content/teacher_probs_aligner.jsonl
 ```
+
+本地 aligner 蒸馏：无加权 Macro-F1 0.3403；类别加权后 0.4789（mismatch F1 0.6909，
+partial 仍 0），说明类别加权是必要项。
 
 注意：`km_distill` 目前只支持 CE + KL 蒸馏，不包含 hidden-state 对齐；若 student
 仍明显低于 teacher，应优先检查蒸馏轮数/学习率，而不是直接上 QAT。

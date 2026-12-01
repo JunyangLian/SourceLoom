@@ -293,7 +293,7 @@ frozen_test 无重叠，最终验收不受影响。后续重建数据时应先�
 | Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0；250 条盲审已备） | `km_import_qa_aligner.py`、3.3、3.4 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 未运行（4GB 显存不足，Colab 尚未执行） | 5.1、`km_t1/t2/a2c` 报告 |
-| MiniLM 蒸馏 | verifier 完成（dev 0.8174 / frozen 0.622，仍低于 T0）；aligner 失败（Macro-F1 0.3403，稀有类归零） | 5.3、5.17、`km_distill.py` |
+| MiniLM 蒸馏 | verifier 完成（dev 0.8174 / frozen 0.622，仍低于 T0）；aligner 类别加权后 Macro-F1 0.4789（partial 仍 0） | 5.3、5.17、`km_distill.py` |
 | ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均可生成但精度崩溃（0.51/0.53/0.35）；FP16 CPU 不可用 | 5.2、5.4 |
 | 困难负样本 | 首轮失败（dev 0.9010，insufficient F1 下降） | 5.5、`km_mine_hard_negatives.py` |
 
@@ -773,24 +773,26 @@ T2-v 的问题是一次性加了 1,400 条 supported，先验偏向正类。本�
   `km_v0_1_verbpair.jsonl`（只进 train）。
 - 报告：`km_t2p_frozen_v0_1.md`、`km_t2p_controlled_v0_1.md`。
 
-### 5.17 Aligner 蒸馏（失败）
+### 5.17 Aligner 蒸馏（无加权失败，类别加权救回）
 
 `km_distill` 扩展为 verifier/aligner 通用：teacher = aligner v3（mDeBERTa），
 student = MiniLM 107M，5 类，query–claim 输入；train 6,003 / dev 1,476，
-2 epoch，batch 2 × grad-accum 16，lr 2e-5，max_length 192，T=2.0，alpha=0.7，
-GPU fp16，耗时 1,178 s。
+2 epoch，lr 2e-5，max_length 192，T=2.0，alpha=0.7，GPU fp16。
 
 | 模型 | dev Acc | dev Macro-F1 | mismatch F1 | partial F1 |
 | --- | ---: | ---: | ---: | ---: |
 | Teacher（aligner v3） | 0.8439 | 0.4710 | 0.6557 | 0.0 |
 | 多任务 MiniLM | 0.8277 | 0.4534 | - | - |
-| **MiniLM 蒸馏** | 0.8388 | **0.3403** | **0.0** | **0.0** |
+| MiniLM 蒸馏（无加权） | 0.8388 | 0.3403 | 0.0 | 0.0 |
+| **MiniLM 蒸馏（类别加权）** | **0.8469** | **0.4789** | **0.6909** | **0.0** |
 
-- Accuracy 接近 teacher，但 Macro-F1 掉 0.13：6 条 partial 与 30 条 mismatch
-  全部被判成 direct/related，稀有类 F1 归零；
-- 原因是数据不平衡（train mismatch 152 / partial 24，dev 30 / 6）叠加当前
-  蒸馏只有 CE + KL，没有类别加权或过采样；
-- 该 student 不进入 ONNX/量化流程；下一步先做类别加权/过采样蒸馏再评估；
+- 无加权时 6 条 partial 与 30 条 mismatch 全部被判成 direct/related，Macro-F1 掉到
+  0.3403；打开 CE 逆频率加权（partial 50.0、mismatch 7.9、uncertain 1,200）后，
+  mismatch F1 升到 0.6909（略高于 teacher），Macro-F1 0.4789、Acc 0.8469，
+  耗时 211 s（batch 4 × accum 8）；
+- partial 仍为 0：train 只有 24 条、dev 只有 6 条；uncertain 全数据 0 条；
+- 结论：类别加权是 aligner 蒸馏的必要条件；student 可作为轻量研究候选，
+  但 partial/uncertain 仍需独立人工数据，不进入生产与 ONNX 流程；
 - 报告：`km_minilm_aligner_distill_v0_1.md`。
 
 ## 六、风险
@@ -834,8 +836,8 @@ T0 能保住 0.967 精度，但召回仅 0.672；同源 zhwiki 在 0.5 阈值 P 
 claim 只有 P 0.7727（95% 精度下召回 0.238）；单向逐字增强（T2-v）未采用，等量
 “逐字/近复制”对照（T2-p）把独立召回提到 0.429，dev 持平、frozen 略升，采纳为研究基线；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
-MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；aligner 蒸馏
-Macro-F1 只有 0.3403（稀有类归零）；ONNX fp32 408 MB，INT8 全部崩溃；域外 HANS
+MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；aligner 蒸馏无加权
+只有 0.3403，类别加权后 Macro-F1 0.4789（partial 仍 0）；ONNX fp32 408 MB，INT8 全部崩溃；域外 HANS
 （MIT，600 条）上 T0 与 T2-p 的 0.5 阈值精度都只有约 0.65；困难负样本两轮（随机段落、
 最大重叠）teacher 误判率仅 2.5% / 3.0%，
 首轮重训使 dev 降到 0.9010、insufficient F1 反而下降，第二轮不再重训。

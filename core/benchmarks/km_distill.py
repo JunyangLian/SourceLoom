@@ -80,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
                         default="D:/ShiyuanData/evals/km_v0_1/teacher_probs.jsonl")
     parser.add_argument("--teacher-batch", type=int, default=8,
                         help="teacher 打软标签的批大小，显存紧张时调小")
+    parser.add_argument("--class-weights", action="store_true",
+                        help="CE 按训练集逆频率加权，缓解 aligner 五类不均衡")
     args = parser.parse_args(argv)
 
     import torch
@@ -164,6 +166,15 @@ def main(argv: list[str] | None = None) -> int:
 
     temperature = args.temperature
     alpha = args.alpha
+    weights = None
+    if args.class_weights:
+        from collections import Counter
+
+        counts = Counter(record["label"] for record in train_records)
+        total = sum(counts.values())
+        weights = torch.tensor(
+            [total / (len(order) * counts.get(label, 1)) for label in order],
+            dtype=torch.float32)
 
     class DistillTrainer(Trainer):
         def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
@@ -171,7 +182,9 @@ def main(argv: list[str] | None = None) -> int:
             labels = inputs.pop("labels")
             outputs = model(**inputs)
             logits = outputs.logits.float()
-            ce = torch.nn.functional.cross_entropy(logits, labels)
+            weight = None if weights is None else weights.to(logits.device)
+            ce = torch.nn.functional.cross_entropy(logits, labels,
+                                                   weight=weight)
             log_probs = torch.nn.functional.log_softmax(
                 logits / temperature, dim=-1)
             soft = torch.nn.functional.softmax(
@@ -222,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
         "grad_accum": args.grad_accum, "lr": args.lr,
         "max_length": args.max_length, "temperature": temperature,
         "alpha": alpha, "seed": args.seed, "fp32": args.fp32,
+        "class_weights": None if weights is None else weights.tolist(),
         "duration_seconds": duration,
         "device": "cuda" if torch.cuda.is_available() else "cpu",
         "metrics": metrics,
