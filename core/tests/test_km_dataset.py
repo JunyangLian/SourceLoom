@@ -88,6 +88,54 @@ def test_import_review_converts_only_valid_rows(tmp_path):
     assert imported[0]["notes"] == "核对无误"
 
 
+def test_import_review_records_reviewer_id(tmp_path):
+    records = [_record(id="a1")]
+    csv_path = tmp_path / "review.csv"
+    csv_path.write_text(
+        "id,reviewer_id,reviewer_label,reviewer_note\n"
+        "a1,reviewer-01,supported,核对无误\n", encoding="utf-8")
+    out = tmp_path / "gold.jsonl"
+    km_dataset.import_review(csv_path, records, out, split="frozen_test")
+    assert km_dataset.load(out)[0]["annotator"] == "reviewer-01"
+
+
+def test_check_review_accepts_clean_packet(tmp_path):
+    records = [
+        _record(id="a1"),
+        _record(id="d1", split="development", doc_id="d2", family_id="f2",
+                premise="完全不同的原文。", claim="不同的陈述。"),
+    ]
+    out = tmp_path / "review.csv"
+    km_dataset.export_review(records, "development", out)
+    result = km_dataset.check_review(out, records)
+    assert result["rows"] == 1
+    assert result["ok"] is True
+    assert result["issues"] == []
+
+
+def test_check_review_flags_ids_and_train_overlap(tmp_path):
+    records = [
+        _record(id="a1"),
+        _record(id="d1", split="development", doc_id="d2", family_id="f2"),
+        _record(id="d2", split="development", doc_id="d3", family_id="f3",
+                premise="完全不同。", claim="不同陈述。"),
+    ]
+    csv_path = tmp_path / "review.csv"
+    csv_path.write_text(
+        "id,reviewer_id,reviewer_label,reviewer_note\n"
+        "d1,,,\n"
+        "d1,,,\n"
+        "d9,,,\n", encoding="utf-8")
+    result = km_dataset.check_review(csv_path, records)
+    assert result["duplicate_ids"] == ["d1"]
+    assert result["unknown_ids"] == ["d9"]
+    assert [row["id"] for row in result["overlaps"]] == ["d1"]
+    assert "duplicate_id:1" in result["issues"]
+    assert "unknown_id:1" in result["issues"]
+    assert "train_overlap:1" in result["issues"]
+    assert result["ok"] is False
+
+
 def test_export_review_stratified_sample_is_deterministic(tmp_path):
     labels = ["supported"] * 4 + ["contradicted"] * 4 + ["insufficient"] * 4
     records = [_record(id=f"a{index:02d}", label=label)

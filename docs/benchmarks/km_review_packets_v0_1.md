@@ -1,0 +1,37 @@
+# 人工审查包审计
+
+- 审查包为标签盲化 CSV：不含模型/原始标签，标签由人工填写；
+- 审计项：ID 是否存在、是否重复、是否来自 development、是否含增强样本、是否与 train 存在 40 字文本重叠；
+- 复现：`python -m benchmarks.km_dataset --check <data.jsonl> --check-review <csv...> --review-report <本文件>`；
+
+| 文件 | 行数 | 已填 | 任务 | 语言 | 隐藏标签 | 问题 |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `human_gold_review.csv` | 300 | 0 | {'verifier': 300} | {'zh': 146, 'en': 154} | {'supported': 123, 'contradicted': 126, 'insufficient': 51} | 无 |
+| `human_gold_review_aligner.csv` | 250 | 0 | {'aligner': 250} | {'zh': 138, 'en': 112} | {'constraint_mismatch': 30, 'direct_support': 108, 'related_only': 106, 'partial_support': 6} | 无 |
+
+## 明细
+
+### human_gold_review.csv
+
+- 来源：{'independent_claims_v0_7': 44, 'multi_nli': 154, 'zhwiki_deepseek': 102}；
+- 原始标注等级：{'rule_verified': 44, 'human_verified': 154, 'llm_verified': 102}；
+- 与 train 重叠：0 条
+
+### human_gold_review_aligner.csv
+
+- 来源：{'cmrc2018': 138, 'squad_v2': 112}；
+- 原始标注等级：{'rule_verified': 250}；
+- 与 train 重叠：0 条
+
+## 标注规则
+
+| 任务 | 合法标签（只能从 `allowed_labels` 中选） |
+| --- | --- |
+| verifier | ambiguous, contradicted, insufficient, supported |
+| aligner | constraint_mismatch, direct_support, partial_support, related_only, uncertain |
+
+## 说明
+
+- 隐藏标签分布只用于审计抽样覆盖，不能展示给标注者；
+- 与 train 重叠的条目必须剔除后再用于验收；
+- 本检查只读本地数据。

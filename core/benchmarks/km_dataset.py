@@ -181,8 +181,8 @@ def export_review(records: list[dict], split: str, out: Path,
         rows = _stratified_sample(rows, sample)
     out.parent.mkdir(parents=True, exist_ok=True)
     fields = ("id", "task", "language", "domain", "source", "premise",
-              "query", "claim", "allowed_labels", "reviewer_label",
-              "reviewer_note")
+              "query", "claim", "allowed_labels", "reviewer_id",
+              "reviewer_label", "reviewer_note")
     with out.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
@@ -193,7 +193,7 @@ def export_review(records: list[dict], split: str, out: Path,
                 "source": record["source"], "premise": record["premise"],
                 "query": record.get("query", ""), "claim": record["claim"],
                 "allowed_labels": "|".join(sorted(LABELS[record["task"]])),
-                "reviewer_label": "", "reviewer_note": "",
+                "reviewer_id": "", "reviewer_label": "", "reviewer_note": "",
             })
     return {"split": split, "rows": len(rows), "out": str(out)}
 
@@ -218,7 +218,8 @@ def import_review(csv_path: Path, records: list[dict], out: Path, *,
             updated.update({
                 "label": label, "split": split,
                 "provenance": "human_verified",
-                "annotator": "human_reviewer",
+                "annotator": (str(row.get("reviewer_id") or "").strip()
+                              or "human_reviewer"),
                 "notes": str(row.get("reviewer_note") or "")[:200],
                 "augmented": False, "parent_id": "",
             })
@@ -231,6 +232,143 @@ def import_review(csv_path: Path, records: list[dict], out: Path, *,
                              for record in imported) + "\n", encoding="utf-8")
     return {"rows": len(imported), "skipped": skipped, "split": split,
             "out": str(out)}
+
+
+def check_review(csv_path: Path, records: list[dict], *,
+                 size: int = 40) -> dict:
+    """审计人工审查包：ID 完整性、来源切分、与 train 的文本重叠。"""
+    from benchmarks import km_leak_check
+
+    by_id = {str(record.get("id")): record for record in records}
+    train_pool: set[bytes] = set()
+    for record in records:
+        if record.get("split") == "train":
+            train_pool |= km_leak_check.row_shingles(record, size)
+
+    with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    unknown: list[str] = []
+    resolved: list[dict] = []
+    for row in rows:
+        value = str(row.get("id") or "").strip()
+        if value in seen:
+            duplicates.append(value)
+            continue
+        seen.add(value)
+        record = by_id.get(value)
+        if record is None:
+            unknown.append(value)
+            continue
+        resolved.append(record)
+
+    overlaps = []
+    for record in resolved:
+        shared = (km_leak_check.row_shingles(record, size)
+                  & train_pool)
+        if shared:
+            overlaps.append({"id": record.get("id"),
+                             "task": record.get("task"),
+                             "shared_shingles": len(shared)})
+
+    filled = [row for row in rows
+              if str(row.get("reviewer_label") or "").strip()]
+    illegal = [str(row.get("id")) for row in filled
+               if str(row.get("reviewer_label")).strip()
+               not in LABELS.get(str(by_id.get(str(row.get("id")), {})
+                                     .get("task")), set())]
+
+    issues = []
+    if unknown:
+        issues.append(f"unknown_id:{len(unknown)}")
+    if duplicates:
+        issues.append(f"duplicate_id:{len(duplicates)}")
+    if overlaps:
+        issues.append(f"train_overlap:{len(overlaps)}")
+    not_development = sum(1 for record in resolved
+                          if record.get("split") != "development")
+    if not_development:
+        issues.append(f"not_development:{not_development}")
+    augmented = sum(1 for record in resolved if record.get("augmented"))
+    if augmented:
+        issues.append(f"augmented:{augmented}")
+    if illegal:
+        issues.append(f"illegal_reviewer_label:{len(illegal)}")
+    empty_premise = sum(1 for record in resolved
+                        if not str(record.get("premise") or "").strip())
+    if empty_premise:
+        issues.append(f"empty_premise:{empty_premise}")
+
+    return {
+        "path": str(csv_path),
+        "size": size,
+        "rows": len(rows),
+        "filled": len(filled),
+        "tasks": dict(Counter(str(record.get("task")) for record in resolved)),
+        "languages": dict(Counter(str(record.get("language"))
+                                 for record in resolved)),
+        "sources": dict(Counter(str(record.get("source"))
+                                for record in resolved)),
+        "gold_labels": dict(Counter(str(record.get("label"))
+                                    for record in resolved)),
+        "provenance": dict(Counter(str(record.get("provenance"))
+                                   for record in resolved)),
+        "unknown_ids": unknown,
+        "duplicate_ids": duplicates,
+        "overlaps": overlaps,
+        "illegal_reviewer_labels": illegal,
+        "issues": issues,
+        "ok": not issues,
+    }
+
+
+def _review_report(path: Path, results: list[dict]) -> None:
+    lines = [
+        "# 人工审查包审计",
+        "",
+        "- 审查包为标签盲化 CSV：不含模型/原始标签，标签由人工填写；",
+        "- 审计项：ID 是否存在、是否重复、是否来自 development、是否含增强样本、"
+        "是否与 train 存在 40 字文本重叠；",
+        "- 复现：`python -m benchmarks.km_dataset --check <data.jsonl> "
+        "--check-review <csv...> --review-report <本文件>`；",
+        "",
+        "| 文件 | 行数 | 已填 | 任务 | 语言 | 隐藏标签 | 问题 |",
+        "| --- | ---: | ---: | --- | --- | --- | --- |",
+    ]
+    for item in results:
+        lines.append(
+            f"| `{Path(item['path']).name}` | {item['rows']} | "
+            f"{item['filled']} | {item['tasks']} | {item['languages']} | "
+            f"{item['gold_labels']} | "
+            f"{', '.join(item['issues']) or '无'} |")
+    lines.extend(["", "## 明细", ""])
+    for item in results:
+        lines.extend([f"### {Path(item['path']).name}", ""])
+        lines.append(f"- 来源：{item['sources']}；")
+        lines.append(f"- 原始标注等级：{item['provenance']}；")
+        lines.append(f"- 与 train 重叠：{len(item['overlaps'])} 条")
+        for row in item["overlaps"][:20]:
+            lines.append(f"  - `{row['id']}` 共享 shingle {row['shared_shingles']}")
+        lines.append("")
+    lines.extend([
+        "## 标注规则",
+        "",
+        "| 任务 | 合法标签（只能从 `allowed_labels` 中选） |",
+        "| --- | --- |",
+        "| verifier | " + ", ".join(sorted(VERIFIER_LABELS)) + " |",
+        "| aligner | " + ", ".join(sorted(ALIGNER_LABELS)) + " |",
+        "",
+        "## 说明",
+        "",
+        "- 隐藏标签分布只用于审计抽样覆盖，不能展示给标注者；",
+        "- 与 train 重叠的条目必须剔除后再用于验收；",
+        "- 本检查只读本地数据。",
+        "",
+    ])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def _report(path: Path, manifest: dict) -> None:
@@ -301,11 +439,26 @@ def main(argv: list[str] | None = None) -> int:
                         default=None, help="只导出指定任务")
     parser.add_argument("--import-review", default="",
                         help="导入人工复核 CSV")
+    parser.add_argument("--check-review", nargs="+", default=[],
+                        help="审计人工审查包 CSV（需配合 --check 指定数据）")
+    parser.add_argument("--review-report", default="",
+                        help="人工审查包审计报告路径")
     parser.add_argument("--review-out", default="",
                         help="人工复核转出的 JSONL 路径")
     parser.add_argument("--out", default="")
     parser.add_argument("--report", default="")
     args = parser.parse_args(argv)
+    if args.check_review:
+        if not args.check:
+            print("--check-review 需要 --check <data.jsonl>", file=sys.stderr)
+            return 2
+        records = load(Path(args.check))
+        results = [check_review(Path(path), records)
+                   for path in args.check_review]
+        if args.review_report:
+            _review_report(Path(args.review_report), results)
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+        return 0 if all(item["ok"] for item in results) else 1
     if args.import_review:
         if not args.check or not args.review_out:
             print("--import-review 需要 --check 与 --review-out", file=sys.stderr)

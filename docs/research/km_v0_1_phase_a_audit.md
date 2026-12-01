@@ -183,17 +183,27 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 
 ### 3.4 人工冻结测试集准备（待人工标注）
 
-已用 `km_dataset --export-review --sample 300 --task verifier` 导出盲审 CSV：
-`D:/ShiyuanData/evals/km_v0_1/human_gold_review.csv`。
+盲审包已从 `km_v0_1_clean.jsonl`（已剔除 14 行跨 split 重叠）重新导出，
+verifier 与 aligner 各一份：
 
-- 抽样：development 中按（标签, 来源）轮转，300 条；
-- 覆盖：multi_nli 154 / zhwiki_deepseek 102 / controlled 44；中文 146 / 英文 154；
-- CSV 不含模型标签，只给 `allowed_labels`；复核后填写 `reviewer_label` 与 `reviewer_note`；
+| 文件 | 任务 | 行数 | 语言 | 来源 | 隐藏标签分布 |
+| --- | --- | ---: | --- | --- | --- |
+| `human_gold_review.csv` | verifier | 300 | zh 146 / en 154 | multi_nli 154、zhwiki_deepseek 102、controlled 44 | supported 123、contradicted 126、insufficient 51 |
+| `human_gold_review_aligner.csv` | aligner | 250 | zh 138 / en 112 | cmrc2018 138、squad_v2 112 | direct 108、related 106、mismatch 30、partial 6 |
+
+- 抽样：development 中按（标签, 来源）轮转，确定性（按 `id` 的 sha1 排序），
+  命令 `python -m benchmarks.km_dataset --check <clean.jsonl> --export-review <csv> --split development --task <task> --sample <n>`；
+- verifier 包的比例接近 dev 自然分布；aligner 包刻意纳入全部 6 条 `partial_support`
+  与 30 条 `constraint_mismatch`，稀有类被过采样，验收时须同时报告 micro 与 macro；
+- CSV 不含模型/原始标签，只给 `allowed_labels`；填写 `reviewer_id`、`reviewer_label`、
+  `reviewer_note`，`reviewer_id` 会写入回收后的 `annotator`，便于追溯与双人标注；
+- 包内条目全部来自 development、无增强样本，且与 train 的 40 字文本重叠为 0
+  （`--check-review` 审计，报告见 `docs/benchmarks/km_review_packets_v0_1.md`）；
 - 回收命令：
   `python -m benchmarks.km_dataset --check <data.jsonl> --import-review <filled.csv> --review-out <gold.jsonl> --split frozen_test`；
   只接受合法标签，写入 `human_verified`，空标签/未知 id 计入 skipped；
 - 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold；
-- 2026-12-01 复核状态：CSV 300 行，`reviewer_label` 全空，未含任何模型标签；
+- 2026-12-01 复核状态：两份 CSV 均未填写，`reviewer_label` 全空；
   `shiyuan.embedded.status()` 为 `not_configured`、`production_ready=False`。
 
 ### 3.5 域外测试集许可证审计（本轮未采用）
