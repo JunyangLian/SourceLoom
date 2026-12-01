@@ -85,7 +85,7 @@ def evaluate(records: list[dict], model, tokenizer, *, task: str,
 
 def run(path: Path, split: str, model_name: str, *, task: str = "verifier",
         batch_size: int = 16, max_length: int = 384,
-        cache: str = "D:/ShiyuanData/models") -> dict:
+        cache: str = "D:/ShiyuanData/models", device: str = "") -> dict:
     import torch
     from transformers import (AutoConfig, AutoModelForSequenceClassification,
                               AutoTokenizer)
@@ -101,7 +101,8 @@ def run(path: Path, split: str, model_name: str, *, task: str = "verifier",
     # 不覆盖原生分类头；T0 用 3 类 NLI 头，微调后 checkpoint 用 4 类头。
     model = AutoModelForSequenceClassification.from_pretrained(
         model_name, config=config, cache_dir=cache, local_files_only=True)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device(device or
+                          ("cuda" if torch.cuda.is_available() else "cpu"))
     model.to(device)
     started = time.perf_counter()
     metrics = evaluate(records, model, tokenizer, task=task,
@@ -160,13 +161,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--max-length", type=int, default=384)
     parser.add_argument("--cache", default="D:/ShiyuanData/models")
+    parser.add_argument("--device", choices=("", "cpu", "cuda"), default="")
     parser.add_argument("--json", default="")
     parser.add_argument("--report", default="")
     parser.add_argument("--title", default="")
     args = parser.parse_args(argv)
     result = run(Path(args.data), args.split, args.model, task=args.task,
                  batch_size=args.batch, max_length=args.max_length,
-                 cache=args.cache)
+                 cache=args.cache, device=args.device)
     if args.json:
         target = Path(args.json)
         target.parent.mkdir(parents=True, exist_ok=True)

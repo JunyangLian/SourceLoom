@@ -240,7 +240,7 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | C 困难负样本 | 失败（随机段落负例太容易） | 5.5 |
 | C 排序学习 | 完成（pairwise 0.9208 < 0.9305，mismatch 顺序更差） | 5.6 |
 | C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
-| C Aligner partial 扩展 | 失败（两次复训 partial F1 仍为 0） | 5.9 |
+| C Aligner partial 扩展 | 失败（数值规则与年份移除增强三次复训，partial F1 仍为 0） | 5.9、5.10 |
 | D ONNX/量化/CPU | fp32 完成；INT8 不可用；fp16 CPU 不支持 | 5.2、5.4 |
 | E Advisory 收益 | 失败（复核率 54.7%，旗标准确率 0.2759；门禁后 0.2） | 5.7 |
 | F 生产决策 | 完成：不进入生产 | 第八节 |
@@ -526,6 +526,27 @@ Advisory 旗标（确定性结论不变）：
   v4/v4b 仅保留指标，不进入任何链路；
 - 报告：本审计 §5.9；数据与重建见 `core/benchmarks/km_build_v0_1.py`。
 
+### 5.10 Aligner v5：年份移除 partial 增强（失败实验）
+
+做法：不新增规则标签，而是在 train 内把含年份的正确句去掉年份短语
+（“张三于2001年获得博士学位” → “张三获得博士学位”），生成同分布的 partial
+增强样本 78 条（`augmented=True`）；数据 7,567 条（partial 108，train 102 / dev 6），
+复用 v3 的 LoRA 超参训练 1 epoch。
+
+| 模型 | dev Accuracy / Macro-F1 | partial F1 | mismatch F1 | direct P / R |
+| --- | ---: | ---: | ---: | ---: |
+| v3（基线） | **0.8439 / 0.4710** | 0 | **0.6557** | 0.7963 / 0.9061 |
+| v5（年份移除增强） | 0.7961 / 0.3224 | 0 | 0 | 0.7061 / 0.9318 |
+
+- checkpoint-380 在 CPU 上完成 dev 评测（184.7 s）；partial 与 mismatch 再次全为 0，
+  模型退化为 direct / related 二分类；
+- 与 5.9 的数值规则扩展结论一致：给 aligner 增加 partial 监督会挤掉 mismatch，
+  即使增强样本由同一条年份规则派生、语义上更一致；
+- 已回退增强与数据（aligner 恢复 7,489 条、partial 30），v5 只保留指标；
+- 结论：partial / uncertain 不能靠规则或规则派生增强解决，需要独立人工标注，
+  或改变模型输入（把 premise / 约束显式编码，而不是只给 query–claim）。
+- 报告：`docs/benchmarks/km_a2e_dev_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -546,8 +567,8 @@ Advisory 旗标（确定性结论不变）：
   完全相同的引文判为 contradicted（Accuracy 0.6038），低于零样本 mDeBERTa 的 0.8868；
   Advisory 复核率 54.7%、旗标准确率 0.2759，暂不接入；
 - **partial 规则不可扩展**：把 partial 从年份扩到任意数字后，两次复训的 partial F1 仍为 0，
-  mismatch 从 0.6557 降到 0.58/0，说明该规则与 direct/mismatch 冲突，已回退；
-  partial/uncertain 需要人工或更可控的构造。
+  mismatch 从 0.6557 降到 0.58/0；改用“年份移除”同分布增强（v5）后 partial 仍为 0、
+  mismatch 也为 0；三次尝试均回退，partial/uncertain 需要人工标注或显式约束输入。
 
 ## 七、结论
 
@@ -560,9 +581,10 @@ INT8 全部崩溃；困难负样本首轮使 dev 降到 0.9010，insufficient F1
 Phase C 的 LTR 在多数类顺序上有提升，但把 constraint_mismatch 排到 related 之后，
 总体 pairwise 0.9208 低于 aligner v3 的 0.9305；多任务消融中共享编码器同时优于两个
 单任务（verifier 0.6184 / aligner 0.4534 Macro-F1，训练耗时约为两次单任务之和的 43%），
-但 verifier 提升很小，仍低于 mDeBERTa；扩展 partial 数值规则的两次复训均失败
-（partial F1 仍为 0，mismatch 下降），已回退；Phase E 的 Advisory 实验在真实语料上暴露
-T2 的数值/表格回退（0.6038 对零样本 0.8868），复核代价 54.7% 且旗标准确率 0.28，不建议接入。
+但 verifier 提升很小，仍低于 mDeBERTa；扩展 partial 数值规则的两次复训、以及
+“年份移除”同分布增强（v5）均失败（partial F1 仍为 0，mismatch 下降），已回退；Phase E 的
+Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对零样本 0.8868），
+复核代价 54.7% 且旗标准确率 0.28，不建议接入。
 **人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
 下一步：完成 300 条盲审标注、人工抽检 aligner 标签、补 partial/uncertain/域外样本，
 用约束冲突构造真正的困难负例，先解决数值/表格型证据的输入表示，并在 Colab 跑 T3、
