@@ -63,6 +63,26 @@ def best_threshold(labels: list[int], probs: list[float],
     return best
 
 
+def margin_sweep(dev_labels: list[int], dev_probs: list[float],
+                 frozen_labels: list[int], frozen_probs: list[float],
+                 targets: tuple[float, ...] = (0.95, 0.96, 0.97, 0.98, 0.99)
+                 ) -> list[dict]:
+    """dev 上按不同精度目标选阈值，再看 frozen 的精度/召回。
+
+    用于回答：为了跨 split 保住 95% 精度，dev 端需要预留多少精度余量。
+    """
+    rows = []
+    for target in targets:
+        best = best_threshold(dev_labels, dev_probs, target)
+        rows.append({
+            "target": target,
+            "dev": best,
+            "frozen": (binary_metrics(frozen_labels, frozen_probs,
+                                      best["threshold"]) if best else None),
+        })
+    return rows
+
+
 def _supported_index(model, order: list[str]) -> int:
     """返回模型原始 logits 中对应 `supported` 的下标。"""
     mapping = km_eval._prediction_map(model, order)
@@ -162,12 +182,14 @@ def run(data: Path, model_name: str, *, splits: tuple[str, ...],
         }
     if "development" in collected and "frozen_test" in collected:
         labels, probs = collected["frozen_test"]
+        dev_labels, dev_probs = collected["development"]
         dev_best = result["splits"]["development"]["best"]
         result["transfer"] = {
             "dev_best_threshold": dev_best["threshold"] if dev_best else None,
             "frozen_at_dev_best": binary_metrics(
                 labels, probs, dev_best["threshold"]) if dev_best else None,
             "frozen_at_target": binary_metrics(labels, probs, target),
+            "margins": margin_sweep(dev_labels, dev_probs, labels, probs),
         }
     return result
 
@@ -232,11 +254,31 @@ def _report(path: Path, result: dict) -> None:
         lines.append(
             f"- 直接用阈值 {fixed['threshold']}：Precision {fixed['precision']}，"
             f"Recall {fixed['recall']}，F1 {fixed['f1']}。")
+        margins = transfer.get("margins") or []
+        if margins:
+            lines.extend([
+                "",
+                "### 精度余量扫描（dev 目标精度 → frozen）",
+                "",
+                "| dev 目标精度 | dev 阈值 | dev P / R | frozen P / R |",
+                "| ---: | ---: | --- | --- |",
+            ])
+            for row in margins:
+                dev, frozen = row["dev"], row["frozen"]
+                if not dev:
+                    lines.append(f"| {row['target']} | 不可达 | - | - |")
+                    continue
+                frozen_text = (f"{frozen['precision']} / {frozen['recall']}"
+                               if frozen else "-")
+                lines.append(
+                    f"| {row['target']} | {dev['threshold']:.4f} | "
+                    f"{dev['precision']} / {dev['recall']} | {frozen_text} |")
         lines.append("")
     lines.extend([
         "## 说明",
         "",
         "- in-sample 扫描会高估阈值表现；泛化阈值必须在 development 调、在人工冻结集验收；",
+        "- 精度余量表说明“dev 端要多保守才能跨 split 保住 0.95”，不是调参结果；",
         "- 标签不是人工 Gold 时，本表只说明模型/数据上限，不能作为生产准入证据；",
         "- 若不可达或召回过低，应回退确定性规则，而不是降低 Precision 门槛。",
         "",
