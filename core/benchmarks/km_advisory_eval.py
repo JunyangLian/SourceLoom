@@ -204,19 +204,27 @@ def _report(path: Path, result: dict) -> None:
         "",
     ])
     gated = result["gated"]["test"]
+    score = gated["scores"]["verifier_advisory"]
+    adv = gated["advisory"]
+    beneficial = (adv["flag_precision"] >= 0.8
+                  and score["accuracy"] >= 0.9
+                  and adv["error_coverage"] >= 0.9)
+    verdict = ("该小样本上门禁后 Advisory 有正收益（错误覆盖完整、旗标准确率高、"
+               "复核率低），但样本量小且非人工 Gold，不能据此接入；"
+               if beneficial else
+               "门禁也无法让 Advisory 变得划算；")
     lines.append(
         f"- 内容门禁排除 {gated['excluded']}/{result['audit']['test']['pairs']} "
         f"测试对；保留的 {gated['pairs']} 对自然语言证据上，模型 Acc "
-        f"{gated['scores']['verifier_advisory']['accuracy']}、"
-        f"旗标准确率 {gated['advisory']['flag_precision']}，"
-        "门禁也无法让 Advisory 变得划算；")
+        f"{score['accuracy']}、旗标准确率 {adv['flag_precision']}、"
+        f"复核率 {adv['review_rate']}，{verdict}")
     lines.extend([
         "- 本实验只验证“Advisory 是否值得接入”，不改变 `embedded` 门禁：",
         "  模型仍未达到 Precision ≥ 0.95、未完成人工 Gold，生产链路必须回退确定性能力；",
         "- 正例来自 Gold Atom 的原文引文（与引文相同或互为子串），负例是规则变异，",
         "  两者都不是人工 Gold；指标只说明对“明显改写”的拒绝能力；",
         "- 错误覆盖率分母是确定性规则在测试集上的错误数，样本量小，波动大；",
-        "- 旗标准确率低意味着人工负担高，不能只看覆盖率；",
+        "- 旗标准确率低时人工负担高，不能只看覆盖率；",
         "- 真实语料仅本地推理，未上传外部服务。",
         "",
     ])
