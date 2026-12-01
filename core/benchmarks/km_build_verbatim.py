@@ -28,18 +28,40 @@ if str(ROOT) not in sys.path:
 from benchmarks import km_dataset  # noqa: E402
 
 PUNCT = re.compile(r"[\s，。；：、！？,.;:!?·—…\"'“”‘’（）()《》【】]")
+NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
 def _norm(text: str) -> str:
     return PUNCT.sub("", text or "")
 
 
+def _mutate_number(claim: str) -> str | None:
+    """把 claim 中第一个数字 +1，用于构造“同句近复制”的 contradicted 对照。"""
+    match = NUMBER.search(claim)
+    if match is None:
+        return None
+    try:
+        number = float(match.group(0).replace(",", ""))
+    except ValueError:
+        return None
+    replacement = (str(int(number + 1)) if number.is_integer()
+                   else str(round(number + 1, 4)))
+    changed = claim[:match.start()] + replacement + claim[match.end():]
+    return changed if changed != claim else None
+
+
 def _sort_key(record: dict) -> str:
     return hashlib.sha1(str(record["id"]).encode("utf-8")).hexdigest()
 
 
-def convert(records: list[dict], limits: dict[str, int]) -> tuple[list[dict], dict]:
-    """按语言限量抽取 direct_support，转成 verifier 逐字支持样本。"""
+def convert(records: list[dict], limits: dict[str, int],
+            paired_contradicted: bool = False, require_pair: bool = False
+            ) -> tuple[list[dict], dict]:
+    """按语言限量抽取 direct_support，转成 verifier 逐字支持样本。
+
+    `paired_contradicted=True` 时，对每个含数字的正例再生成一条“只改一个数字”的
+    contradicted 对照，避免单向增加 supported 造成先验偏移。
+    """
     buckets: dict[str, list[dict]] = {}
     for record in records:
         if (record.get("task") != "aligner" or record.get("split") != "train"
@@ -54,10 +76,10 @@ def convert(records: list[dict], limits: dict[str, int]) -> tuple[list[dict], di
     for language, rows in buckets.items():
         rows.sort(key=_sort_key)
         picked = rows[:limits.get(language, 0)]
-        stats[language] = {"available": len(rows), "picked": len(picked)}
+        stats[language] = {"available": len(rows), "picked": len(picked),
+                           "supported": 0, "contradicted": 0}
         for record in picked:
-            output.append({
-                "id": "verb_" + str(record["id"]),
+            base = {
                 "task": "verifier",
                 "language": record.get("language", ""),
                 "domain": record.get("domain", ""),
@@ -75,7 +97,21 @@ def convert(records: list[dict], limits: dict[str, int]) -> tuple[list[dict], di
                 "notes": "claim_is_substring",
                 "augmented": True,
                 "parent_id": record["id"],
+            }
+            changed = (_mutate_number(record["claim"])
+                       if paired_contradicted else None)
+            if require_pair and changed is None:
+                continue
+            output.append({"id": "verb_" + str(record["id"]), **base})
+            stats[language]["supported"] += 1
+            if changed is None:
+                continue
+            output.append({
+                "id": "verbc_" + str(record["id"]),
+                **{**base, "claim": changed, "label": "contradicted",
+                   "notes": "verbatim_mutation:number"},
             })
+            stats[language]["contradicted"] += 1
     return output, stats
 
 
@@ -87,6 +123,10 @@ def main(argv: list[str] | None = None) -> int:
                         default="D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl")
     parser.add_argument("--limit-zh", type=int, default=1000)
     parser.add_argument("--limit-en", type=int, default=400)
+    parser.add_argument("--paired-contradicted", action="store_true",
+                        help="为含数字的正例生成同句改数字的 contradicted 对照")
+    parser.add_argument("--require-pair", action="store_true",
+                        help="只保留能生成 contradicted 对照的正例，保证等量")
     parser.add_argument("--out",
                         default="D:/ShiyuanData/evals/km_v0_1/verbatim_support.jsonl")
     parser.add_argument("--merged-out", default="")
@@ -94,7 +134,9 @@ def main(argv: list[str] | None = None) -> int:
     rows = [json.loads(line) for line in
             Path(args.aligner).read_text(encoding="utf-8").splitlines()
             if line.strip()]
-    records, stats = convert(rows, {"zh": args.limit_zh, "en": args.limit_en})
+    records, stats = convert(rows, {"zh": args.limit_zh, "en": args.limit_en},
+                             paired_contradicted=args.paired_contradicted,
+                             require_pair=args.require_pair)
     for record in records:
         errors = km_dataset.validate_record(record)
         if errors:

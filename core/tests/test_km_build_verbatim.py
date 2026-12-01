@@ -23,7 +23,8 @@ def test_convert_keeps_only_substring_direct_support():
     ]
     records, stats = verbatim.convert(rows, {"zh": 5})
     assert [record["parent_id"] for record in records] == ["a1"]
-    assert stats["zh"] == {"available": 1, "picked": 1}
+    assert stats["zh"] == {"available": 1, "picked": 1, "supported": 1,
+                           "contradicted": 0}
     record = records[0]
     assert record["task"] == "verifier"
     assert record["label"] == "supported"
@@ -37,4 +38,34 @@ def test_convert_respects_language_limits():
                      "句子内容。") for index in range(5)]
     records, stats = verbatim.convert(rows, {"zh": 2, "en": 1})
     assert len(records) == 2
-    assert stats["zh"] == {"available": 5, "picked": 2}
+    assert stats["zh"] == {"available": 5, "picked": 2, "supported": 2,
+                           "contradicted": 0}
+
+
+def test_require_pair_drops_claims_without_numbers():
+    rows = [
+        _aligner("a1", "zh", "direct_support", "张三于2001年获得博士学位。",
+                 "张三于2001年获得博士学位。"),
+        _aligner("a2", "zh", "direct_support", "张三获得博士学位。",
+                 "张三获得博士学位。"),
+    ]
+    records, stats = verbatim.convert(rows, {"zh": 5},
+                                      paired_contradicted=True,
+                                      require_pair=True)
+    assert len(records) == 2
+    assert stats["zh"]["supported"] == 1
+    assert stats["zh"]["contradicted"] == 1
+
+
+def test_paired_contradicted_mutates_one_number():
+    premise = "张三于2001年获得博士学位。"
+    claim = "张三于2001年获得博士学位。"
+    rows = [_aligner("a1", "zh", "direct_support", premise, claim)]
+    records, stats = verbatim.convert(rows, {"zh": 1},
+                                      paired_contradicted=True)
+    assert len(records) == 2
+    assert records[0]["label"] == "supported"
+    assert records[1]["label"] == "contradicted"
+    assert records[1]["claim"] == "张三于2002年获得博士学位。"
+    assert stats["zh"]["contradicted"] == 1
+    assert km_dataset.validate_record(records[1]) == []
