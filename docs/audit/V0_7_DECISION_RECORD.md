@@ -8,7 +8,7 @@
 | 决策 | 结论 | 依据 |
 | --- | --- | --- |
 | 现成模型直接接入生产 | **不接入** | 零样本 mDeBERTa 真实语料 Precision 0.7931，独立 44 条 0.6897；语义诊断集 0.5882 |
-| 启动 SourceLoom-KM 正式训练 | **暂不启动** | 合成数据 100 步微调仅带来有限真实迁移，且缺人工复核与许可证 |
+| 启动 SourceLoom-KM 正式训练 | **暂不启动** | 合成数据 100 步微调仅带来有限真实迁移；模型复核已完成但非人工 Gold；许可证缺失 |
 | 继续保留 LoRA 探针线 | **保留** | 独立 44 条 Acc 0.7727→0.9091，未重合 12 条 0.75→0.8333，真实误支持 6→5 |
 | 用阈值换 95% 精度 | **不做** | margin 0.94 时真实测试 Recall 0.1304，拒绝约 87% 支持证据 |
 | 规则 + NLI 组合作为生产门禁 | **不做** | 真实测试 1.0 是数字/年份负例构造偏差；独立 44 为 P 1.0 / R 0.9048，仍非人工 Gold |
@@ -41,6 +41,7 @@ Precision < 0.95 或校验和不一致的包。
 | 阈值校准 | margin 0.94 → 测试 P 1.0 / R 0.1304 | [`threshold_calibration_v0_7.md`](../benchmarks/threshold_calibration_v0_7.md) |
 | 内嵌门禁与打包 | `production_ready=false`，原因逐项可查 | [`embedded_gate_v0_7.md`](../benchmarks/embedded_gate_v0_7.md) |
 | 打包推理路径 | 冷加载 11.96 s，热 P50 92.9 ms，一致率 1.0 | [`embedded_provider_v0_7.md`](../benchmarks/embedded_provider_v0_7.md) |
+| DeepSeek 模型复核 | 84/84，83 条一致，1 条模型算术误判；非人工 Gold | [`deepseek_review_v0_7.md`](../benchmarks/deepseek_review_v0_7.md) |
 
 ## 四、复现入口
 
@@ -65,9 +66,19 @@ python -m benchmarks.review_queue --check
 python -m benchmarks.review_queue --merge D:/ShiyuanData/evals/review_v0_7/reviewed.jsonl
 ```
 
-## 五、明确未完成
+## 五、复核结果（2026-12-01）
 
-- 人工复核 84 条仍为 0 完成；
+按用户要求，用火山方舟 `deepseek-v4-1-flash-261017` 对 84 条队列做模型复核：
+
+- 完成 84/84，0 API 错误；
+- 与构造标签一致 83/84；唯一不一致为 `rev_063`
+  “项目剩余预算为 537 万元”：原文合同金额 860 万、累计支出 323 万，
+  537 正确，DeepSeek 误以为原文没有预算总额；
+- 标注状态 `llm_verified`，**不是人工 Gold**，不改变 `human_gold` 门禁。
+
+## 六、明确未完成
+
+- 人工 Gold 仍为 0；模型复核不能替代人工确认；
 - 真实/独立留出集未达到 95% 精度；
 - 许可证未补齐，安装包分发未验证；
 - Embedded Provider 仅完成门禁、加载路径与性能验证，未接入生产调用链。

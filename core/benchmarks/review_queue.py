@@ -82,17 +82,18 @@ def write_queue(target: Path, rows: list[dict]) -> dict:
     return manifest
 
 
-def _read(target: Path) -> tuple[list[dict], dict]:
+def _read(target: Path, csv_name: str = "claims_review.csv"
+          ) -> tuple[list[dict], dict]:
     manifest = json.loads((target / "manifest.json").read_text(
         encoding="utf-8"))
-    with (target / "claims_review.csv").open(
+    with (target / csv_name).open(
             encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))
     return rows, manifest
 
 
-def check_queue(target: Path) -> dict:
-    rows, manifest = _read(target)
+def check_queue(target: Path, csv_name: str = "claims_review.csv") -> dict:
+    rows, manifest = _read(target, csv_name)
     invalid = [row["id"] for row in rows
                if row.get("reviewer_label", "") not in ("", "0", "1")]
     completed = [row for row in rows if row.get("reviewer_label", "") in ("0", "1")]
@@ -113,8 +114,9 @@ def check_queue(target: Path) -> dict:
     }
 
 
-def merge_queue(target: Path, out: Path) -> dict:
-    rows, _ = _read(target)
+def merge_queue(target: Path, out: Path,
+                csv_name: str = "claims_review.csv") -> dict:
+    rows, _ = _read(target, csv_name)
     completed = [row for row in rows
                  if row.get("reviewer_label", "") in ("0", "1")]
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -135,16 +137,19 @@ def main(argv: list[str] | None = None) -> int:
                         default="D:/ShiyuanData/evals/synthetic_v0_7/dev.jsonl")
     parser.add_argument("--sample", type=int, default=40)
     parser.add_argument("--seed", type=int, default=20261130)
+    parser.add_argument("--csv", default="claims_review.csv",
+                        help="指定复核 CSV（如 claims_review_deepseek.csv）")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--merge", default="",
                         help="复核完成后输出 JSONL 路径")
     args = parser.parse_args(argv)
     target = Path(args.out)
     if args.check:
-        print(json.dumps(check_queue(target), ensure_ascii=False, indent=2))
+        print(json.dumps(check_queue(target, args.csv),
+                         ensure_ascii=False, indent=2))
         return 0
     if args.merge:
-        print(json.dumps(merge_queue(target, Path(args.merge)),
+        print(json.dumps(merge_queue(target, Path(args.merge), args.csv),
                          ensure_ascii=False, indent=2))
         return 0
     rows = build_rows(synthetic_path=Path(args.synthetic),

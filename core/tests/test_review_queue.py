@@ -50,8 +50,15 @@ def test_check_and_merge_after_partial_review(tmp_path):
     assert after["remaining"] == 43
     assert after["disagreements_with_proposed"] == 3
 
+    renamed = target / "claims_review_deepseek.csv"
+    path.rename(renamed)
+    custom = review_queue.check_queue(target, "claims_review_deepseek.csv")
+    assert custom["completed"] == 3
+    assert custom["sha256_matches"]
+
     merged = tmp_path / "reviewed.jsonl"
-    result = review_queue.merge_queue(target, merged)
+    result = review_queue.merge_queue(target, merged,
+                                      "claims_review_deepseek.csv")
     assert result["written"] == 3
     labels = [json.loads(line)["label"] for line in
               merged.read_text(encoding="utf-8").splitlines()]

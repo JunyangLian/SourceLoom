@@ -9,7 +9,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**402 passed / 3 deselected（共 405）**；
+- 后端测试：**404 passed / 3 deselected（共 407）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -127,8 +127,9 @@
   Precision 0.8214、无人工 Gold），`load_verifier()` 不加载，回退确定性；
   打包推理路径冷加载 11.96 s、热 P50 92.9 ms，与合并 ONNX 一致率 1.0；
 - 复核队列：`D:/ShiyuanData/evals/review_v0_7/claims_review.csv`
-  （独立 44 + 合成抽样 40，共 84；当前 0 完成）；`review_queue --check/--merge`
-  可校验并合并；复核完成前不得训练或宣称人工质量；
+  （独立 44 + 合成抽样 40，共 84）；已用 DeepSeek Flash 完成模型复核 84/84，
+  83 条与构造一致；唯一分歧 `rev_063` 是模型算术错误（860−323=537 正确）；
+  标注为 `llm_verified`，**不是人工 Gold**，`human_gold` 门禁仍未满足；
 - 工具注意：`onnxruntime.quantization.quantize_dynamic` 在含中文的临时目录下
   会报 `model-inferred.onnx` 不存在；量化时把 `TEMP/TMP` 指到 ASCII 路径
   （如 `D:/ShiyuanData/tmp`），其余测试仍可用仓库 `.tmp`；
