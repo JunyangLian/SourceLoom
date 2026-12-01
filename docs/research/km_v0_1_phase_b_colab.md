@@ -169,6 +169,25 @@ partial 仍 0），说明类别加权是必要项。
 注意：`km_distill` 目前只支持 CE + KL 蒸馏，不包含 hidden-state 对齐；若 student
 仍明显低于 teacher，应优先检查蒸馏轮数/学习率，而不是直接上 QAT。
 
+### 6.3 Aligner 排序学习（LTR，Phase C）
+
+同一 query 下给候选 claim 排序；标签序 direct 3 > partial 2 > related 1 >
+mismatch 0。`--pair-weights --weight-mode boost` 只提升稀有标签对权重，不压低多数对。
+
+```bash
+python -m benchmarks.km_rank \
+  --data /content/km_v0_1.jsonl --cache /content/hf \
+  --epochs 2 --groups-per-step 8 --lr 2e-5 --max-length 128 \
+  --pair-weights --weight-mode boost --device cuda \
+  --output /content/km_ranker --json /content/ranker.json \
+  --report /content/ranker.md
+```
+
+本地结果（CPU，规则标签 dev 567 组）：pairwise 0.9402、NDCG@3 0.9841、
+direct>related 0.9464、related>mismatch 0.7692，全面不低于 aligner v3 的期望分数
+（0.9305 / 0.981 / 0.9357 / 0.7692）；`balance` 模式会把多数对压低，不要使用。
+仍缺人工 Gold 与 aligner 冻结集，不能据此进入生产。
+
 ### 7. 训练后评测
 
 ```bash
