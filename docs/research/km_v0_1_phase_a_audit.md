@@ -225,12 +225,25 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（已导出 300 条盲审 CSV，待人工标注） | `human_gold_review.csv`、3.4 |
-| Aligner 数据 | 部分完成（7,489 条，4 类，rule_verified） | `km_import_qa_aligner.py`、3.3 |
+| Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0） | `km_import_qa_aligner.py`、3.3 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
-| Colab 全参数训练 | verifier T1/T2 完成；aligner v3 仅 4 类；T3 未运行（4GB 不足） | 5.1、`km_t1/t2/a2c` 报告 |
+| T1/T2/T3 | T1/T2 本地完成；T3 未运行（4GB 显存不足，Colab 尚未执行） | 5.1、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | 完成（dev 0.8174 / frozen 0.622，仍低于 T0） | 5.3、`km_distill.py` |
-| ONNX / INT8 | fp32 可用；INT8 全部崩溃；FP16 CPU 不可用 | 5.2、5.4 |
+| ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均崩溃；FP16 CPU 不可用 | 5.2、5.4 |
 | 困难负样本 | 首轮失败（dev 0.9010，insufficient F1 下降） | 5.5、`km_mine_hard_negatives.py` |
+
+### 4.1 Phase B–F 状态（2026-12-01）
+
+| 阶段 | 状态 | 证据 |
+| --- | --- | --- |
+| B T3 全参数 | 未执行（本机 4GB，Colab 需用户运行） | 5.1、`km_v0_1_phase_b_colab.md` |
+| C 困难负样本 | 失败（随机段落负例太容易） | 5.5 |
+| C 排序学习 | 完成（pairwise 0.9208 < 0.9305，mismatch 顺序更差） | 5.6 |
+| C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
+| C Aligner partial 扩展 | 失败（两次复训 partial F1 仍为 0） | 5.9 |
+| D ONNX/量化/CPU | fp32 完成；INT8 不可用；fp16 CPU 不支持 | 5.2、5.4 |
+| E Advisory 收益 | 失败（复核率 54.7%，旗标准确率 0.2759；门禁后 0.2） | 5.7 |
+| F 生产决策 | 完成：不进入生产 | 第八节 |
 
 ## 五、Phase B 计划（数据达标后执行）
 
@@ -249,7 +262,8 @@ Phase B 入口已交付：
 - `docs/research/km_v0_1_phase_b_colab.md`：Colab 环境、数据、Verifier/Aligner 的 T0–T3 命令与记录要求；
 - 本地 smoke：verifier 与 aligner 各用 16 train / 8 dev、冻结 Encoder、2 步跑通
   （aligner 新建 5 类头）；**smoke 指标不作为训练效果**。
-- 正式 T3 全参数训练尚未运行（本地 GPU 被 GRPO 占用；等待 Colab 或空闲 GPU）。
+- 正式 T3 全参数训练尚未运行：本机 RTX 3050 Ti 4GB 无法容纳 mDeBERTa 全参数训练
+  （fp32 权重 + 梯度 + 优化器已超 4GB，8-bit 优化器仍不足）；需 Colab 或空闲的大显存 GPU。
 
 ### 5.1 本地 T1/T2 与 Aligner T2 结果（RTX 3050 Ti 4GB，2026-12-01）
 

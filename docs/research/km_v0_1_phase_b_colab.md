@@ -2,11 +2,13 @@
 
 > 目的：在 Colab GPU 上跑 Verifier 与 Aligner 的 T1/T2/T3 对照，不在本地伪造训练结果。  
 > 数据：`D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl`（14,573 条；verifier 7,084 / aligner 7,489；含公开 NLI 人工标签、中文维基 `llm_verified` 与 CMRC/SQuAD2 规则标签）。  
-> 脚本：`core/benchmarks/km_train.py`、`km_eval.py`、`km_dataset.py`。
+> 脚本：`core/benchmarks/km_train.py`、`km_eval.py`、`km_dataset.py`。  
+> 可直接在 Colab 打开的入口：`docs/research/km_v0_1_colab_runbook.ipynb`（**尚未执行**）。
 
 ## 一、训练前检查
 
-- 数据 SHA256 见 `docs/benchmarks/km_data_v0_1.md`；
+- 上传前先记录数据哈希（`sha256sum km_v0_1.jsonl` 或 `Get-FileHash`），并把哈希写进训练记录；
+- 数据清单见 `docs/benchmarks/km_data_v0_1.md`；
 - 44 条中文独立集只是 development 诊断，不能当最终盲测；
 - frozen_test 是 SNLI 原始人工标签（英文），不是 SourceLoom 专项人工 Gold；
 - 不上传任何用户私人文件；只上传合成/公开许可数据与本仓库脚本。
