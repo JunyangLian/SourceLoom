@@ -29,6 +29,23 @@ from benchmarks import evidence_verification_eval as base  # noqa: E402
 LABEL_NAMES = ("supported", "contradicted", "insufficient", "ambiguous")
 
 
+def is_numeric_dump(text: str, threshold: float = 0.5) -> bool:
+    """数字/分隔符占比过半的表格转储：NLI 没有语义，应交给确定性规则。"""
+    stripped = "".join((text or "").split())
+    if not stripped:
+        return True
+    marked = sum(1 for char in stripped
+                 if char.isdigit() or char in "|.,%-_/:()[]")
+    return marked / len(stripped) > threshold
+
+
+def _gated(pairs: list[dict], rows: list[dict]) -> tuple[list, list]:
+    kept = [(pair, row) for pair, row in zip(pairs, rows)
+            if not is_numeric_dump(pair.quote)
+            and not is_numeric_dump(pair.statement)]
+    return [pair for pair, _ in kept], [row for _, row in kept]
+
+
 def advisory_summary(pairs: list[base.Pair], det_rows: list[dict],
                      model_rows: list[dict]) -> dict:
     """确定性结论不变，只统计模型异议旗标的收益与负担。"""
@@ -155,6 +172,23 @@ def _report(path: Path, result: dict) -> None:
             f"{item['review_rate']} |")
     lines.extend([
         "",
+        "## 内容门禁：数字/分隔符占比 > 50% 的证据对不交给模型",
+        "",
+        "| 数据 | 保留 / 排除 | 模型 Acc | 确定性错误 | 旗标 | 有效告警 | 误导 | 错误覆盖率 | 旗标准确率 | 复核率 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for split in ("dev", "test"):
+        item = result["gated"][split]
+        adv = item["advisory"]
+        score = item["scores"]["verifier_advisory"]
+        lines.append(
+            f"| {split} | {item['pairs']} / {item['excluded']} | "
+            f"{score['accuracy']} | {adv['deterministic_errors']} | "
+            f"{adv['flags']} | {adv['informative_flags']} | "
+            f"{adv['misleading_flags']} | {adv['error_coverage']} | "
+            f"{adv['flag_precision']} | {adv['review_rate']} |")
+    lines.extend([
+        "",
         "## 测试集各类变异的误判（模型直接判断，阈值 "
         f"{result['threshold']}）",
         "",
@@ -168,6 +202,15 @@ def _report(path: Path, result: dict) -> None:
         "",
         "## 结论与限制",
         "",
+    ])
+    gated = result["gated"]["test"]
+    lines.append(
+        f"- 内容门禁排除 {gated['excluded']}/{result['audit']['test']['pairs']} "
+        f"测试对；保留的 {gated['pairs']} 对自然语言证据上，模型 Acc "
+        f"{gated['scores']['verifier_advisory']['accuracy']}、"
+        f"旗标准确率 {gated['advisory']['flag_precision']}，"
+        "门禁也无法让 Advisory 变得划算；")
+    lines.extend([
         "- 本实验只验证“Advisory 是否值得接入”，不改变 `embedded` 门禁：",
         "  模型仍未达到 Precision ≥ 0.95、未完成人工 Gold，生产链路必须回退确定性能力；",
         "- 正例来自 Gold Atom 的原文引文（与引文相同或互为子串），负例是规则变异，",
@@ -196,6 +239,10 @@ def run(atoms_path: Path, *, model_path: str, cache: str, device: str,
                                     max_length=max_length)
     hybrid = [{**row, "pred": int(bool(row["pred"]) and bool(det["pred"]))}
               for row, det in zip(model_test, det_test)]
+    gated_dev, gated_dev_model = _gated(dev, model_dev)
+    gated_dev_det = base.deterministic(gated_dev)
+    gated_test, gated_test_model = _gated(test, model_test)
+    gated_test_det = base.deterministic(gated_test)
     return {
         "model": model_path,
         "threshold": threshold,
@@ -211,6 +258,22 @@ def run(atoms_path: Path, *, model_path: str, cache: str, device: str,
         "advisory": {
             "dev": advisory_summary(dev, det_dev, model_dev),
             "test": advisory_summary(test, det_test, model_test),
+        },
+        "gated": {
+            "dev": {
+                "pairs": len(gated_dev),
+                "excluded": len(dev) - len(gated_dev),
+                "scores": {"verifier_advisory": base._metric(gated_dev_model)},
+                "advisory": advisory_summary(gated_dev, gated_dev_det,
+                                             gated_dev_model),
+            },
+            "test": {
+                "pairs": len(gated_test),
+                "excluded": len(test) - len(gated_test),
+                "scores": {"verifier_advisory": base._metric(gated_test_model)},
+                "advisory": advisory_summary(gated_test, gated_test_det,
+                                             gated_test_model),
+            },
         },
         "latency": {
             "p50": base._percentile(latencies, 0.5),

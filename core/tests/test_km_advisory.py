@@ -32,3 +32,20 @@ def test_advisory_without_flags_is_zero_not_error():
     assert result["flags"] == 0
     assert result["error_coverage"] == 0.0
     assert result["flag_precision"] == 0.0
+
+
+def test_numeric_dump_detects_table_rows():
+    assert km_advisory_eval.is_numeric_dump("016409 | 0.00126 | 0.0073918")
+    assert not km_advisory_eval.is_numeric_dump("张三于1990年出生在北京。")
+    assert km_advisory_eval.is_numeric_dump("")
+
+
+def test_gated_drops_table_pairs_only():
+    pairs = [
+        SimpleNamespace(quote="张三于1990年出生。", statement="张三于1990年出生。"),
+        SimpleNamespace(quote="016409 | 0.00126 | 0.0073918",
+                        statement="016409 | 0.00126 | 0.0073918"),
+    ]
+    rows = [{"pred": 1}, {"pred": 0}]
+    kept_pairs, kept_rows = km_advisory_eval._gated(pairs, rows)
+    assert len(kept_pairs) == 1 and kept_rows == [{"pred": 1}]
