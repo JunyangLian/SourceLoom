@@ -44,3 +44,24 @@ def test_pick_is_deterministic():
     candidates = [{"doc_id": f"d{index}"} for index in range(5)]
     assert mine._pick(candidates, "c1") == mine._pick(candidates, "c1")
     assert mine._pick([], "c1") is None
+
+
+def test_overlap_selection_prefers_closest_passage():
+    claim = CLAIMS[0]
+    candidates = [
+        {"doc_id": "d7", "family_id": "f1",
+         "text": "北方地区平均降水量约600毫米。"},
+        {"doc_id": "d6", "family_id": "f1",
+         "text": "甲品种由某研究所选育，适合机械化收获。"},
+    ]
+    picked = mine.pick_same(claim, candidates, "overlap")
+    assert picked["doc_id"] == "d6"
+
+
+def test_overlap_selection_skips_too_similar():
+    claim = CLAIMS[0]
+    candidates = [
+        {"doc_id": "d1", "family_id": "f1",
+         "text": "甲品种平均亩产620公斤，适宜在北方种植。"},
+    ]
+    assert mine.pick_same(claim, candidates, "overlap") is None

@@ -243,7 +243,7 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | 阶段 | 状态 | 证据 |
 | --- | --- | --- |
 | B T3 全参数 | 未执行（本机 4GB，Colab 需用户运行） | 5.1、`km_v0_1_phase_b_colab.md` |
-| C 困难负样本 | 失败（随机段落负例太容易） | 5.5 |
+| C 困难负样本 | 失败（随机段落与最大重叠两轮，teacher 误判率 2.5% / 3.0%） | 5.5、5.11 |
 | C 排序学习 | 完成（pairwise 0.9208 < 0.9305，mismatch 顺序更差） | 5.6 |
 | C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
 | C Aligner partial 扩展 | 失败（数值规则与年份移除增强三次复训，partial F1 仍为 0） | 5.9、5.10 |
@@ -553,6 +553,19 @@ Advisory 旗标（确定性结论不变）：
   或改变模型输入（把 premise / 约束显式编码，而不是只给 query–claim）。
 - 报告：`docs/benchmarks/km_a2e_dev_v0_1.md`。
 
+### 5.11 困难负样本第二轮：同家族最大重叠（失败实验）
+
+第一轮随机段落负例太容易被 teacher 识别（2.5%）。本轮（`--select overlap`）改为从同家族
+段落中选字面 bigram 重叠最高、但仍低于 0.5 的一段，更接近“检索排在前面的错误段落”：
+
+- 候选 1,772 条（same_family 876 / cross_family 896）；
+- T2 打分后只有 **53 条（2.99%）** 被判为 supported，随机策略为 44/1,752（2.5%）；
+- 结论：提高字面重叠没有产生 teacher 会误判的样本，困难负例的来源不是“主题相近”，
+  而是近似支持、跨句聚合或约束冲突；该批数据不足以重训（上一轮 1,752 条已使
+  insufficient F1 从 0.8296 降到 0.7950，本轮不再重训）；
+- 数据：`hard_negatives_overlap.jsonl`、`hard_negatives_overlap_mined.jsonl`；
+  日志 `km_hn_overlap.log`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -583,7 +596,8 @@ Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 
 0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
 MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；ONNX fp32 408 MB，
-INT8 全部崩溃；困难负样本首轮使 dev 降到 0.9010，insufficient F1 反而下降。
+INT8 全部崩溃；困难负样本两轮（随机段落、最大重叠）teacher 误判率仅 2.5% / 3.0%，
+首轮重训使 dev 降到 0.9010、insufficient F1 反而下降，第二轮不再重训。
 Phase C 的 LTR 在多数类顺序上有提升，但把 constraint_mismatch 排到 related 之后，
 总体 pairwise 0.9208 低于 aligner v3 的 0.9305；多任务消融中共享编码器同时优于两个
 单任务（verifier 0.6184 / aligner 0.4534 Macro-F1，训练耗时约为两次单任务之和的 43%），

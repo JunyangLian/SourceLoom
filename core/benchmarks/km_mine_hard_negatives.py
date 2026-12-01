@@ -46,7 +46,30 @@ def _pick(candidates: list[dict], key: str) -> dict | None:
     return candidates[digest % len(candidates)]
 
 
-def build(claims: list[dict], docs: list[dict]) -> list[dict]:
+def _overlap(claim: str, passage: str) -> float:
+    claim_bigrams = _bigrams(claim)
+    if not claim_bigrams:
+        return 0.0
+    return len(claim_bigrams & _bigrams(passage)) / len(claim_bigrams)
+
+
+def pick_same(claim: dict, candidates: list[dict], mode: str) -> dict | None:
+    """same_family 选段：hash 为原随机策略，overlap 选字面最接近但仍不够支持的一段。
+
+    overlap 更接近“检索排在前面的错误段落”，是比随机段落更难的负例来源。
+    """
+    eligible = [doc for doc in candidates
+                if not _too_similar(claim["claim"], doc["text"])]
+    if not eligible:
+        return None
+    if mode == "overlap":
+        return max(eligible, key=lambda doc: (_overlap(claim["claim"], doc["text"]),
+                                              doc["doc_id"]))
+    return _pick(eligible, claim["id"] + "|same")
+
+
+def build(claims: list[dict], docs: list[dict],
+          select: str = "hash") -> list[dict]:
     by_family: dict[str, list[dict]] = {}
     for doc in docs:
         by_family.setdefault(doc["family_id"], []).append(doc)
@@ -87,7 +110,7 @@ def build(claims: list[dict], docs: list[dict]) -> list[dict]:
         family = claim["family_id"]
         same = [doc for doc in by_family.get(family, [])
                 if doc["doc_id"] != claim["doc_id"]]
-        picked = _pick(same, claim["id"] + "|same")
+        picked = pick_same(claim, same, select)
         if picked is not None:
             record = make(claim, picked, "same_family")
             if record:
@@ -144,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--score-model", default="",
                         help="用该模型筛出被误判为 supported 的硬负例")
     parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--select", choices=("hash", "overlap"), default="hash",
+                        help="same_family 选段策略：随机或字面最接近")
     parser.add_argument("--scored-out", default="")
     args = parser.parse_args(argv)
 
@@ -158,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.docs).read_text(encoding="utf-8").splitlines()
             if line.strip()]
     docs = [doc for doc in docs if doc.get("split") == "train"]
-    records = build(claims, docs)
+    records = build(claims, docs, select=args.select)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(json.dumps(record, ensure_ascii=False)
