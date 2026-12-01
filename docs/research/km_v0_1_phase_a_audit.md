@@ -280,6 +280,32 @@ v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为
   `km_t2_dev_v0_1.md`、`km_t2_frozen_v0_1.md`、`km_a2_dev_v0_1.md`、
   `km_a2c_dev_v0_1.md`。
 
+### 5.2 ONNX / 量化 / CPU 部署实测（T2 verifier，Phase D 前置）
+
+设备：CPU（onnxruntime 1.23.2，CPU EP）；数据：development 300 条；max_length 192。
+
+| 变体 | 体积 MB | 冷启动 s | P50 / P95 ms | Acc | Macro-F1 | 与 torch 一致率 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| torch fp32 | 1,063.6 | - | 172 / 281 | 0.9333 | 0.6895 | - |
+| ONNX fp32 | 1,064.4 | 3.47 | 268 / 304 | 0.9333 | 0.6895 | 1.00 |
+| ONNX fp16 | 失败（CPU EP 不支持 float16） | - | - | - | - | - |
+| INT8 动态 | 323.1 | 2.00 | 218 / 337 | 0.6567 | 0.4878 | 0.66 |
+| INT8 选择性 | 874.6 | 3.54 | 257 / 395 | 0.6667 | 0.4951 | 0.67 |
+
+结论：
+
+- ONNX fp32 与 torch 预测完全一致，但 CPU 上更慢、体积 1.06 GB，**不满足 300 MB / 低延迟目标**；
+- INT8 动态量化把体积降到 323 MB，但 Acc 从 0.9333 掉到 0.6567，一致率 0.66，
+  与 v0.7 的 mDeBERTa INT8 失败结论一致，**不可用于生产**；
+- CPU EP 不能跑 FP16；FP16 只对 GPU 部署有意义，本机未验证；
+- QAT、选择性排除 attention 的更细粒度方案尚未做，需要 GPU 与额外训练；
+- 量化临时目录必须用 ASCII 路径（`TMP/TEMP=D:\tmp`），否则 onnxruntime 会在中文用户名
+  临时目录下报 `FileNotFoundError`；
+- 报告：`docs/benchmarks/km_t2_onnx_v0_1.md`，原始 JSON
+  `D:/ShiyuanData/evals/km_v0_1/t2_onnx.json`。
+
+结论仍然是：要同时满足质量与体积，必须走 MiniLM 蒸馏路线，而不是继续压 mDeBERTa。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -287,7 +313,8 @@ v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为
   说明难度低于真实业务；只能补中文覆盖，不能当作困难负样本或验收依据；
 - **许可证**：公开数据集需逐项核对商用条款，XNLI/OCNLI 等非商用数据不能直接进入产品训练；
 - **用户数据**：未经授权不得上传 Colab/外部模型/公共仓库；
-- **部署**：INT8 已失败，1.1 GB fp32 与 1.67 GB RSS 不满足 300 MB/8 GB 目标；
+- **部署**：ONNX fp32 体积 1.06 GB、CPU RSS 246 MB；体积仍超 300 MB；INT8 323 MB 但
+  Acc 崩到 0.6567，FP16 在 CPU EP 不可用，需要蒸馏或 QAT；
 - **人工 Gold**：DeepSeek 复核只是 `llm_verified`，不能替代人工测试集；
 - **Aligner 规则标签**：direct/related 由“答案是否出现在候选句”推导，mismatch/partial
   只覆盖数字与年份，存在捷径与类别不均衡，需人工抽检；

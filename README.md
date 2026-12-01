@@ -329,7 +329,7 @@ npm run tauri build
 ## 验证
 
 ```powershell
-cd core; python -m pytest -q -m "not libreoffice"   # 433 passed / 3 deselected（LibreOffice 用 -m libreoffice 单独跑）
+cd core; python -m pytest -q -m "not libreoffice"   # 435 passed / 3 deselected（LibreOffice 用 -m libreoffice 单独跑）
 cd desktop; npm test                  # 17 passed（Vitest + jsdom）
 cd desktop; npm run build             # tsc --noEmit + vite build
 cd desktop/src-tauri; cargo check     # 先设置 CARGO_TARGET_DIR
