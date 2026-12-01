@@ -206,7 +206,7 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | 200–400 专项人工 Gold | 部分完成（已导出 300 条盲审 CSV，待人工标注） | `human_gold_review.csv`、3.4 |
 | Aligner 数据 | 部分完成（7,491 条，4 类，rule_verified） | `km_import_qa_aligner.py`、3.3 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
-| Colab 全参数训练 | 入口已交付；2 步 smoke 通过，正式训练未运行 | `km_train.py`、`km_v0_1_phase_b_colab.md` |
+| Colab 全参数训练 | T1/T2 已本地完成；T3 未运行（4GB 显存不足） | 5.1、`km_t1_dev/frozen`、`km_t2_dev/frozen` |
 
 ## 五、Phase B 计划（数据达标后执行）
 
@@ -227,6 +227,33 @@ Phase B 入口已交付：
   （aligner 新建 5 类头）；**smoke 指标不作为训练效果**。
 - 正式 T3 全参数训练尚未运行（本地 GPU 被 GRPO 占用；等待 Colab 或空闲 GPU）。
 
+### 5.1 本地 T1/T2 结果（RTX 3050 Ti 4GB，2026-12-01）
+
+配置：verifier 7,084 条（train 5,675 / dev 909 / frozen 500），mDeBERTa-v3-base，
+新建 4 类头，1 epoch，max_length 192，fp32（DeBERTa-v3 在 fp16 下不稳定），seed 20261201。
+
+- T1 冻结 Encoder：batch 2，grad-accum 8，lr 1e-4，耗时 547 s；
+- T2 LoRA：batch 1，grad-accum 16，lr 2e-4，耗时 1,556 s。
+
+| 集合 | T0 Acc / Macro-F1 | T1 Acc / Macro-F1 | T2 Acc / Macro-F1 |
+| --- | ---: | ---: | ---: |
+| development（909） | 0.868 / 0.6364 | 0.8812 / 0.6443 | **0.9153 / 0.6741** |
+| frozen_test（SNLI 500） | 0.818 / 0.6114 | 0.818 / 0.611 | 0.81 / 0.605 |
+
+结论（如实记录，不夸大）：
+
+- 收益集中在 in-domain dev（MultiNLI + 中文维基），T2 supported F1 0.9233、
+  contradicted 0.9434、insufficient 0.8296；
+- 对 SNLI frozen_test 没有提升（T1 持平、T2 略降），说明当前微调学到的是数据分布，
+  而不是通用 NLI 能力；不能用 dev 提升宣称质量达标；
+- 训练环境为 RTX 3050 Ti Laptop 4GB，期间出现一次 Windows TDR（`CUDA error:
+  launch timed out`）；已加入 `--save-steps`/`--resume` 按步检查点后重跑成功；
+- T3 全参数需要约 3–4 GB 以上优化器状态，本机 4GB 显存放不下，仍等待 Colab/空闲 GPU；
+- 训练产物：T2 合并模型 `D:/ShiyuanData/models/km_t2_lora_v0_1/merged`；T1 权重因磁盘不足
+  已清理，指标保留在 `D:/ShiyuanData/evals/km_v0_1/t1_metrics.json`（可用同一配置复现）；
+  报告：`docs/benchmarks/km_t1_dev_v0_1.md`、`km_t1_frozen_v0_1.md`、
+  `km_t2_dev_v0_1.md`、`km_t2_frozen_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -242,6 +269,7 @@ Phase B 入口已交付：
 ## 七、结论
 
 Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 5,675），aligner 7,491 条
-（train 6,000 / dev 1,491），中文覆盖 6,751 条；但**人工 Gold、aligner 冻结测试集、
-out_of_domain_test 和轻量部署仍未达标**，aligner 五类不均衡。下一步优先做人工抽检与
-200–400 条人工冻结测试集，再进入 Colab 全参数训练。
+（train 6,000 / dev 1,491），中文覆盖 6,751 条；本地 T1/T2 已完成，dev 提升到
+0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的，
+尚不能宣称质量达标。**人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
+下一步优先完成 300 条盲审人工标注、人工抽检 aligner 标签，再进入 Colab T3 与蒸馏。
