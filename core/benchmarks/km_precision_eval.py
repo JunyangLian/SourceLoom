@@ -102,7 +102,8 @@ def collect(records: list[dict], model, tokenizer, *, task: str,
 
 def run(data: Path, model_name: str, *, splits: tuple[str, ...],
         cache: str, device: str, batch_size: int, max_length: int,
-        target: float = 0.95, language: str = "", domain: str = "") -> dict:
+        target: float = 0.95, language: str = "", domain: str = "",
+        rows_out: str = "") -> dict:
     import torch
     from transformers import (AutoConfig, AutoModelForSequenceClassification,
                               AutoTokenizer)
@@ -121,6 +122,9 @@ def run(data: Path, model_name: str, *, splits: tuple[str, ...],
               "device": resolved.type, "language": language,
               "domain": domain, "splits": {}}
     collected: dict[str, tuple[list[int], list[float]]] = {}
+    if rows_out:
+        Path(rows_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(rows_out).unlink(missing_ok=True)
     for split in splits:
         rows = [record for record in records
                 if record["split"] == split and record["task"] == "verifier"
@@ -132,6 +136,20 @@ def run(data: Path, model_name: str, *, splits: tuple[str, ...],
         labels, probs = collect(rows, model, tokenizer, task="verifier",
                                 batch_size=batch_size, max_length=max_length)
         collected[split] = (labels, probs)
+        if rows_out:
+            with Path(rows_out).open("a", encoding="utf-8") as handle:
+                for record, label, prob in zip(rows, labels, probs):
+                    handle.write(json.dumps({
+                        "split": split, "id": record.get("id"),
+                        "domain": record.get("domain"),
+                        "language": record.get("language"),
+                        "label": record.get("label"), "positive": label,
+                        "prob": round(prob, 4),
+                        "pred": int(prob >= 0.5),
+                        "claim": record.get("claim"),
+                        "query": record.get("query"),
+                        "premise": str(record.get("premise") or "")[:400],
+                    }, ensure_ascii=False) + "\n")
         sweep = [binary_metrics(labels, probs, threshold)
                  for threshold in THRESHOLDS]
         best = best_threshold(labels, probs, target)
@@ -237,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--splits", default="development,frozen_test")
     parser.add_argument("--language", choices=("", "zh", "en"), default="")
     parser.add_argument("--domain", default="")
+    parser.add_argument("--rows-out", default="",
+                        help="可选：逐条写出 label/prob/pred，用于失败案例")
     parser.add_argument("--device", choices=("", "cpu", "cuda"), default="")
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--max-length", type=int, default=384)
@@ -252,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
                  cache=args.cache, device=args.device,
                  batch_size=args.batch, max_length=args.max_length,
                  target=args.target, language=args.language,
-                 domain=args.domain)
+                 domain=args.domain, rows_out=args.rows_out)
     target = Path(args.json)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(result, ensure_ascii=False, indent=2),
