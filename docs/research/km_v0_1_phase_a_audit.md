@@ -90,13 +90,17 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
 | verifier train | 5,675（4,000 human + 1,675 llm_verified） | ≈5,000 起（数量已达标，质量待验证） |
 | verifier development | 909（500 英文 + 44 中文诊断 + 365 中文维基） | 数百 |
 | verifier frozen_test | 500（英文 SNLI） | 200–400 human_verified |
+| verifier ambiguous | 0（train / dev / frozen 均无） | 需要可判定的歧义样本；否则 4 类 Macro-F1 实际把空类记 0 |
 | aligner 数据 | 7,489（4 类；partial 30 / mismatch 182 偏少） | 五类均衡，与 verifier 同量级 |
 | aligner frozen_test | 0 | 200+ 人工 Gold |
 | out_of_domain_test | 0 | 单独领域 |
 | human_verified | 5,000（原始数据人工标签） | 200–400 SourceLoom 专项人工 Gold |
-| 中文/领域数据 | 6,751 条，wikipedia/cmrc2018 两个领域 | 真实中文/科研/金融/合同/技术文档 |
+| 中文/领域数据 | 6,798 条，wikipedia/cmrc2018 两个领域 | 真实中文/科研/金融/合同/技术文档 |
 
-说明：frozen_test 的 500 条是 SNLI 原始人工标签，不是 SourceLoom 专项人工复核；
+说明：`ambiguous` 全为 0，意味着模型从未见过也不可能预测该类；报告里的 4 类
+Macro-F1（如 T2 的 0.6741）已经把空类按 0 计入，不应解读为模型能力。
+
+frozen_test 的 500 条是 SNLI 原始人工标签，不是 SourceLoom 专项人工复核；
 不能替代最终 200–400 条领域人工 Gold。
 
 ### 3.1 T0 基线（mDeBERTa，原生 3 类 NLI 头）
@@ -187,7 +191,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - 回收命令：
   `python -m benchmarks.km_dataset --check <data.jsonl> --import-review <filled.csv> --review-out <gold.jsonl> --split frozen_test`；
   只接受合法标签，写入 `human_verified`，空标签/未知 id 计入 skipped；
-- 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold。
+- 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold；
+- 2026-12-01 复核状态：CSV 300 行，`reviewer_label` 全空，未含任何模型标签；
+  `shiyuan.embedded.status()` 为 `not_configured`、`production_ready=False`。
 
 ### 3.5 域外测试集许可证审计（本轮未采用）
 
