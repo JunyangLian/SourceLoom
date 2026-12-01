@@ -9,7 +9,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**407 passed / 3 deselected（共 410）**；
+- 后端测试：**415 passed / 3 deselected（共 418）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，

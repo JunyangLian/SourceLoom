@@ -1,0 +1,133 @@
+# SourceLoom-KM v0.1 Phase A 审计：数据与基础模型
+
+> 日期：2026-12-01  
+> 基线：SourceLoom v0.7（提交 `1403a0d`）  
+> 目标：为 Verifier / Aligner 选择底座，建立可审计的数据治理与训练入口；不伪造训练结果。
+
+## 一、v0.7 可复用资产
+
+| 资产 | 位置 | 复用方式 |
+| --- | --- | --- |
+| 知识原子/治理/Pack | `core/shiyuan/knowledge_atoms.py`、`knowledge_governance.py`、`knowledge_pack.py` | 保持 Core 不变，模型只做可选增强 |
+| 内嵌 Provider 门禁 | `core/shiyuan/embedded.py` | 继续作为 Experimental/Advisory/Production 门禁 |
+| 真实语料 Gold Atom | `D:/ShiyuanData/evals/gold_atoms_dev.jsonl` 等 | 只作评测/失败分析，不训练用户文件 |
+| 冻结回归与 K0 | `D:/ShiyuanData/evals/frozen_v0_7/` | 软件级 K0–K5 对照基线 |
+| 44 条独立 claim | `core/benchmarks/independent_claims_eval.py` | 降级为 development 诊断，不作最终盲测 |
+| mDeBERTa ONNX/LoRA | `D:/ShiyuanData/models/` | 质量基线；1.1 GB，INT8 失败 |
+
+## 二、基础模型审计（实际 config 参数）
+
+| 模型 | 参数(M) | 层/隐藏 | 最大长度 | 许可证 | 结论 |
+| --- | ---: | --- | ---: | --- | --- |
+| mDeBERTa-v3-base-mnli-xnli | 278.2 | 12/768 | 512 | MIT | 质量基线；体积/RSS 过高 |
+| multilingual-MiniLMv2-L6-mnli-xnli | 107.0 | 6/384 | 514 | MIT | 轻量候选；直接替换质量不足 |
+| all-MiniLM-L6-v2 | 22.7 | 6/384 | 512 | Apache-2.0 | 嵌入模型，无 NLI 头，仅作检索/蒸馏目标参考 |
+| paraphrase-multilingual-MiniLM-L12-v2 | 117.7 | 12/384 | 512 | Apache-2.0 | 嵌入模型，非句对分类 |
+| distilbert-base-multilingual-cased | 134.7 | 6/768 | 512 | Apache-2.0 | 可作轻量备选，待 ONNX/质量实测 |
+| distilbert-base-uncased | 66.4 | 6/768 | 512 | Apache-2.0 | 英文专用 |
+| bert-base-chinese | 102.3 | 12/768 | 512 | Apache-2.0 | 中文备选，待 ONNX/质量实测 |
+| cross-encoder/nli-MiniLM2-L6-H768 | 82.1 | 6/768 | 514 | Apache-2.0 | 英文 NLI，中文不适用 |
+| cross-encoder/nli-distilroberta-base | 82.1 | 6/768 | 514 | Apache-2.0 | 英文 NLI，中文不适用 |
+
+### 2.1 轻量候选实测（multilingual-MiniLMv2-L6-mnli-xnli）
+
+| 集合 | mDeBERTa 基线 | MiniLM 107M |
+| --- | ---: | ---: |
+| controlled24 Acc / F1 | 0.7917 / 0.7826 | 0.75 / 0.7273 |
+| semantic17 Acc / F1 | 0.6471 / 0.7 | 0.5882 / 0.5333 |
+| independent44 Acc / F1 | 0.7727 / 0.8 | 0.6818 / 0.6818 |
+| real_test53 Precision | 0.7931（FP 6） | **0.5610（FP 18）** |
+
+资源对比：
+
+| 指标 | mDeBERTa | MiniLM 107M |
+| --- | ---: | ---: |
+| 参数 | 278.2M | 107.0M |
+| ONNX fp32 | 1,116 MB | **428 MB** |
+| RSS | 约 1,669 MB | **168.7 MB** |
+| ONNX 单对延迟 | 56.7–157 ms | **15.9–49.9 ms** |
+| PyTorch/ONNX 一致率 | 1.0 | 1.0 |
+
+结论：
+
+- MiniLM 107M 在体积、内存、延迟上明显更优，但真实语料 Precision 从 0.793 降到 0.561，
+  直接替换不可行；
+- 两条路线保留：(a) 以 mDeBERTa 为质量底线做 KM 全参数微调；
+  (b) 以 MiniLM 107M 为目标做知识蒸馏/全参数微调，验证能否把差距补回来；
+- DistilBERT multilingual / bert-base-chinese 待下一步 ONNX 实测，不提前下结论。
+
+## 三、数据现状与缺口
+
+已落地的数据治理工具：`core/benchmarks/km_dataset.py`。
+
+Schema 关键字段：
+
+```text
+id, task(verifier|aligner), language, domain, doc_id, family_id,
+source, license, split(train|development|frozen_test|out_of_domain_test),
+premise, claim, query, label, provenance, annotator, augmented, parent_id
+```
+
+已执行：
+
+- 44 条独立 claim 导入为 **development 诊断集**（`rule_verified`，21 supported / 23 contradicted）；
+- 文档级切分检查：doc/family 泄漏 0；
+- 冻结测试强制 `human_verified`；增强样本只允许进 train；
+- 生成人工复核 CSV（不含模型标签）。
+
+当前缺口（Phase A 未达标）：
+
+| 项目 | 现状 | 目标 |
+| --- | ---: | ---: |
+| train | 0 | ≈5,000 起 |
+| development | 44 | 数百 |
+| frozen_test | 0 | 200–400 human_verified |
+| out_of_domain_test | 0 | 单独领域 |
+| human_verified | 0 | 200–400 |
+| aligner 数据 | 0 | 与 verifier 同量级 |
+| 来源/许可证 | 1 类（AI 合成） | 公开授权 + 真实文档 + 失败案例 |
+
+数据来源计划：
+
+- 公开且许可允许的真实文档（CC BY / CC0 / Apache-2.0 等）；
+- 公开 NLI / 事实核验 / 信息抽取 / 排序数据（逐项核对训练与商用条款）；
+- SourceLoom 真实失败案例的**模式**（不训练用户私人文件）；
+- 确定性困难负样本与外部模型辅助标注（`llm_verified`，不冒充人工）；
+- 200–400 条人工 Gold 冻结测试。
+
+## 四、Phase A 任务状态
+
+| 任务 | 状态 | 证据 |
+| --- | --- | --- |
+| 复用资产审计 | 完成 | 本文第一节 |
+| 基础模型 config/许可证审计 | 完成 | `docs/benchmarks/km_model_probe_v0_1.md` |
+| 轻量候选实测 | 完成（1 个） | `docs/benchmarks/km_candidate_v0_1.md` |
+| 数据 schema/切分/清单 | 完成 | `core/benchmarks/km_dataset.py`、`docs/benchmarks/km_data_v0_1.md` |
+| 44 条降级开发诊断 | 完成 | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl` |
+| 5,000 条训练数据 | 未完成 | 需公开语料与标注流水线 |
+| 200–400 人工 Gold | 未完成 | 需人工复核，外部模型不能替代 |
+| Aligner 数据 | 未完成 | 需真实查询/候选排序样本 |
+| Colab 全参数训练 | 未开始 | 数据达标后再运行，不伪造结果 |
+
+## 五、Phase B 计划（数据达标后执行）
+
+1. 用同一数据划分训练 T0–T3：原模型、冻结 Encoder、LoRA、全参数；
+2. Verifier 四分类：supported / contradicted / insufficient / ambiguous；
+3. Aligner 五分类 + 排序分数：direct / partial / related / constraint_mismatch / uncertain；
+4. 先独立训练，再比较共享 Encoder 是否负迁移；
+5. 只在开发集调阈值；frozen_test 只做最终验收；
+6. 记录参数、数据版本、超参数、种子、设备、步数与耗时；
+7. 交付可直接在 Colab 运行的脚本/Notebook；无法运行时如实标注。
+
+## 六、风险
+
+- **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
+- **许可证**：公开数据集需逐项核对商用条款，XNLI/OCNLI 等非商用数据不能直接进入产品训练；
+- **用户数据**：未经授权不得上传 Colab/外部模型/公共仓库；
+- **部署**：INT8 已失败，1.1 GB fp32 与 1.67 GB RSS 不满足 300 MB/8 GB 目标；
+- **人工 Gold**：DeepSeek 复核只是 `llm_verified`，不能替代人工测试集。
+
+## 七、结论
+
+Phase A 已建立可审计的数据与模型入口，但**数据量、人工 Gold、Aligner 数据和轻量部署仍未达标**。
+下一步不是立即跑 100 步 CPU 探针，而是补齐公开授权语料与人工冻结测试集，再进入 Colab 全参数训练。

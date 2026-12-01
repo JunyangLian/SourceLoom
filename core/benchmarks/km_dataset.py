@@ -1,0 +1,244 @@
+"""SourceLoom-KM v0.1 数据治理：schema、文档级切分、清单与人工复核导出。
+
+设计约束（对应 v0.1 规格）：
+- 先按原始文档/文档家族/来源切分，再做改写增强；增强样本只能进 train；
+- frozen_test / out_of_domain_test 必须是 human_verified，不能拿模型复核冒充；
+- 严格区分 human_verified / llm_verified / rule_verified / weakly_labeled；
+- 44 条独立集只作 development 诊断，不是最终盲测集。
+
+数据默认写到 D 盘，不提交仓库。
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+VERIFIER_LABELS = {"supported", "contradicted", "insufficient", "ambiguous"}
+ALIGNER_LABELS = {"direct_support", "partial_support", "related_only",
+                  "constraint_mismatch", "uncertain"}
+LABELS = {"verifier": VERIFIER_LABELS, "aligner": ALIGNER_LABELS}
+SPLITS = {"train", "development", "frozen_test", "out_of_domain_test"}
+PROVENANCE = {"human_verified", "llm_verified", "rule_verified",
+              "weakly_labeled"}
+REQUIRED = ("id", "task", "language", "domain", "doc_id", "family_id",
+            "source", "license", "split", "premise", "claim", "label",
+            "provenance", "annotator")
+
+
+def validate_record(record: dict) -> list[str]:
+    errors = []
+    for key in REQUIRED:
+        if not str(record.get(key) or "").strip():
+            errors.append(f"missing:{key}")
+    task = record.get("task")
+    if task not in LABELS:
+        errors.append("bad_task")
+    elif record.get("label") not in LABELS[task]:
+        errors.append("bad_label")
+    if record.get("split") not in SPLITS:
+        errors.append("bad_split")
+    if record.get("provenance") not in PROVENANCE:
+        errors.append("bad_provenance")
+    if task == "aligner" and not str(record.get("query") or "").strip():
+        errors.append("missing:query")
+    if record.get("augmented") and record.get("split") != "train":
+        errors.append("augmented_outside_train")
+    return errors
+
+
+def load(path: Path) -> list[dict]:
+    return [json.loads(line) for line in
+            path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _sha256(records: list[dict]) -> str:
+    payload = json.dumps(records, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def check(records: list[dict]) -> dict:
+    errors = []
+    for index, record in enumerate(records):
+        for error in validate_record(record):
+            errors.append(f"row{index}:{error}")
+    doc_splits: dict[str, set[str]] = defaultdict(set)
+    family_splits: dict[str, set[str]] = defaultdict(set)
+    for record in records:
+        doc_splits[str(record.get("doc_id"))].add(str(record.get("split")))
+        family_splits[str(record.get("family_id"))].add(
+            str(record.get("split")))
+    leaks = {key: sorted(value) for key, value in doc_splits.items()
+             if len(value) > 1}
+    family_leaks = {key: sorted(value) for key, value in family_splits.items()
+                    if len(value) > 1}
+    if leaks:
+        errors.append(f"doc_leak:{len(leaks)}")
+    if family_leaks:
+        errors.append(f"family_leak:{len(family_leaks)}")
+    for record in records:
+        if (record.get("split") in {"frozen_test", "out_of_domain_test"}
+                and record.get("provenance") != "human_verified"):
+            errors.append(f"frozen_not_human:{record.get('id')}")
+    manifest = {
+        "rows": len(records),
+        "splits": dict(Counter(str(record.get("split")) for record in records)),
+        "tasks": dict(Counter(str(record.get("task")) for record in records)),
+        "labels": dict(Counter(str(record.get("label")) for record in records)),
+        "provenance": dict(Counter(str(record.get("provenance"))
+                                  for record in records)),
+        "languages": dict(Counter(str(record.get("language"))
+                                  for record in records)),
+        "domains": dict(Counter(str(record.get("domain"))
+                                for record in records)),
+        "licenses": dict(Counter(str(record.get("license"))
+                                 for record in records)),
+        "augmented": sum(1 for record in records if record.get("augmented")),
+        "human_verified": sum(1 for record in records
+                              if record.get("provenance") == "human_verified"),
+        "doc_leaks": leaks,
+        "family_leaks": family_leaks,
+        "sha256": {split: _sha256([record for record in records
+                                   if record.get("split") == split])
+                   for split in sorted({str(record.get("split"))
+                                        for record in records})},
+        "errors": errors,
+    }
+    manifest["ok"] = not errors
+    return manifest
+
+
+def build_seed(out: Path) -> dict:
+    from benchmarks import independent_claims_eval as independent
+
+    records = []
+    for index, (doc, claim, label, category) in enumerate(independent.PAIRS):
+        records.append({
+            "id": f"km_dev_{index:03d}",
+            "task": "verifier",
+            "language": "zh",
+            "domain": "controlled",
+            "doc_id": doc,
+            "family_id": doc,
+            "source": "independent_claims_v0_7",
+            "license": "AI-authored-controlled",
+            "split": "development",
+            "premise": independent.DOCS[doc],
+            "claim": claim,
+            "query": "",
+            "label": "supported" if label == 1 else "contradicted",
+            "provenance": "rule_verified",
+            "annotator": "independent_claims_eval",
+            "notes": category,
+            "augmented": False,
+            "parent_id": "",
+        })
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(json.dumps(record, ensure_ascii=False)
+                             for record in records) + "\n", encoding="utf-8")
+    return check(records)
+
+
+def export_review(records: list[dict], split: str, out: Path) -> dict:
+    rows = [record for record in records if record.get("split") == split]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fields = ("id", "task", "language", "domain", "source", "premise",
+              "query", "claim", "allowed_labels", "reviewer_label",
+              "reviewer_note")
+    with out.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        for record in rows:
+            writer.writerow({
+                "id": record["id"], "task": record["task"],
+                "language": record["language"], "domain": record["domain"],
+                "source": record["source"], "premise": record["premise"],
+                "query": record.get("query", ""), "claim": record["claim"],
+                "allowed_labels": "|".join(sorted(LABELS[record["task"]])),
+                "reviewer_label": "", "reviewer_note": "",
+            })
+    return {"split": split, "rows": len(rows), "out": str(out)}
+
+
+def _report(path: Path, manifest: dict) -> None:
+    lines = [
+        "# SourceLoom-KM v0.1 数据清单（Phase A）",
+        "",
+        f"- 样本：{manifest['rows']}；切分：{manifest['splits']}；",
+        f"- 任务：{manifest['tasks']}；标签：{manifest['labels']}；",
+        f"- 来源等级：{manifest['provenance']}；语言：{manifest['languages']}；",
+        f"- 许可证：{manifest['licenses']}；增强样本：{manifest['augmented']}；",
+        f"- 人工核验：{manifest['human_verified']}；",
+        f"- 文档泄漏：{len(manifest['doc_leaks'])}；家族泄漏："
+        f"{len(manifest['family_leaks'])}；",
+        f"- 校验：{'通过' if manifest['ok'] else '失败'}",
+        "",
+        "## 数据缺口",
+        "",
+    ]
+    warnings = []
+    if manifest["splits"].get("train", 0) < 5000:
+        warnings.append("train 少于 5,000，Phase A 数据仍未达标")
+    if manifest["human_verified"] == 0:
+        warnings.append("human_verified 为 0，不能作为最终盲测或生产依据")
+    if manifest["splits"].get("frozen_test", 0) < 200:
+        warnings.append("frozen_test 少于 200，统计不确定性过高")
+    if not manifest["tasks"].get("aligner"):
+        warnings.append("尚无 aligner 数据，Aligner 训练未开始")
+    if len(manifest["licenses"]) <= 1:
+        warnings.append("来源/许可证过于单一，需补公开授权语料")
+    if warnings:
+        lines.extend(f"- {warning}" for warning in warnings)
+    else:
+        lines.append("- 无")
+    lines.extend([
+        "",
+        "## 说明",
+        "",
+        "- 44 条独立集仅作为 development 诊断，不是最终盲测集；",
+        "- frozen_test / out_of_domain_test 必须 human_verified，模型复核不能替代；",
+        "- 增强样本只能进入 train，且必须在文档切分之后生成。",
+        "",
+    ])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="KM v0.1 数据治理")
+    parser.add_argument("--build-seed", default="")
+    parser.add_argument("--check", default="")
+    parser.add_argument("--export-review", default="")
+    parser.add_argument("--split", default="development")
+    parser.add_argument("--out", default="")
+    parser.add_argument("--report", default="")
+    args = parser.parse_args(argv)
+    if args.build_seed:
+        manifest = build_seed(Path(args.build_seed))
+    elif args.check:
+        manifest = check(load(Path(args.check)))
+    else:
+        print("需要 --build-seed 或 --check", file=sys.stderr)
+        return 2
+    if args.export_review:
+        records = load(Path(args.check or args.build_seed))
+        print(json.dumps(export_review(records, args.split,
+                                       Path(args.export_review)),
+                         ensure_ascii=False, indent=2))
+    if args.report:
+        _report(Path(args.report), manifest)
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0 if manifest["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

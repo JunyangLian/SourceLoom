@@ -1,0 +1,67 @@
+"""KM v0.1 数据 schema、切分泄漏与复核导出。"""
+
+import csv
+
+from benchmarks import km_dataset
+
+
+def _record(**overrides):
+    record = {
+        "id": "a1", "task": "verifier", "language": "zh", "domain": "test",
+        "doc_id": "d1", "family_id": "f1", "source": "public",
+        "license": "CC-BY-4.0", "split": "train", "premise": "原文 70 个。",
+        "claim": "共 70 个。", "query": "", "label": "supported",
+        "provenance": "rule_verified", "annotator": "rule",
+        "notes": "", "augmented": False, "parent_id": "",
+    }
+    record.update(overrides)
+    return record
+
+
+def test_schema_validation_and_label_sets():
+    assert km_dataset.validate_record(_record()) == []
+    assert "bad_label" in km_dataset.validate_record(
+        _record(label="maybe"))
+    assert "augmented_outside_train" in km_dataset.validate_record(
+        _record(split="development", augmented=True))
+    assert "missing:query" in km_dataset.validate_record(
+        _record(task="aligner"))
+
+
+def test_document_and_family_leak_detection():
+    records = [_record(), _record(id="a2", split="development")]
+    manifest = km_dataset.check(records)
+    assert "doc_leak:1" in manifest["errors"]
+    assert "family_leak:1" in manifest["errors"]
+    assert manifest["ok"] is False
+
+
+def test_frozen_test_must_be_human_verified():
+    manifest = km_dataset.check([
+        _record(split="frozen_test", provenance="llm_verified")])
+    assert any(error.startswith("frozen_not_human") for error in manifest["errors"])
+
+
+def test_build_seed_is_development_only():
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "seed.jsonl"
+        manifest = km_dataset.build_seed(path)
+    assert manifest["rows"] == 44
+    assert manifest["splits"] == {"development": 44}
+    assert manifest["provenance"] == {"rule_verified": 44}
+    assert manifest["ok"] is True
+
+
+def test_export_review_hides_model_label(tmp_path):
+    records = [_record(), _record(id="a2", split="development")]
+    out = tmp_path / "review.csv"
+    km_dataset.export_review(records, "development", out)
+    with out.open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == 1
+    assert "label" not in rows[0]
+    assert rows[0]["reviewer_label"] == ""
+    assert "supported" in rows[0]["allowed_labels"]

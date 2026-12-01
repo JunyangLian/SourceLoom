@@ -1,0 +1,260 @@
+"""SourceLoom-KM v0.1 可配置训练脚本（Verifier / Aligner）。
+
+面向 Colab GPU 或本地 GPU/CPU：
+- T1 冻结 Encoder、T2 LoRA、T3 全参数；
+- 只读取 km_dataset schema 的 JSONL；训练/开发集分别传入；
+- 输出指标、混淆矩阵、标签顺序、环境信息与可选 ONNX；
+- 不在脚本内造假结果；没有数据或没有 GPU 时如实失败/降级。
+
+示例：
+    python -m benchmarks.km_train --task verifier --mode full \
+        --train km_train.jsonl --dev km_dev.jsonl \
+        --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
+        --output D:/ShiyuanData/models/km_verifier_v0_1 --epochs 3
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from benchmarks import km_dataset  # noqa: E402
+
+LABEL_ORDER = {
+    "verifier": ["supported", "contradicted", "insufficient", "ambiguous"],
+    "aligner": ["direct_support", "partial_support", "related_only",
+                "constraint_mismatch", "uncertain"],
+}
+
+
+def select_records(path: Path, task: str,
+                   splits: set[str]) -> list[dict]:
+    records = [record for record in km_dataset.load(path)
+               if record.get("task") == task
+               and record.get("split") in splits]
+    for record in records:
+        errors = km_dataset.validate_record(record)
+        if errors:
+            raise ValueError(f"{record.get('id')}: {errors}")
+        if record["label"] not in LABEL_ORDER[task]:
+            raise ValueError(f"{record.get('id')}: bad label")
+    return records
+
+
+def _texts(record: dict, task: str) -> tuple[str, str]:
+    if task == "verifier":
+        return record["premise"], record["claim"]
+    return record.get("query") or "", (
+        record["premise"] + "\n[候选知识] " + record["claim"])
+
+
+def _metrics(labels: list[int], preds: list[int],
+             order: list[str]) -> dict:
+    size = len(order)
+    confusion = [[0] * size for _ in range(size)]
+    for label, pred in zip(labels, preds):
+        confusion[label][pred] += 1
+    correct = sum(confusion[index][index] for index in range(size))
+    per_class = []
+    f1_scores = []
+    for index in range(size):
+        tp = confusion[index][index]
+        fp = sum(confusion[row][index] for row in range(size)) - tp
+        fn = sum(confusion[index]) - tp
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2 * precision * recall / (precision + recall) \
+            if precision + recall else 0.0
+        per_class.append({"label": order[index], "precision": round(precision, 4),
+                          "recall": round(recall, 4), "f1": round(f1, 4)})
+        f1_scores.append(f1)
+    return {
+        "accuracy": round(correct / len(labels), 4) if labels else None,
+        "macro_f1": round(sum(f1_scores) / size, 4),
+        "per_class": per_class,
+        "confusion": confusion,
+        "labels": order,
+    }
+
+
+def _freeze_encoder(model) -> int:
+    trainable = 0
+    for name, parameter in model.named_parameters():
+        if name.startswith("classifier") or name.startswith("pre_classifier"):
+            parameter.requires_grad = True
+            trainable += parameter.numel()
+        else:
+            parameter.requires_grad = False
+    return trainable
+
+
+def _lora(model, *, r: int = 8, alpha: int = 16):
+    from peft import LoraConfig, get_peft_model
+
+    names = {name for name, _ in model.named_modules()}
+    if any(name.endswith("query_proj") for name in names):
+        targets = ["query_proj", "value_proj"]
+    else:
+        targets = ["query", "value"]
+    config = LoraConfig(task_type="SEQ_CLS", r=r, lora_alpha=alpha,
+                        lora_dropout=0.05, target_modules=targets,
+                        bias="none")
+    return get_peft_model(model, config)
+
+
+def _export_onnx(model, tokenizer, output: Path, max_length: int) -> dict:
+    import torch
+
+    sample = tokenizer("示例原文。", "示例陈述。", truncation=True,
+                       max_length=32, return_tensors="pt")
+    target = output / "model.onnx"
+    torch.onnx.export(
+        model,
+        (sample["input_ids"], sample["attention_mask"],
+         sample.get("token_type_ids", torch.zeros_like(sample["input_ids"]))),
+        str(target),
+        input_names=["input_ids", "attention_mask", "token_type_ids"],
+        output_names=["logits"],
+        dynamic_axes={
+            "input_ids": {0: "batch", 1: "sequence"},
+            "attention_mask": {0: "batch", 1: "sequence"},
+            "token_type_ids": {0: "batch", 1: "sequence"},
+            "logits": {0: "batch"},
+        },
+        opset_version=17,
+        do_constant_folding=True,
+    )
+    return {"path": str(target), "bytes": target.stat().st_size}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="SourceLoom-KM 训练")
+    parser.add_argument("--task", choices=("verifier", "aligner"),
+                        default="verifier")
+    parser.add_argument("--mode", choices=("full", "freeze", "lora"),
+                        default="full")
+    parser.add_argument("--train", required=True)
+    parser.add_argument("--dev", required=True)
+    parser.add_argument("--model",
+                        default="MoritzLaurer/mDeBERTa-v3-base-mnli-xnli")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--epochs", type=float, default=3)
+    parser.add_argument("--batch", type=int, default=8)
+    parser.add_argument("--grad-accum", type=int, default=4)
+    parser.add_argument("--lr", type=float, default=2e-5)
+    parser.add_argument("--max-length", type=int, default=384)
+    parser.add_argument("--max-steps", type=int, default=-1)
+    parser.add_argument("--seed", type=int, default=20261201)
+    parser.add_argument("--export-onnx", action="store_true")
+    args = parser.parse_args(argv)
+
+    import torch
+    from transformers import (AutoModelForSequenceClassification,
+                              AutoTokenizer, Trainer, TrainingArguments)
+
+    order = LABEL_ORDER[args.task]
+    label_map = {label: index for index, label in enumerate(order)}
+    train_records = select_records(Path(args.train), args.task, {"train"})
+    dev_records = select_records(Path(args.dev), args.task, {"development"})
+    if not train_records:
+        print("训练集为空", file=sys.stderr)
+        return 2
+    if not dev_records:
+        print("开发集为空", file=sys.stderr)
+        return 2
+
+    tokenizer = AutoTokenizer.from_pretrained(args.model)
+    model = AutoModelForSequenceClassification.from_pretrained(
+        args.model, num_labels=len(order), ignore_mismatched_sizes=True)
+    if args.mode == "freeze":
+        _freeze_encoder(model)
+    elif args.mode == "lora":
+        model = _lora(model)
+    output = Path(args.output)
+    output.mkdir(parents=True, exist_ok=True)
+
+    class Dataset(torch.utils.data.Dataset):
+        def __init__(self, records):
+            self.records = records
+
+        def __len__(self):
+            return len(self.records)
+
+        def __getitem__(self, index):
+            record = self.records[index]
+            text_a, text_b = _texts(record, args.task)
+            encoded = tokenizer(text_a, text_b, truncation=True,
+                                max_length=args.max_length)
+            encoded["labels"] = label_map[record["label"]]
+            return encoded
+
+    def compute_metrics(eval_prediction):
+        logits, labels = eval_prediction
+        preds = logits.argmax(axis=-1).tolist()
+        return _metrics(labels.tolist(), preds, order)
+
+    training_args = TrainingArguments(
+        output_dir=str(output / "checkpoints"),
+        per_device_train_batch_size=args.batch,
+        per_device_eval_batch_size=args.batch,
+        gradient_accumulation_steps=args.grad_accum,
+        learning_rate=args.lr,
+        num_train_epochs=args.epochs,
+        max_steps=args.max_steps,
+        evaluation_strategy="epoch",
+        save_strategy="epoch",
+        load_best_model_at_end=True,
+        metric_for_best_model="macro_f1",
+        greater_is_better=True,
+        logging_steps=20,
+        save_total_limit=2,
+        seed=args.seed,
+        fp16=torch.cuda.is_available(),
+        report_to=[],
+    )
+    trainer = Trainer(model=model, args=training_args,
+                      train_dataset=Dataset(train_records),
+                      eval_dataset=Dataset(dev_records),
+                      tokenizer=tokenizer, compute_metrics=compute_metrics)
+    started = time.perf_counter()
+    trainer.train()
+    metrics = trainer.evaluate()
+    duration = round(time.perf_counter() - started, 1)
+    trainer.save_model(str(output))
+    tokenizer.save_pretrained(str(output))
+
+    result = {
+        "task": args.task, "mode": args.mode, "model": args.model,
+        "train_rows": len(train_records), "dev_rows": len(dev_records),
+        "label_order": order, "seed": args.seed,
+        "epochs": args.epochs, "batch": args.batch,
+        "grad_accum": args.grad_accum, "lr": args.lr,
+        "max_length": args.max_length, "max_steps": args.max_steps,
+        "duration_seconds": duration,
+        "device": "cuda" if torch.cuda.is_available() else "cpu",
+        "torch": torch.__version__,
+        "metrics": metrics,
+    }
+    if args.export_onnx:
+        if args.mode == "lora":
+            result["onnx"] = {"status": "skipped",
+                              "reason": "先 merge_and_unload 再导出"}
+        else:
+            result["onnx"] = _export_onnx(trainer.model, tokenizer,
+                                          output, args.max_length)
+    (output / "metrics.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
