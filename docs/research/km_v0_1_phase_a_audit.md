@@ -464,6 +464,28 @@ v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为
   `km_t2_dev_v0_1.md`、`km_t2_frozen_v0_1.md`、`km_a2_dev_v0_1.md`、
   `km_a2c_dev_v0_1.md`。
 
+### 5.1.1 T3 pilot：同数据同步数的 LoRA vs 全参数（本地 4GB）
+
+为判断“是否值得为 T3 付 25 h/epoch”，从 `km_v0_1_verbpair.jsonl` 的 verifier train
+分层抽 1,999 条（supported 836 / contradicted 830 / insufficient 333），dev 909、
+frozen 500 不变；两种模式都只跑 1 epoch、有效 batch 16、max_length 192、seed 20261201。
+
+| 模式 | 优化器/学习率 | 步数 | 耗时 | dev Acc / Macro-F1 | frozen Acc / Macro-F1 | dev 最佳阈值→frozen P / R |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LoRA | AdamW 2e-4 | 124 | 391 s | **0.8680 / 0.6345** | **0.8280 / 0.6176** | **0.9531 / 0.7011** |
+| 全参数 | Adafactor 2e-5 + 梯度检查点 | 124 | 约 9 min | 0.8537 / 0.6296 | 0.8160 / 0.6088 | 0.9412 / 0.6437 |
+
+- 同数据同步数下，LoRA 在 dev/frozen 都略高于全参数；全参数在 dev 最佳阈值迁移到
+  frozen 时精度 0.9412，仍差 0.0088 才到 0.95，LoRA 则到 0.9531；
+- 两者都明显低于全量 T2-p（dev 0.9153 / frozen 0.814），说明**数据量**比“全参数 vs
+  LoRA”更关键；这个 pilot 不能证明全参数在充分训练后不会更好，只能说明“短步数下
+  没有收益”；
+- 全参数训练在保存最终模型时因 D 盘空间不足失败（`os error 112`），指标从
+  `checkpoint-124` 直接评测得到；这是磁盘问题，不是训练失败；
+- 结论：暂不把本地 25 h/epoch 的 T3 作为主线；Colab T3 仍应在人工 Gold 与数据修正
+  之后再做，否则只是在同一批噪声标签上多花算力。pilot 指标只用于决策，不作为
+  Phase B 的最终结论。
+
 ### 5.2 ONNX / 量化 / CPU 部署实测（T2 verifier，Phase D 前置）
 
 设备：CPU（onnxruntime 1.23.2，CPU EP）；数据：development 300 条；max_length 192。

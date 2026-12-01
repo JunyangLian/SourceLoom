@@ -117,6 +117,13 @@ python -m benchmarks.km_train --task verifier --mode full \
 5 步跑通，但约 13 s/step（单 epoch 约 25 h），只适合验证可行性；
 正式 T3 仍需 Colab（16 GB 级 GPU）。
 
+本地已补一个 **T3 pilot**（不是收敛结果）：从 `km_v0_1_verbpair.jsonl` 分层抽
+1,999 条 verifier train，dev/frozen 不变，LoRA 与全参数都跑 1 epoch、124 步。
+LoRA dev 0.8680 / frozen 0.8280，全参数 dev 0.8537 / frozen 0.8160；LoRA 在 dev
+最佳阈值迁移 frozen 的精度 0.9531，全参数 0.9412（未过 0.95）。同数据同步数下
+全参数没有收益，且两者都低于全量 T2-p（dev 0.9153），说明数据量比训练模式更关键。
+该 pilot 只用于决定是否值得在 Colab 跑 T3，不作为 Phase B 最终结论。
+
 ### 6.1 Aligner（五分类，独立 Encoder）
 
 Aligner 没有 frozen_test，先在 development 上对照；人工 Gold 补齐后再做冻结验收。
