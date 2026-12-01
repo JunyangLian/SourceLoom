@@ -293,7 +293,7 @@ frozen_test 无重叠，最终验收不受影响。后续重建数据时应先�
 | Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0；250 条盲审已备） | `km_import_qa_aligner.py`、3.3、3.4 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 未运行（4GB 显存不足，Colab 尚未执行） | 5.1、`km_t1/t2/a2c` 报告 |
-| MiniLM 蒸馏 | verifier 完成（dev 0.8174 / frozen 0.622，仍低于 T0）；aligner 类别加权后 Macro-F1 0.4789（partial 仍 0） | 5.3、5.17、`km_distill.py` |
+| MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
 | ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均可生成但精度崩溃（0.51/0.53/0.35）；FP16 CPU 不可用 | 5.2、5.4 |
 | 困难负样本 | 首轮失败（dev 0.9010，insufficient F1 下降） | 5.5、`km_mine_hard_negatives.py` |
 
@@ -420,7 +420,8 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
 | mDeBERTa T0（3 类原生头） | 0.868 / 0.6364 | 0.818 / 0.6114 |
 | mDeBERTa T2 LoRA（teacher） | 0.9153 / 0.6741 | 0.81 / 0.605 |
 | MiniLM 107M 零样本 | 0.7448 / 0.5498 | 0.688 / 0.5137 |
-| **MiniLM 107M 蒸馏** | **0.8174 / 0.5766** | 0.622 / 0.4437 |
+| **MiniLM 107M 蒸馏（T2）** | 0.8174 / 0.5766 | 0.622 / 0.4437 |
+| **MiniLM 107M 蒸馏（T2-p + 类别加权）** | **0.8383 / 0.6138** | **0.686 / 0.5130** |
 
 结论：
 
@@ -431,12 +432,21 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
   `docs/benchmarks/km_minilm_distill_dev_v0_1.md`、`km_minilm_distill_frozen_v0_1.md`、
   `km_minilm_zero_dev_v0_1.md`、`km_minilm_zero_frozen_v0_1.md`。
 
-教师选择消融（2026-12-01）：teacher 换成 T2-p，训练集换成
-`km_v0_1_verbpair.jsonl`（6,963 条，含 1,288 条等量逐字对照），其余同超参，
-1 epoch 后 dev **0.7415 / 0.4064**，`insufficient` F1 直接归零（151 条全部被吞），
-比 T2-teacher student（0.8174 / 0.5766）更差。说明逐字增强带来的 supported 先验
-会被小模型放大，换更强的 teacher 不会自动改善；保留原 T2-teacher student 作为
-轻量候选，该消融只保留指标（`minilm_verifier_t2p_metrics.json`）。
+蒸馏变体（2026-12-02，详见 `km_minilm_distill_variants_v0_1.md`）：
+
+| 变体 | teacher / 数据 | 类别加权 | dev Acc / F1 | frozen Acc / F1 | dev 95% 召回 | 独立 95% 召回 | HANS 95% 召回 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| MiniLM-T2 | T2 / 基础数据 | 否 | 0.8174 / 0.5766 | 0.622 / 0.4437 | 0.6357 | 0.0952 | 不可达 |
+| MiniLM-T2p | T2-p / verbpair | 否 | 0.7415 / 0.4064 | 未评测 | - | - | - |
+| **MiniLM-T2p-cw** | T2-p / verbpair | 是 | **0.8383 / 0.6138** | **0.686 / 0.5130** | 0.5995 | 0.0952 | 0.0067 |
+
+- T2-p teacher + 逐字数据 + 类别加权是 argmax 最好的学生（dev +2.1 Acc，
+  frozen +6.4 Acc），但 **95% 精度门禁没有改善**：dev 召回从 0.636 降到 0.600，
+  独立 claim 仍 0.095，HANS 仅 0.007；
+- 学生的 `supported` 概率普遍低于 0.5（0.5 阈值几乎不判正），且 PR 排序在
+  独立/域外样本上很差；温度缩放是单调变换，不能改变 PR 曲线，校准无法修复；
+- 结论：MiniLM 学生不能作为 verifier 交付候选；T2p-cw 只作为“最佳 argmax
+  轻量学生”研究产物保留，不进入 ONNX/量化交付与生产门禁评估。
 
 ### 5.4 MiniLM 蒸馏模型的 ONNX / INT8（Phase D）
 
@@ -462,6 +472,8 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
 | 静态 QDQ：QInt8 激活 + QInt8 权重，同上 | 102.6 | 0.2100 | 0.1294 |
 | 静态 QDQ：对称激活/权重 | 102.5 | 0.4333 | 0.1512 |
 | 静态 QOperator：QUInt8/QInt8 | 102.5 | 0.2400 | 0.1472 |
+| 静态 QDQ + SmoothQuant α=0.5 / 0.7 / 0.9 | 102.7 | 0.4333 | 0.1512 |
+| 预处理图 + SmoothQuant α=0.5 | 102.7 | 0.4333 | 0.1512 |
 | 静态 Percentile / Entropy 校准 | 失败 | - | - |
 
 结论：
@@ -475,6 +487,9 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
   与 torch 一致率 0.3033，说明体积目标可达而精度不可接受；
 - 静态 6 组配置（MinMax / 对称 / QOperator）Acc 0.21–0.43；Percentile / Entropy
   在变长输入上因校准数组形状不一致直接失败，说明问题不是校准策略；
+- SmoothQuant（neural-compressor 3.7.1，α=0.5/0.7/0.9，以及预处理图）结果完全相同
+  （Acc 0.4333 / Macro-F1 0.1512），说明在这张 XLM-R 导出图上没有产生有效的
+  平滑缩放；INT8 后训练量化到此已穷尽；
 - 需要 QAT 或固定/降级 onnxruntime 版本后重测，不能宣称 INT8 可用；
 - 报告：`docs/benchmarks/km_minilm_onnx_v0_1.md`、
   `docs/benchmarks/km_minilm_onnx_static_v0_1.md`。
@@ -853,7 +868,7 @@ insufficient 1.501 / ambiguous 1,740.75），1 epoch、耗时 2,018 s。
 - 代价是 dev、独立 claim 与 HANS 的精度/召回全面下降（独立 95% 召回 0.429 → 0.381，
   HANS 0.343 → 0.217）；dev 0.95 阈值迁移仍是 0.9424，没有解决门禁；
 - 结论：类别加权只改变了误差分布，没有解决跨 split 泛化；不采纳，T2-p 仍为
-  verifier 研究基线；
+  verifier 研究基线；权重已清理（磁盘），指标保留在 `t2pc_train_metrics.json`；
 - 报告：`km_precision_t2pc_v0_1.md`、`km_t2pc_frozen_v0_1.md`、
   `km_precision_t2pc_controlled_v0_1.md`、`km_precision_t2pc_ood_v0_1.md`。
 
@@ -898,10 +913,11 @@ T0 能保住 0.967 精度，但召回仅 0.672；同源 zhwiki 在 0.5 阈值 P 
 claim 只有 P 0.7727（95% 精度下召回 0.238）；单向逐字增强（T2-v）未采用，等量
 “逐字/近复制”对照（T2-p）把独立召回提到 0.429，dev 持平、frozen 略升，采纳为研究基线；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
-MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；aligner 蒸馏无加权
-只有 0.3403，类别加权后 Macro-F1 0.4789（partial 仍 0）；ONNX fp32 408 MB，INT8 全部崩溃；域外 HANS
-（MIT，600 条）上 T0 与 T2-p 的 0.5 阈值精度都只有约 0.65；困难负样本两轮（随机段落、
-最大重叠）teacher 误判率仅 2.5% / 3.0%，
+MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；改用 T2-p teacher +
+类别加权后 argmax 升到 0.8383 / 0.686，但 95% 精度门禁没有改善（独立 0.095、HANS 0.007）；
+aligner 蒸馏无加权 0.3403、类别加权 0.4789（partial 仍 0）；ONNX fp32 408 MB，
+INT8 全部崩溃；域外 HANS（MIT，600 条）上 T0 与 T2-p 的 0.5 阈值精度都只有约 0.65；
+困难负样本两轮（随机段落、最大重叠）teacher 误判率仅 2.5% / 3.0%，
 首轮重训使 dev 降到 0.9010、insufficient F1 反而下降，第二轮不再重训。
 Phase C 的 LTR 在多数类顺序上有提升，但把 constraint_mismatch 排到 related 之后，
 总体 pairwise 0.9208 低于 aligner v3 的 0.9305；多任务消融中共享编码器同时优于两个
