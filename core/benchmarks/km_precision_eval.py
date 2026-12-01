@@ -102,7 +102,7 @@ def collect(records: list[dict], model, tokenizer, *, task: str,
 
 def run(data: Path, model_name: str, *, splits: tuple[str, ...],
         cache: str, device: str, batch_size: int, max_length: int,
-        target: float = 0.95) -> dict:
+        target: float = 0.95, language: str = "", domain: str = "") -> dict:
     import torch
     from transformers import (AutoConfig, AutoModelForSequenceClassification,
                               AutoTokenizer)
@@ -118,11 +118,14 @@ def run(data: Path, model_name: str, *, splits: tuple[str, ...],
     model.to(resolved)
     records = km_dataset.load(data)
     result = {"model": model_name, "target_precision": target,
-              "device": resolved.type, "splits": {}}
+              "device": resolved.type, "language": language,
+              "domain": domain, "splits": {}}
     collected: dict[str, tuple[list[int], list[float]]] = {}
     for split in splits:
         rows = [record for record in records
-                if record["split"] == split and record["task"] == "verifier"]
+                if record["split"] == split and record["task"] == "verifier"
+                and (not language or record.get("language") == language)
+                and (not domain or record.get("domain") == domain)]
         if not rows:
             result["splits"][split] = {"status": "no_data"}
             continue
@@ -157,7 +160,9 @@ def _report(path: Path, result: dict) -> None:
         "# Verifier 的 Precision–Recall 与生产门禁",
         "",
         f"- 模型：`{result['model']}`；设备 {result['device']}；"
-        f"目标 Precision ≥ {target}",
+        f"目标 Precision ≥ {target}"
+        + (f"；语言过滤：`{result['language']}`" if result.get("language") else "")
+        + (f"；领域过滤：`{result['domain']}`" if result.get("domain") else ""),
         "- 正类：`supported`；阈值在同一 split 上扫描（in-sample），"
         "只判断门禁是否可达，不是泛化结果。",
         "",
@@ -230,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
                         default="D:/ShiyuanData/models/km_t2_lora_v0_1/merged")
     parser.add_argument("--cache", default="D:/ShiyuanData/models")
     parser.add_argument("--splits", default="development,frozen_test")
+    parser.add_argument("--language", choices=("", "zh", "en"), default="")
+    parser.add_argument("--domain", default="")
     parser.add_argument("--device", choices=("", "cpu", "cuda"), default="")
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--max-length", type=int, default=384)
@@ -244,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
                               if item.strip()),
                  cache=args.cache, device=args.device,
                  batch_size=args.batch, max_length=args.max_length,
-                 target=args.target)
+                 target=args.target, language=args.language,
+                 domain=args.domain)
     target = Path(args.json)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(result, ensure_ascii=False, indent=2),
