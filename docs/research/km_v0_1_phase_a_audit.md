@@ -186,6 +186,22 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - CSV 不含模型标签，只给 `allowed_labels`；复核后填写 `reviewer_label` 与 `reviewer_note`；
 - 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold。
 
+### 3.5 域外测试集许可证审计（本轮未采用）
+
+为补 `out_of_domain_test` 检查了常见公开 NLI/事实核验集，因许可证或条款不满足
+“可商用 + 可追溯”全部排除：
+
+| 数据集 | 领域 | 许可证 | 结论 |
+| --- | --- | --- | --- |
+| SciTail | 科学 | 未声明许可证 | 不采用 |
+| SciFact | 科学事实核验 | CC BY-NC 2.0 | 非商用，不采用 |
+| ANLI | 对抗 NLI | CC BY-NC 4.0 | 非商用，不采用 |
+| ContractNLI | 合同 | CC BY-NC-SA 4.0 | 非商用，不采用 |
+| HANS | 句法启发式诊断 | unknown | 不采用 |
+
+结论：`out_of_domain_test` 仍为 0；在找到明确允许商用的域外语料前，不用 NC 数据集
+充数，也不把 MultiNLI 的 mismatched 子集冒充域外。
+
 数据来源计划：
 
 - 公开且许可允许的真实文档（CC BY / CC0 / Apache-2.0 等）；
