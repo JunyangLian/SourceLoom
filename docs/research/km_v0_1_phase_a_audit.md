@@ -566,6 +566,30 @@ Advisory 旗标（确定性结论不变）：
 - 数据：`hard_negatives_overlap.jsonl`、`hard_negatives_overlap_mined.jsonl`；
   日志 `km_hn_overlap.log`。
 
+### 5.12 95% Precision 门禁的 PR 可行性（Phase F 证据）
+
+做法（`core/benchmarks/km_precision_eval.py`）：以 `supported` 为正类，在 dev / frozen
+上扫描阈值（in-sample），并把 dev 选出的阈值迁移到 frozen。标签仍非人工 Gold，
+因此只用于判断“门禁在当前数据上是否可达”。
+
+| 模型 | split | 95% 精度下最高召回（in-sample） | 阈值 | 0.5 阈值 P / R |
+| --- | --- | ---: | ---: | ---: |
+| T0 零样本 | dev | 0.8010 | 0.9561 | 0.8728 / 0.8863 |
+| T0 零样本 | frozen | **0.7644** | 0.8944 | 0.9064 / 0.8908 |
+| T2 微调 | dev | **0.8837** | 0.9533 | 0.9137 / 0.9302 |
+| T2 微调 | frozen | 0.6839 | 0.9890 | 0.8920 / 0.9023 |
+
+阈值迁移（development → frozen_test）：
+
+- T2：dev 最佳阈值 0.9533 用到 frozen，Precision **0.9315**、Recall 0.7816，**未达 0.95**；
+- T0：dev 最佳阈值 0.9561 用到 frozen，Precision **0.9669**、Recall 0.6724，达标但召回仅 0.67。
+
+- T2 微调把 dev 的 95% 精度召回从 0.801 提到 0.884，但在 frozen 上反而低于 T0
+  （0.684 vs 0.764），与 5.1 的 frozen 结论一致：收益是 in-domain 的；
+- in-sample 阈值迁移会掉精度：只有 T0 能跨 split 保住 0.95，但代价是三分之一的正例被拒；
+- 结论：当前模型/数据无法同时满足“95% 精度 + 可接受召回”，生产门禁保持关闭；
+  报告：`km_precision_t2_v0_1.md`、`km_precision_t0_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -587,13 +611,18 @@ Advisory 旗标（确定性结论不变）：
   Advisory 复核率 54.7%、旗标准确率 0.2759，暂不接入；
 - **partial 规则不可扩展**：把 partial 从年份扩到任意数字后，两次复训的 partial F1 仍为 0，
   mismatch 从 0.6557 降到 0.58/0；改用“年份移除”同分布增强（v5）后 partial 仍为 0、
-  mismatch 也为 0；三次尝试均回退，partial/uncertain 需要人工标注或显式约束输入。
+  mismatch 也为 0；三次尝试均回退，partial/uncertain 需要人工标注或显式约束输入；
+- **95% 精度的召回代价**：T2 在 frozen 上 in-sample 达 0.95 精度时召回 0.684，
+  dev 阈值迁移后精度只有 0.931；T0 迁移后精度 0.967 但召回 0.672。生产门禁不能靠
+  lowering 阈值获得，需要更多人工 Gold 与真实域内数据。
 
 ## 七、结论
 
 Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 5,675），aligner 7,489 条
 （train 6,003 / dev 1,486），中文覆盖 6,798 条；本地 T1/T2 verifier 已完成，dev 提升到
 0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的；
+95% 精度门禁下，T2 在 frozen 的 in-sample 召回只有 0.684，dev 阈值迁移后精度跌到 0.931；
+T0 能保住 0.967 精度，但召回仅 0.672；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
 MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；ONNX fp32 408 MB，
 INT8 全部崩溃；困难负样本两轮（随机段落、最大重叠）teacher 误判率仅 2.5% / 3.0%，
@@ -618,6 +647,7 @@ QAT 与蒸馏复训。
 | 门禁项 | 要求 | 当前证据 | 结论 |
 | --- | --- | --- | --- |
 | 人工 Gold 精度 | Precision ≥ 0.95 | 300 条盲审未回收；所有 dev 指标都是 rule/llm 标签 | 未验证 |
+| 95% 精度的召回 | 保留可接受召回 | T2 frozen in-sample 95% 精度下召回 0.684；dev 阈值迁移到 frozen 精度仅 0.931 | 不满足 |
 | 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项）；aligner 0 条 | 不满足 |
 | 域外泛化 | out_of_domain_test 非空 | 因许可证全部排除，仍为 0 | 未验证 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
