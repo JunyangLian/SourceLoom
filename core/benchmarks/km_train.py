@@ -20,6 +20,7 @@ import json
 import os
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,9 +53,9 @@ def select_records(path: Path, task: str,
 def _texts(record: dict, task: str) -> tuple[str, str]:
     if task == "verifier":
         return record["premise"], record["claim"]
-    # 候选知识放在证据前面：截断时优先保留 query+claim，避免把标签信号截掉。
-    return record.get("query") or "", (
-        record["claim"] + "\n[证据] " + record["premise"])
+    # Aligner 在软件里只做 query–atom 对齐（query_constraints.align_atom），
+    # 训练也只用 query 与候选知识，避免长证据被截断后掩盖标签信号。
+    return record.get("query") or "", record["claim"]
 
 
 def _metrics(labels: list[int], preds: list[int],
@@ -165,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="按步保存/评测；0 表示按 epoch")
     parser.add_argument("--resume", action="store_true",
                         help="从 output/checkpoints 最新检查点继续")
+    parser.add_argument("--class-weights", action="store_true",
+                        help="按训练集逆频率加权损失，缓解类别不均衡")
     args = parser.parse_args(argv)
 
     import torch
@@ -237,10 +240,28 @@ def main(argv: list[str] | None = None) -> int:
         fp16=torch.cuda.is_available() and not args.fp32,
         report_to=[],
     )
-    trainer = Trainer(model=model, args=training_args,
-                      train_dataset=Dataset(train_records),
-                      eval_dataset=Dataset(dev_records),
-                      tokenizer=tokenizer, compute_metrics=compute_metrics)
+    weights = None
+    if args.class_weights:
+        counts = Counter(record["label"] for record in train_records)
+        total = sum(counts.values())
+        weights = torch.tensor(
+            [total / (len(order) * counts.get(label, 1)) for label in order],
+            dtype=torch.float32)
+
+    class WeightedTrainer(Trainer):
+        def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
+            labels = inputs.pop("labels")
+            outputs = model(**inputs)
+            loss = torch.nn.functional.cross_entropy(
+                outputs.logits.float(), labels,
+                weight=weights.to(outputs.logits.device))
+            return (loss, outputs) if return_outputs else loss
+
+    trainer_cls = WeightedTrainer if weights is not None else Trainer
+    trainer = trainer_cls(model=model, args=training_args,
+                          train_dataset=Dataset(train_records),
+                          eval_dataset=Dataset(dev_records),
+                          tokenizer=tokenizer, compute_metrics=compute_metrics)
     started = time.perf_counter()
     trainer.train(resume_from_checkpoint=True if args.resume else None)
     metrics = trainer.evaluate()
@@ -257,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
         "max_length": args.max_length, "max_steps": args.max_steps,
         "fp32": args.fp32, "save_steps": args.save_steps,
         "resumed": args.resume,
+        "class_weights": None if weights is None else weights.tolist(),
         "duration_seconds": duration,
         "device": "cuda" if torch.cuda.is_available() else "cpu",
         "torch": torch.__version__,

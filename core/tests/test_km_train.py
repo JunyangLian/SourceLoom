@@ -50,9 +50,8 @@ def test_texts_and_metrics():
     aligner = _record(task="aligner", query="问题", label="direct_support")
     text_a, text_b = km_train._texts(aligner, "aligner")
     assert text_a == "问题"
-    # 候选知识必须在证据之前，截断时才不会丢标签信号
-    assert text_b.startswith(aligner["claim"])
-    assert "[证据]" in text_b
+    # aligner 只喂 query 与候选知识，和 query_constraints.align_atom 一致
+    assert text_b == aligner["claim"]
     metrics = km_train._metrics([0, 1, 1, 0], [0, 1, 0, 0],
                                 ["supported", "contradicted"])
     assert metrics["accuracy"] == 0.75

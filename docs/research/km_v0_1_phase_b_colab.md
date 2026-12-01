@@ -86,19 +86,20 @@ python -m benchmarks.km_train --task aligner --mode lora \
   --train /content/km_v0_1.jsonl --dev /content/km_v0_1.jsonl \
   --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
   --output /content/km_a2 --epochs 3 --batch 8 --grad-accum 4 \
-  --lr 2e-4 --max-length 512 --seed 20261201
+  --lr 2e-4 --max-length 256 --seed 20261201 --class-weights
 python -m benchmarks.km_train --task aligner --mode full \
   --train /content/km_v0_1.jsonl --dev /content/km_v0_1.jsonl \
   --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
   --output /content/km_a3 --epochs 3 --batch 8 --grad-accum 4 \
-  --lr 2e-5 --max-length 512 --seed 20261201 --export-onnx
+  --lr 2e-5 --max-length 256 --seed 20261201 --class-weights --export-onnx
 python -m benchmarks.km_eval --task aligner \
   --data /content/km_v0_1.jsonl --split development \
   --model /content/km_a3 --json /content/a3_dev.json
 ```
 
-注意：aligner 输入是 `query` 对 `claim + [证据] + premise`，候选知识放在证据前，
-截断时优先保留 query+claim；本地 4GB 只能用 256，Colab 用 512 才能覆盖 90% 样本。
+注意：aligner 训练与推理只使用 `query` 与候选知识 `claim`（对应
+`query_constraints.align_atom`），不把长证据拼进模型输入；本地 v1 拼接证据后被截断，
+dev 只有 0.5681 / 0.2304，已改为纯 query–atom 并用 `--class-weights` 重训。
 
 注意：`partial_support` 仅 30 条、`constraint_mismatch` 184 条，五类严重不均衡，
 混淆矩阵必须逐类报告，不能用总体 Accuracy 代替。
