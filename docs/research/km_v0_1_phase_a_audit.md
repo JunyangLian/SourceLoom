@@ -458,16 +458,23 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
 | 仅量化 MatMul | 377.6 | 0.5233 | 0.3593 |
 | QInt8 | 102.4 | 0.4467 | 0.3028 |
 | INT8 静态 QDQ（64 条校准） | 102.6 | 0.3500 | 0.2185 |
+| 静态 QDQ：QUInt8 激活 + QInt8 权重，per-channel + reduce_range | 102.6 | 0.2100 | 0.1244 |
+| 静态 QDQ：QInt8 激活 + QInt8 权重，同上 | 102.6 | 0.2100 | 0.1294 |
+| 静态 QDQ：对称激活/权重 | 102.5 | 0.4333 | 0.1512 |
+| 静态 QOperator：QUInt8/QInt8 | 102.5 | 0.2400 | 0.1472 |
+| 静态 Percentile / Entropy 校准 | 失败 | - | - |
 
 结论：
 
 - fp32 ONNX 与 torch 完全一致，本次 CPU P50 30.6 ms，比 mDeBERTa fp32（268 ms）快约 8.8 倍
   （延迟随机器负载波动，历史一次为 47.9 ms），但体积 408 MB，仍高于 300 MB 目标；
-- 所有 INT8 配置都把 Acc 从 0.8533 打到 0.35–0.54，属于系统性崩溃
-  （mDeBERTa 也复现），不是单模型问题；当前 ORT 1.23.2 + onnx 1.20.1 环境下的
-  量化不可直接用于交付；
+- 所有 INT8 配置（动态 6 组、静态 6 组）都把 Acc 从 0.8533 打到 0.21–0.54，
+  属于系统性崩溃（mDeBERTa 也复现），不是单模型问题；当前 ORT 1.23.2 + onnx 1.20.1
+  环境下的量化不可直接用于交付；
 - 静态 QDQ 能把体积压到 102.6 MB（达到 ≤300 MB 目标）、P50 33.2 ms，但 Acc 只有 0.35、
   与 torch 一致率 0.3033，说明体积目标可达而精度不可接受；
+- 静态 6 组配置（MinMax / 对称 / QOperator）Acc 0.21–0.43；Percentile / Entropy
+  在变长输入上因校准数组形状不一致直接失败，说明问题不是校准策略；
 - 需要 QAT 或固定/降级 onnxruntime 版本后重测，不能宣称 INT8 可用；
 - 报告：`docs/benchmarks/km_minilm_onnx_v0_1.md`、
   `docs/benchmarks/km_minilm_onnx_static_v0_1.md`。
@@ -482,7 +489,11 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
   （`encoder.layer.0.output.dense` absmax 9.07、`layer.3` 13.02、`layer.4` 4.90，
   而各层 std 仅约 0.06），同时 `layer.5` 的 `intermediate/output.dense` absmax
   只有 0.017/0.026、接近失效；逐通道 INT8 的 scale 被离群列主导，量化误差被放大；
-- 因此 QAT 前需要先处理离群权重/层塌缩，否则单纯调量化参数无法恢复精度。
+- 因此 QAT 前需要先处理离群权重/层塌缩，否则单纯调量化参数无法恢复精度；
+- QAT 工具链复核：torch 2.5.1 的 FX QAT 无法追踪 XLM-R（HF `fx` tracer 不支持该架构；
+  直接 `symbolic_trace` 分别在 `inputs_embeds` 与 `seq_length` 上失败），ORT 1.23.2
+  也没有 `onnxruntime.quantization.qat`；要做 QAT 需换 BERT 系学生、手工注入 QDQ，
+  或安装 onnxruntime-training，本轮不具备条件。
 
 ### 5.5 困难负样本挖掘（Phase C，失败实验）
 
@@ -796,6 +807,7 @@ T2-v 的问题是一次性加了 1,400 条 supported，先验偏向正类。本�
   `km_train` 训练 verifier LoRA；数据为 `verbatim_paired.jsonl` /
   `km_v0_1_verbpair.jsonl`（只进 train）。
 - 报告：`km_t2p_frozen_v0_1.md`、`km_t2p_controlled_v0_1.md`。
+- 类别加权复测见 5.18（未采纳）。
 
 ### 5.17 Aligner 蒸馏（无加权失败，类别加权救回）
 
@@ -818,6 +830,32 @@ student = MiniLM 107M，5 类，query–claim 输入；train 6,003 / dev 1,476�
 - 结论：类别加权是 aligner 蒸馏的必要条件；student 可作为轻量研究候选，
   但 partial/uncertain 仍需独立人工数据，不进入生产与 ONNX 流程；
 - 报告：`km_minilm_aligner_distill_v0_1.md`。
+
+### 5.18 Verifier 类别加权（T2-pc，混合结果，未采纳）
+
+T2-p 的 `insufficient` 仍是短板（dev F1 0.8258）。在完全相同的数据与 LoRA 超参上
+打开 `km_train --class-weights`（权重 supported 0.598 / contradicted 0.602 /
+insufficient 1.501 / ambiguous 1,740.75），1 epoch、耗时 2,018 s。
+
+| 指标 | T2-p | T2-pc |
+| --- | ---: | ---: |
+| dev Acc / Macro-F1 | **0.9153 / 0.6735** | 0.9087 / 0.6686 |
+| frozen Acc / Macro-F1 | 0.814 / 0.6078 | **0.816 / 0.6094** |
+| 独立 claim 0.5 P / R | **0.7407 / 0.9524** | 0.6786 / 0.9048 |
+| 独立 claim 95% 精度召回 | **0.4286** | 0.3810 |
+| HANS 0.5 P / R | **0.6485 / 0.9900** | 0.6443 / 0.9900 |
+| HANS 95% 精度召回 | **0.3433** | 0.2167 |
+| dev 最佳阈值→frozen P / R | 0.9424 / 0.7529 | 0.9424 / 0.7529 |
+| dev 0.96 目标→frozen P / R | 0.9481 / 0.7356 | **0.9545 / 0.7241** |
+
+- 类别加权把 frozen 在 dev 0.96 余量下推过 0.95（0.9545，召回 0.7241），
+  T2-p 则要到 dev 0.97 才过（0.9667 / 0.6667）；这是唯一的正向变化；
+- 代价是 dev、独立 claim 与 HANS 的精度/召回全面下降（独立 95% 召回 0.429 → 0.381，
+  HANS 0.343 → 0.217）；dev 0.95 阈值迁移仍是 0.9424，没有解决门禁；
+- 结论：类别加权只改变了误差分布，没有解决跨 split 泛化；不采纳，T2-p 仍为
+  verifier 研究基线；
+- 报告：`km_precision_t2pc_v0_1.md`、`km_t2pc_frozen_v0_1.md`、
+  `km_precision_t2pc_controlled_v0_1.md`、`km_precision_t2pc_ood_v0_1.md`。
 
 ## 六、风险
 
