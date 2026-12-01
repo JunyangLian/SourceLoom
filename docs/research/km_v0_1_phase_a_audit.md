@@ -204,11 +204,13 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | 数据 schema/切分/清单 | 完成 | `core/benchmarks/km_dataset.py`、`docs/benchmarks/km_data_v0_1.md` |
 | 44 条降级开发诊断 | 完成 | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl` |
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
-| 中文/领域训练数据 | 部分完成（中文 6,751 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
+| 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（已导出 300 条盲审 CSV，待人工标注） | `human_gold_review.csv`、3.4 |
 | Aligner 数据 | 部分完成（7,489 条，4 类，rule_verified） | `km_import_qa_aligner.py`、3.3 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | Colab 全参数训练 | verifier T1/T2 完成；aligner v3 仅 4 类；T3 未运行（4GB 不足） | 5.1、`km_t1/t2/a2c` 报告 |
+| MiniLM 蒸馏 | 完成（dev 0.8174 / frozen 0.622，仍低于 T0） | 5.3、`km_distill.py` |
+| ONNX / INT8 | fp32 可用；INT8 全部崩溃；FP16 CPU 不可用 | 5.2、5.4 |
 
 ## 五、Phase B 计划（数据达标后执行）
 
@@ -306,6 +308,59 @@ v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为
 
 结论仍然是：要同时满足质量与体积，必须走 MiniLM 蒸馏路线，而不是继续压 mDeBERTa。
 
+### 5.3 MiniLM 107M 蒸馏（teacher = T2 verifier）
+
+配置：teacher `km_t2_lora_v0_1/merged`，student
+`MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli`（107M），4 类头，
+train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 192，
+温度 2.0，alpha 0.7，fp16，耗时 130 s。
+
+| 模型 | dev Acc / Macro-F1 | frozen Acc / Macro-F1 |
+| --- | ---: | ---: |
+| mDeBERTa T0（3 类原生头） | 0.868 / 0.6364 | 0.818 / 0.6114 |
+| mDeBERTa T2 LoRA（teacher） | 0.9153 / 0.6741 | 0.81 / 0.605 |
+| MiniLM 107M 零样本 | 0.7448 / 0.5498 | 0.688 / 0.5137 |
+| **MiniLM 107M 蒸馏** | **0.8174 / 0.5766** | 0.622 / 0.4437 |
+
+结论：
+
+- 蒸馏相对零样本提升 +7.3 Acc / +2.7 Macro-F1，说明 KD 有效；
+- 但仍低于 mDeBERTa T0（−5.1 / −6.0），且 SNLI frozen 反而下降 6.6 / 7.0，
+  说明 teacher 的 in-domain 偏置被学生继承，**不能替换质量基线**；
+- 训练与评测脚本：`core/benchmarks/km_distill.py`；报告
+  `docs/benchmarks/km_minilm_distill_dev_v0_1.md`、`km_minilm_distill_frozen_v0_1.md`、
+  `km_minilm_zero_dev_v0_1.md`、`km_minilm_zero_frozen_v0_1.md`。
+
+### 5.4 MiniLM 蒸馏模型的 ONNX / INT8（Phase D）
+
+数据：development 300 条；max_length 192；CPU EP。
+
+| 变体 | 体积 MB | 冷启动 s | P50 / P95 ms | Acc | Macro-F1 | 与 torch 一致率 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ONNX fp32 | 408.3 | 0.87 | 47.9 / 79.3 | 0.8533 | 0.5955 | 1.00 |
+| ONNX fp16 | 失败（CPU EP） | - | - | - | - | - |
+| INT8 动态 | 102.5 | 0.30 | 31.0 / 115.0 | 0.5133 | 0.3569 | 0.51 |
+
+额外 INT8 配置实测（同一 300 条）：
+
+| 配置 | 体积 MB | Acc | Macro-F1 |
+| --- | ---: | ---: | ---: |
+| per_channel=False | 102.4 | 0.5300 | 0.3616 |
+| reduce_range=True | 102.5 | 0.5333 | 0.3698 |
+| per_channel=False + reduce_range | 102.4 | 0.5400 | 0.4060 |
+| 仅量化 MatMul | 377.6 | 0.5233 | 0.3593 |
+| QInt8 | 102.4 | 0.4467 | 0.3028 |
+
+结论：
+
+- fp32 ONNX 与 torch 完全一致，CPU P50 47.9 ms，比 mDeBERTa fp32（268 ms）快 5.6 倍，
+  但体积 408 MB，仍高于 300 MB 目标；
+- 所有 INT8 配置都把 Acc 从 0.8533 打到 0.45–0.54，属于系统性崩溃
+  （mDeBERTa 也复现），不是单模型问题；当前 ORT 1.23.2 + onnx 1.20.1 环境下的
+  动态量化不可直接用于交付；
+- 需要 QAT 或固定/降级 onnxruntime 版本后重测，不能宣称 INT8 可用；
+- 报告：`docs/benchmarks/km_minilm_onnx_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -313,8 +368,8 @@ v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为
   说明难度低于真实业务；只能补中文覆盖，不能当作困难负样本或验收依据；
 - **许可证**：公开数据集需逐项核对商用条款，XNLI/OCNLI 等非商用数据不能直接进入产品训练；
 - **用户数据**：未经授权不得上传 Colab/外部模型/公共仓库；
-- **部署**：ONNX fp32 体积 1.06 GB、CPU RSS 246 MB；体积仍超 300 MB；INT8 323 MB 但
-  Acc 崩到 0.6567，FP16 在 CPU EP 不可用，需要蒸馏或 QAT；
+- **部署**：mDeBERTa ONNX fp32 1.06 GB / CPU RSS 246 MB；MiniLM 蒸馏 ONNX fp32 408 MB、
+  P50 48 ms；两者 INT8 均崩溃（0.51–0.66），FP16 在 CPU EP 不可用，需要 QAT 或换 ORT 版本；
 - **人工 Gold**：DeepSeek 复核只是 `llm_verified`，不能替代人工测试集；
 - **Aligner 规则标签**：direct/related 由“答案是否出现在候选句”推导，mismatch/partial
   只覆盖数字与年份，存在捷径与类别不均衡，需人工抽检；
@@ -326,7 +381,8 @@ v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为
 Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 5,675），aligner 7,489 条
 （train 6,003 / dev 1,486），中文覆盖 6,798 条；本地 T1/T2 verifier 已完成，dev 提升到
 0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的；
-aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0，
-不能接入。**人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
-下一步：完成 300 条盲审标注、人工抽检 aligner 标签并补 partial/uncertain 样本，
-再进入 Colab T3 与蒸馏。
+aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
+MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；ONNX fp32 408 MB，
+INT8 全部崩溃。**人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
+下一步：完成 300 条盲审标注、人工抽检 aligner 标签、补 partial/uncertain/域外样本，
+并在 Colab 跑 T3、QAT 与蒸馏复训。
