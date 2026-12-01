@@ -10,7 +10,8 @@
 - direct_support：候选句包含标准答案；
 - partial_support：问题含年份约束，候选句回答了实体但缺少年份；
 - related_only：同段落的其他句子，或 SQuAD2 的不可回答问题；
-- constraint_mismatch：把答案中的年份/数字改成冲突值；
+- constraint_mismatch：问题含年份且候选句同一年份时，把候选句年份改成下一年
+  （标签只依赖 query+claim，和 `query_constraints.align_atom` 一致）；
 - uncertain：暂无可靠规则，不生成。
 
 切分以段落（context 哈希）为单位，训练段落出现在验证集时整段丢弃，避免泄漏。
@@ -27,8 +28,6 @@ from pathlib import Path
 SENTENCE_ZH = re.compile(r"[。！？；]")
 SENTENCE_EN = re.compile(r"[.!?](?=\s|$)")
 YEAR = re.compile(r"(?:19|20)\d{2}")
-YEAR_ANSWER = re.compile(r"^((?:19|20)\d{2})(年?)$")
-NUMBER_ANSWER = re.compile(r"^(\d+(?:\.\d+)?)(%?)$")
 
 CLAIM_LIMIT = {"zh": 180, "en": 320}
 PREMISE_LIMIT = {"zh": 400, "en": 700}
@@ -89,17 +88,6 @@ def _claim(text: str, start: int, end: int, anchor: int,
     left = max(start, right - limit)
     piece = text[left:right].strip()
     return piece or None
-
-
-def _mismatch_value(answer: str) -> str | None:
-    match = YEAR_ANSWER.match(answer)
-    if match:
-        value = int(match.group(1)) + 1
-        return None if value > 2099 else f"{value}{match.group(2)}"
-    match = NUMBER_ANSWER.match(answer)
-    if match:
-        return f"{int(float(match.group(1))) + 1}{match.group(2)}"
-    return None
 
 
 def build_records(row: dict, *, language: str, domain: str,
@@ -164,18 +152,21 @@ def build_records(row: dict, *, language: str, domain: str,
 
     years = YEAR.findall(question)
     if years and not any(year in claim for year in years):
+        # 查询有年份约束，候选句只回答了实体、缺少年份
         records.append(record("partial", claim, premise, "partial_support",
                               "year_missing:" + "|".join(years)))
     else:
         records.append(record("direct", claim, premise, "direct_support",
                               "answer_span"))
-
-    wrong = _mismatch_value(answer)
-    if wrong:
-        changed = claim.replace(answer, wrong, 1)
-        if changed != claim:
-            records.append(record("mismatch", changed, premise,
-                                  "constraint_mismatch", "value_perturb"))
+        if years:
+            # 只在查询与候选句年份一致时构造冲突：改成下一年，标签可由 query+claim 判定
+            year = years[0]
+            wrong = str(int(year) + 1)
+            changed = claim.replace(year, wrong, 1)
+            if changed != claim and wrong not in claim:
+                records.append(record("mismatch", changed, premise,
+                                      "constraint_mismatch",
+                                      f"year_conflict:{year}->{wrong}"))
 
     # 同段落的其他句子作为 related_only 候选
     if len(spans) > 1:

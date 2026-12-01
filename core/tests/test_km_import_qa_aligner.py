@@ -21,13 +21,14 @@ def test_sentences_split_chinese_and_english():
 
 
 def test_direct_related_and_mismatch_records():
+    row = _row(question="2001年谁获得博士学位？", answer="博士学位",
+               start=CONTEXT.find("博士学位"))
     records = aligner.build_records(
-        _row(), language="zh", domain="cmrc2018", split="train", index=0)
+        row, language="zh", domain="cmrc2018", split="train", index=0)
     labels = [record["label"] for record in records]
     assert labels == ["direct_support", "constraint_mismatch", "related_only"]
     direct = records[0]
     assert direct["claim"] == "2001年获得博士学位。"
-    assert "2001年" in direct["query"] or direct["query"].startswith("张三")
     mismatch = records[1]
     assert "2002年" in mismatch["claim"]
     related = records[2]

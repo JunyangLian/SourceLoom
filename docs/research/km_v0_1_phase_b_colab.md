@@ -1,7 +1,7 @@
 # SourceLoom-KM v0.1 Phase B：Colab 全参数训练说明
 
 > 目的：在 Colab GPU 上跑 Verifier 与 Aligner 的 T1/T2/T3 对照，不在本地伪造训练结果。  
-> 数据：`D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl`（14,575 条；verifier 7,084 / aligner 7,491；含公开 NLI 人工标签、中文维基 `llm_verified` 与 CMRC/SQuAD2 规则标签）。  
+> 数据：`D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl`（14,573 条；verifier 7,084 / aligner 7,489；含公开 NLI 人工标签、中文维基 `llm_verified` 与 CMRC/SQuAD2 规则标签）。  
 > 脚本：`core/benchmarks/km_train.py`、`km_eval.py`、`km_dataset.py`。
 
 ## 一、训练前检查
@@ -133,10 +133,11 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
 
 - 本地已完成 verifier T1/T2（RTX 3050 Ti 4GB）：T1 dev 0.8812/0.6443、frozen 0.818/0.611；
   T2 dev 0.9153/0.6741、frozen 0.81/0.605；T3 显存不足，仍需 Colab；
-- 本地 aligner T2 失败（dev 0.5681/0.2304，从不预测 partial/mismatch）；需 512 token、
-  类别加权并人工抽检标签后在 Colab 重跑；
+- 本地 aligner v3（query–claim + 年份冲突标签 + 类别加权）在 4 类上可用
+  （dev 0.8439/0.4710，mismatch F1 0.6557），partial 仍为 0、uncertain 未生成，
+  需补样本并在 Colab 重训；
 - 数据：verifier 7,084（英文 NLI 5,000 human + 中文维基 2,040 llm + 44 诊断），
-  aligner 7,491（CMRC2018/SQuAD2 规则标签，partial/mismatch 偏少）；
+  aligner 7,489（CMRC2018/SQuAD2 规则标签，partial/mismatch 偏少）；
 - aligner 无 frozen_test，最终验收仍缺人工 Gold；
 - verifier frozen_test 是 SNLI 原始标签，不是 SourceLoom 专项人工 Gold；
 - 若 Colab 不可用，保留本说明与数据，由用户运行；不伪造结果。

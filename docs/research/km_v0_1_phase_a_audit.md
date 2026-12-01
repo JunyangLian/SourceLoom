@@ -75,10 +75,10 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
   标签来自原始人工标注，记为 `human_verified`；
 - 中文维基公开文档 1,200 个 passage（145 个家族，CC BY-SA 4.0），DeepSeek Flash 生成
   2,040 条 Verifier claim（`llm_verified`），见 3.2；
-- 公开 QA 数据构造 7,491 条 Aligner 样本（CMRC2018 + SQuAD2，CC BY-SA 4.0，
+- 公开 QA 数据构造 7,489 条 Aligner 样本（CMRC2018 + SQuAD2，CC BY-SA 4.0，
   `rule_verified`），见 3.3；
-- 合并后 **14,575 条**：verifier 7,084（train 5,675 / dev 909 / frozen 500）、
-  aligner 7,491（train 6,000 / dev 1,491）；
+- 合并后 **14,573 条**：verifier 7,084（train 5,675 / dev 909 / frozen 500）、
+  aligner 7,489（train 6,003 / dev 1,486）；
 - 文档级切分检查：doc/family 泄漏 0；
 - 冻结测试强制 `human_verified`；增强样本只允许进 train；
 - 生成人工复核 CSV（不含模型标签）。
@@ -90,7 +90,7 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
 | verifier train | 5,675（4,000 human + 1,675 llm_verified） | ≈5,000 起（数量已达标，质量待验证） |
 | verifier development | 909（500 英文 + 44 中文诊断 + 365 中文维基） | 数百 |
 | verifier frozen_test | 500（英文 SNLI） | 200–400 human_verified |
-| aligner 数据 | 7,491（4 类；partial 30 / mismatch 184 偏少） | 五类均衡，与 verifier 同量级 |
+| aligner 数据 | 7,489（4 类；partial 30 / mismatch 182 偏少） | 五类均衡，与 verifier 同量级 |
 | aligner frozen_test | 0 | 200+ 人工 Gold |
 | out_of_domain_test | 0 | 单独领域 |
 | human_verified | 5,000（原始数据人工标签） | 200–400 SourceLoom 专项人工 Gold |
@@ -154,6 +154,8 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - `rajpurkar/squad_v2`：英文维基段落 + 人工问题，含 43,498 条不可回答样本。
 
 字段映射：`query=问题`，`premise=上下文窗口`，`claim=候选知识句`。
+训练与推理只输入 `query` 与 `claim`（对应 `query_constraints.align_atom`），
+`premise` 保留在 schema 里用于追溯，不拼进模型输入，避免长证据被截断。
 标签由确定性规则推导，全部 `provenance=rule_verified`，不冒充人工 Gold：
 
 | 标签 | 规则 | 数量 |
@@ -161,7 +163,7 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | direct_support | 候选句包含标准答案 | 3,566 |
 | partial_support | 问题含年份约束，候选句回答了实体但缺年份 | 30 |
 | related_only | 同段落其他句子；SQuAD2 不可回答问题 | 3,711 |
-| constraint_mismatch | 将答案中的年份/数字改成冲突值 | 184 |
+| constraint_mismatch | 问题与候选句年份一致时，把候选年份改成下一年 | 182 |
 | uncertain | 暂无可靠规则，未生成 | 0 |
 
 切分与泄漏：以段落（context 哈希）为单位，训练段落出现在验证集时整段丢弃；
@@ -169,9 +171,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 
 已知限制：
 
-- 候选句与 premise 存在包含关系，模型可能学到“候选来自上下文”的捷径，
-  不能等同于真实业务里 atom 与 evidence 的关系；
-- partial/mismatch 只覆盖数字与年份答案，实体类冲突尚未覆盖，五类不均衡；
+- 旧版把“答案数字改错”当 mismatch，但 query 不含该数字时标签不可从 query+claim 判定，
+  已改为只在 query 与候选年份一致时构造冲突；
+- partial 仅 30 条、mismatch 182 条，实体类冲突尚未覆盖，五类不均衡；
 - 规则标签只保证“答案是否出现”，不保证语义对齐，需人工抽检后再决定是否扩大规模。
 
 ### 3.4 人工冻结测试集准备（待人工标注）
@@ -204,9 +206,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,751 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（已导出 300 条盲审 CSV，待人工标注） | `human_gold_review.csv`、3.4 |
-| Aligner 数据 | 部分完成（7,491 条，4 类，rule_verified） | `km_import_qa_aligner.py`、3.3 |
+| Aligner 数据 | 部分完成（7,489 条，4 类，rule_verified） | `km_import_qa_aligner.py`、3.3 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
-| Colab 全参数训练 | verifier T1/T2 本地完成；aligner T2 失败；T3 未运行（4GB 不足） | 5.1、`km_t1/t2/a2` 报告 |
+| Colab 全参数训练 | verifier T1/T2 完成；aligner v3 仅 4 类；T3 未运行（4GB 不足） | 5.1、`km_t1/t2/a2c` 报告 |
 
 ## 五、Phase B 计划（数据达标后执行）
 
@@ -240,18 +242,23 @@ Phase B 入口已交付：
 | development（909） | 0.868 / 0.6364 | 0.8812 / 0.6443 | **0.9153 / 0.6741** |
 | frozen_test（SNLI 500） | 0.818 / 0.6114 | 0.818 / 0.611 | 0.81 / 0.605 |
 
-Aligner T2 LoRA（train 6,000 / dev 1,491，max_length 256，lr 2e-4，耗时 1,733 s）：
+Aligner T2 三次尝试（dev 1,486，LoRA，1 epoch，lr 2e-4，class-weights）：
 
-| 指标 | 数值 |
-| --- | ---: |
-| Accuracy | 0.5681 |
-| Macro-F1 | 0.2304 |
-| direct_support F1 | 0.5595 |
-| related_only F1 | 0.5939 |
-| partial / mismatch / uncertain F1 | 0 |
+| 版本 | 输入 | 标签 | Acc | Macro-F1 | mismatch F1 |
+| --- | --- | --- | ---: | ---: | ---: |
+| v1 | query + claim + 证据，256 | 旧规则 | 0.5681 | 0.2304 | 0 |
+| v2 | query + claim，128 | 旧规则 | 0.8216 | 0.3332 | 0 |
+| v3 | query + claim，256 | 年份冲突规则 | **0.8439** | **0.4710** | **0.6557** |
 
-混淆矩阵显示模型只在 direct_support 与 related_only 之间摇摆，从不预测 partial /
-constraint_mismatch；squad_v2 子集全部塌缩到 related_only。**Aligner T2 不可用**。
+v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为 0
+（训练仅 30 条、dev 仅 6 条），uncertain 未生成。模型已能预测 constraint_mismatch，
+但仍只在 4 类上有效，**不能宣称五类可用，也不接入软件链路**。
+
+关键修正：
+
+- 旧标签把“答案数字改错”当 mismatch，但 query 不含该数字时无法从 query+claim 判定；
+  改为仅在 query 与候选年份一致时构造冲突，标签才可学习；
+- 长证据拼接会导致截断，改为只训练 query–claim 对齐，和 `align_atom` 保持一致。
 
 结论（如实记录，不夸大）：
 
@@ -259,19 +266,19 @@ constraint_mismatch；squad_v2 子集全部塌缩到 related_only。**Aligner T2
   contradicted 0.9434、insufficient 0.8296；
 - 对 SNLI frozen_test 没有提升（T1 持平、T2 略降），说明当前微调学到的是数据分布，
   而不是通用 NLI 能力；不能用 dev 提升宣称质量达标；
-- aligner 失败原因：输入 p50 为 474 字，256 token 截断证据；partial 仅 30 条、
-  mismatch 184 条；规则标签噪声；1 epoch。需要 512 token + 类别重采样/加权 + 人工抽检，
-  不在 4GB 本机硬跑；
+- aligner 从不可用提升到 4 类可用，但 partial 样本不足、标签为规则推导，
+  下一步需人工抽检与补样本，不能当作生产指标；
 - 训练环境为 RTX 3050 Ti Laptop 4GB，期间出现一次 Windows TDR（`CUDA error:
   launch timed out`）；已加入 `--save-steps`/`--resume` 按步检查点后重跑成功；
 - 评测脚本曾把模型留在 CPU 却报告 `device=cuda`，已修复为显式 `.to(device)`；
-  T0/T2/aligner 报告已在 GPU 上重跑（T0 dev 9.4 s、T2 dev 9.0 s、aligner 107 s），指标不变；
+  T0/T2/aligner 报告已在 GPU 上重跑（指标不变）；
 - T3 全参数需要约 3–4 GB 以上优化器状态，本机 4GB 显存放不下，仍等待 Colab/空闲 GPU；
 - 训练产物：T2 verifier `D:/ShiyuanData/models/km_t2_lora_v0_1/merged`、
-  aligner `km_a2_lora_v0_1/merged`（仅作失败分析，不接入）；
-  T1 权重因磁盘不足已清理，指标保留在 `D:/ShiyuanData/evals/km_v0_1/t1_metrics.json`；
+  aligner `km_a2c_lora_v0_1/merged`；T1 权重因磁盘不足已清理，指标保留在
+  `D:/ShiyuanData/evals/km_v0_1/t1_metrics.json`；
   报告：`docs/benchmarks/km_t1_dev_v0_1.md`、`km_t1_frozen_v0_1.md`、
-  `km_t2_dev_v0_1.md`、`km_t2_frozen_v0_1.md`、`km_a2_dev_v0_1.md`。
+  `km_t2_dev_v0_1.md`、`km_t2_frozen_v0_1.md`、`km_a2_dev_v0_1.md`、
+  `km_a2c_dev_v0_1.md`。
 
 ## 六、风险
 
@@ -284,15 +291,15 @@ constraint_mismatch；squad_v2 子集全部塌缩到 related_only。**Aligner T2
 - **人工 Gold**：DeepSeek 复核只是 `llm_verified`，不能替代人工测试集；
 - **Aligner 规则标签**：direct/related 由“答案是否出现在候选句”推导，mismatch/partial
   只覆盖数字与年份，存在捷径与类别不均衡，需人工抽检；
-- **Aligner 训练失败**：本地 T2 只学会 direct/related 二选一，partial/mismatch/uncertain
-  全部为 0；在解决截断与类别不均衡前，aligner 不能进入软件链路。
+- **Aligner 仅 4 类可用**：v3 的 mismatch F1 0.6557、direct/related ~0.85，但 partial 为 0
+  （train 30 / dev 6）、uncertain 未生成；规则标签未经人工抽检，不能进入软件链路。
 
 ## 七、结论
 
-Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 5,675），aligner 7,491 条
-（train 6,000 / dev 1,491），中文覆盖 6,751 条；本地 T1/T2 verifier 已完成，dev 提升到
+Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 5,675），aligner 7,489 条
+（train 6,003 / dev 1,486），中文覆盖 6,798 条；本地 T1/T2 verifier 已完成，dev 提升到
 0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的；
-aligner T2 失败（0.5681 / 0.2304，从不预测 partial/mismatch），不可接入。
-**人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
-下一步：完成 300 条盲审标注、人工抽检并重建 aligner 标签，用 512 token + 类别加权在 Colab
-重训 aligner，再进入 T3 与蒸馏。
+aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0，
+不能接入。**人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
+下一步：完成 300 条盲审标注、人工抽检 aligner 标签并补 partial/uncertain 样本，
+再进入 Colab T3 与蒸馏。
