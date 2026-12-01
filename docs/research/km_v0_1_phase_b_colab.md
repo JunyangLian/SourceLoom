@@ -1,7 +1,7 @@
 # SourceLoom-KM v0.1 Phase B：Colab 全参数训练说明
 
 > 目的：在 Colab GPU 上跑 Verifier 的 T1/T2/T3 对照，不在本地伪造训练结果。  
-> 数据：`D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl`（5,044 条首批，含公开 NLI 人工标签）。  
+> 数据：`D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl`（7,084 条；train 5,675 / development 909 / frozen_test 500，含公开 NLI 人工标签与中文维基 `llm_verified` 样本）。  
 > 脚本：`core/benchmarks/km_train.py`、`km_eval.py`、`km_dataset.py`。
 
 ## 一、训练前检查
@@ -24,7 +24,7 @@
 
 ### 2. 上传数据
 
-把 `km_v0_1.jsonl` 上传到 `/content/km_v0_1.jsonl`（约 2.7 MB），或挂载 Drive：
+把 `km_v0_1.jsonl` 上传到 `/content/km_v0_1.jsonl`（约 4.1 MB），或挂载 Drive：
 
 ```python
 from google.colab import drive

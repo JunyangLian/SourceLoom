@@ -1,16 +1,15 @@
 # SourceLoom-KM v0.1 数据清单（Phase A）
 
-- 样本：5044；切分：{'development': 544, 'train': 4000, 'frozen_test': 500}；
-- 任务：{'verifier': 5044}；标签：{'supported': 1740, 'contradicted': 1831, 'insufficient': 1473}；
-- 来源等级：{'rule_verified': 44, 'human_verified': 5000}；语言：{'zh': 44, 'en': 5000}；
-- 许可证：{'AI-authored-controlled': 44, 'CC-BY-3.0': 4500, 'CC-BY-SA-4.0': 500}；增强样本：0；
+- 样本：7084；切分：{'train': 5675, 'development': 909, 'frozen_test': 500}；
+- 任务：{'verifier': 7084}；标签：{'insufficient': 1473, 'supported': 2829, 'contradicted': 2782}；
+- 来源等级：{'human_verified': 5000, 'rule_verified': 44, 'llm_verified': 2040}；语言：{'en': 5000, 'zh': 2084}；
+- 许可证：{'CC-BY-3.0': 4500, 'CC-BY-SA-4.0': 2540, 'AI-authored-controlled': 44}；增强样本：0；
 - 人工核验：5000；
 - 文档泄漏：0；家族泄漏：0；
 - 校验：通过
 
 ## 数据缺口
 
-- train 少于 5,000，Phase A 数据仍未达标
 - 尚无 aligner 数据，Aligner 训练未开始
 
 ## 说明
