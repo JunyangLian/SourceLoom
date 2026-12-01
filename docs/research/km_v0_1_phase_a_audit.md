@@ -179,7 +179,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - 旧版把“答案数字改错”当 mismatch，但 query 不含该数字时标签不可从 query+claim 判定，
   已改为只在 query 与候选年份一致时构造冲突；
 - partial 仅 30 条、mismatch 182 条，实体类冲突尚未覆盖，五类不均衡；
-- 规则标签只保证“答案是否出现”，不保证语义对齐，需人工抽检后再决定是否扩大规模。
+- 规则标签只保证“答案是否出现”，不保证语义对齐，需人工抽检后再决定是否扩大规模；
+- LLM 抽检（§5.19）发现 30 条 partial 中有 8 条实为 direct，partial 一致率仅 0.667；
+  在人工 Gold 前这些 partial 标签不可用于训练或验收。
 
 ### 3.4 人工冻结测试集准备（待人工标注）
 
@@ -367,7 +369,7 @@ comparison 1,487）构造“部分支持”：
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
-| Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0；250 条盲审已备；Hotpot 干净切分 4,767 条 partial 诊断，全量/500 剂量混训负迁移，mismatch F1 归零） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、3.3、3.4、3.7 |
+| Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 LLM 抽检 8 条实为 direct，标签不可靠；uncertain 0；250 条盲审已备；Hotpot 干净切分 4,767 条 partial 诊断，全量/500 剂量混训负迁移，mismatch F1 归零） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 内存可行（3.62GB）但约 13 s/step、25 h/epoch，本地未跑完 | 5.1、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
@@ -990,6 +992,42 @@ insufficient 1.501 / ambiguous 1,740.75），1 epoch、耗时 2,018 s。
 - 报告：`km_precision_t2pc_v0_1.md`、`km_t2pc_frozen_v0_1.md`、
   `km_precision_t2pc_controlled_v0_1.md`、`km_precision_t2pc_ood_v0_1.md`。
 
+### 5.19 Aligner 规则标签的 LLM 抽检（发现 partial 标签噪声）
+
+用 DeepSeek Flash 对 aligner 规则标签做 5 类抽检：全部 30 条 `partial_support`，
+另各抽 20 条 `constraint_mismatch` / `related_only` / `direct_support`，共 90 条；
+只发送 query + claim，不发送规则标签；结果记 `llm_verified`，不是人工 Gold。
+脚本 `core/benchmarks/km_llm_aligner_audit.py`，结果
+`D:/ShiyuanData/evals/km_v0_1/llm_rule_label_audit_v2.jsonl`。
+
+| 规则标签 | 抽样 | 与 LLM 一致 | 一致率 |
+| --- | ---: | ---: | ---: |
+| direct_support | 20 | 19 | 0.95 |
+| partial_support | 30 | 20 | 0.667 |
+| related_only | 20 | 13 | 0.65 |
+| constraint_mismatch | 20 | 20 | 1.00 |
+| 总体 | 90 | 72 | 0.80 |
+
+主要混淆：`partial→direct` 8、`partial→related` 1、`partial→mismatch` 1；
+`related→partial` 4、`related→mismatch` 2、`related→direct` 1。
+
+- `partial_support` 的 30 条里，有 8 条被 LLM 判为 direct。典型原因是“问题含年份、
+  候选句不重复年份”并不等于部分支持：查询“2008–09 赛季有多少球队参加”，候选句
+  “本届赛事有多达 13 队参加”已经回答了问题，只是用“本届”指代年份；规则却把它
+  标成 partial。这类样本与 direct 直接冲突，是 partial 学不出来的重要原因；
+- `related_only` 也只有 0.65 一致率，其中 4 条被判 partial、2 条被判 mismatch；
+  说明 dev 上的 Macro-F1 有一部分在度量标签噪声，不能当作真实语义能力；
+- `constraint_mismatch` 规则与 LLM 完全一致（20/20），年份冲突标签可信；
+- LLM 复核本身也不稳定：同一批 dev partial（如 `0205`、`0357`）在不同批次组合下，
+  会在 direct 与 partial 之间来回判；所以上表只能证明“规则 partial 边界不唯一”，
+  不能把 LLM 标签当成修正后的真值；
+- 结论：30 条 rule partial 不能继续作为训练标签；在人工 Gold 之前，aligner 的
+  `partial` 指标（F1 0）应标注为“标签不可靠”，而不是“模型能力不足”。v3 基线仍
+  只用于 direct / related / mismatch 的对照；250 条人工盲审包应优先覆盖 partial
+  与 related 的边界，并在标注规范里明确“指代年份（本届/该赛季）算不算满足年份约束”，
+  回收后再重建 aligner 训练/验收集；
+- 报告：`docs/benchmarks/km_aligner_label_audit_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -1032,6 +1070,8 @@ claim 只有 P 0.7727（95% 精度下召回 0.238）；单向逐字增强（T2-v
 “逐字/近复制”对照（T2-p）的 dev/frozen 稳定，但独立 95% 召回在两个 seed 上
 为 0.429 / 0.238，提升不可复现；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
+LLM 抽检发现 30 条 rule partial 中 8 条实为 direct（一致率 0.667），related 也只有
+0.65，说明 partial 指标首先受标签噪声污染，不能归因于模型能力；
 用 HotpotQA 构造的 4,767 条干净 partial 在 v3 上全部判错，混入训练后 canonical dev
 降到 0.7988/0.3282（全量）或 0.8076/0.3285（500 条），mismatch F1 均归零；
 旧 qid 切分下的 0.7093/0.2901、0.8069/0.4526 含 145 条 dev 文本泄漏，已作废；
@@ -1054,9 +1094,9 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 全部判对（复核率 9.1%），但样本与标签等级不足，仍不接入。
 **人工 Gold、aligner 冻结测试集与轻量部署仍未达标；域外测试集已建（HANS 600），
 但模型未通过。**
-下一步：完成 300 条 verifier 与 250 条 aligner 盲审标注、人工抽检 aligner 标签、补
-partial/uncertain 样本，先解决数值/表格型证据与句法启发式回退，并在 Colab 跑 T3、
-QAT 与蒸馏复训。
+下一步：完成 300 条 verifier 与 250 条 aligner 盲审标注；优先重标 partial（LLM 抽检
+已有 8/30 条应为 direct），再补 partial/uncertain 样本；先解决数值/表格型证据与句法
+启发式回退，并在 Colab 跑 T3、QAT 与蒸馏复训。
 
 ## 八、生产门禁决策（Phase F）
 
