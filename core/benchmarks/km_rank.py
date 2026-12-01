@@ -74,6 +74,36 @@ def pairwise_by_type(groups_: list[list[dict]],
             for key, (correct, total) in sorted(counts.items())}
 
 
+def pair_type_weights(groups_: list[list[dict]], *,
+                      cap: float = 10.0, mode: str = "balance") -> dict[str, float]:
+    """按标签对逆频率给 pairwise 损失加权。
+
+    mode=balance：逆频率同时压低多数对、提升少数对；
+    mode=boost：只用 max(1, 逆频率) 提升少数对，不压低多数对。
+    """
+    counts: dict[str, int] = {}
+    for items in groups_:
+        for left in range(len(items)):
+            for right in range(left + 1, len(items)):
+                delta = SCORE[items[left]["label"]] - SCORE[items[right]["label"]]
+                if not delta:
+                    continue
+                high, low = ((items[left], items[right]) if delta > 0
+                             else (items[right], items[left]))
+                key = f"{high['label']}>{low['label']}"
+                counts[key] = counts.get(key, 0) + 1
+    total = sum(counts.values())
+    if not total:
+        return {}
+    weights = {}
+    for key, count in counts.items():
+        value = total / (len(counts) * count)
+        if mode == "boost":
+            value = max(1.0, value)
+        weights[key] = round(min(cap, value), 4)
+    return weights
+
+
 def ndcg(groups_: list[list[dict]], scores: list[list[float]],
          k: int = 3) -> float:
     values = []
@@ -156,6 +186,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=20261201)
     parser.add_argument("--device", choices=("", "cpu", "cuda"), default="")
     parser.add_argument("--baseline-model", default="")
+    parser.add_argument("--pair-weights", action="store_true",
+                        help="按训练集标签对逆频率加权 pairwise 损失")
+    parser.add_argument("--weight-mode", choices=("balance", "boost"),
+                        default="balance",
+                        help="balance 压低多数对；boost 只提升少数对")
+    parser.add_argument("--weight-cap", type=float, default=10.0,
+                        help="单个标签对的最大权重")
     parser.add_argument("--json", default="D:/ShiyuanData/evals/km_v0_1/ranker.json")
     parser.add_argument("--report", default="")
     args = parser.parse_args(argv)
@@ -175,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     if not train_groups or not dev_groups:
         print("没有可用的排序组", file=sys.stderr)
         return 2
+    weights = (pair_type_weights(train_groups, cap=args.weight_cap,
+                                 mode=args.weight_mode)
+               if args.pair_weights else {})
 
     tokenizer = AutoTokenizer.from_pretrained(
         args.model, cache_dir=args.cache, local_files_only=True)
@@ -202,9 +242,16 @@ def main(argv: list[str] | None = None) -> int:
                     delta = (SCORE[group[left]["label"]]
                              - SCORE[group[right]["label"]])
                     if delta:
-                        losses.append(torch.nn.functional.softplus(
+                        pair_loss = torch.nn.functional.softplus(
                             -delta * (scores[offset + left]
-                                      - scores[offset + right])))
+                                      - scores[offset + right]))
+                        if weights:
+                            high, low = ((group[left], group[right])
+                                         if delta > 0
+                                         else (group[right], group[left]))
+                            pair_loss = pair_loss * weights.get(
+                                f"{high['label']}>{low['label']}", 1.0)
+                        losses.append(pair_loss)
             offset += len(group)
         if not losses:
             return None
@@ -238,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
         "model": args.model, "epochs": args.epochs,
         "groups_per_step": args.groups_per_step, "lr": args.lr,
         "max_length": args.max_length, "seed": args.seed,
+        "pair_type_weights": weights,
+        "pair_weight_mode": args.weight_mode if weights else "",
         "train_groups": len(train_groups), "dev_groups": len(dev_groups),
         "pairwise_accuracy": pairwise_accuracy(dev_groups, scores),
         "pairwise_by_type": pairwise_by_type(dev_groups, scores),
@@ -281,7 +330,9 @@ def main(argv: list[str] | None = None) -> int:
             "",
             f"- 模型：`{args.model}`；train {len(train_groups)} 组 / dev "
             f"{len(dev_groups)} 组；max_length {args.max_length}；"
-            f"epochs {args.epochs}；lr {args.lr}；",
+            f"epochs {args.epochs}；lr {args.lr}；"
+            f"pair_weights {'on' if weights else 'off'}"
+            f"（{args.weight_mode}，cap {args.weight_cap}）",
             f"- 训练 {duration} s；评测 {eval_seconds} s；设备 {device.type}",
             "",
             "| 指标 | 本模型 | 基线（aligner v3 期望分数） |",

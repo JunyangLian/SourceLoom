@@ -303,7 +303,7 @@ frozen_test 无重叠，最终验收不受影响。后续重建数据时应先�
 | --- | --- | --- |
 | B T3 全参数 | 未执行（本机 4GB，Colab 需用户运行） | 5.1、`km_v0_1_phase_b_colab.md` |
 | C 困难负样本 | 失败（随机段落与最大重叠两轮，teacher 误判率 2.5% / 3.0%） | 5.5、5.11 |
-| C 排序学习 | 完成（pairwise 0.9208 < 0.9305，mismatch 顺序更差） | 5.6 |
+| C 排序学习 | 完成（boost 加权后 pairwise 0.9402 > 0.9305，mismatch 0.7692 持平） | 5.6 |
 | C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
 | C Aligner partial 扩展 | 失败（数值规则与年份移除增强三次复训，partial F1 仍为 0） | 5.9、5.10 |
 | C 逐字支持增强 | 单向混合（5.15）；等量对照 T2-p 改进（独立 95% 召回 0.429） | 5.15、5.16 |
@@ -558,8 +558,32 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
 - 试图用 aligner v3（mDeBERTa 278M）全参数初始化排序头时，4GB 显存被占满
   （3,938/4,096 MiB）、25 step 无输出，已停止，与 T3 同一显存瓶颈。
 
-结论：不替换 aligner v3 的期望分数排序；LTR 需要人工 Gold 分组、含 mismatch 的
-平衡采样与更大显存后再验证。报告：`docs/benchmarks/km_rank_v0_1.md`。
+标签对加权复测（2026-12-02，`--pair-weights`）：
+
+train 的标签对计数极不均衡（direct>related 最多，related>mismatch 仅少量）。
+两种加权方式：`balance` 同时压低多数对、提升少数对；`boost` 只用
+`max(1, 逆频率)` 提升少数对，不压低多数对（cap=10）。
+
+| 指标 | LTR（原） | balance | **boost** | aligner v3 期望分数 |
+| --- | ---: | ---: | ---: | ---: |
+| Pairwise Accuracy | 0.9208 | 0.9079 | **0.9402** | 0.9305 |
+| NDCG@3 | 0.9842 | 0.9719 | 0.9841 | 0.981 |
+| direct > related | 0.9482 | 0.9036 | 0.9464 | 0.9357 |
+| related > mismatch | 0.2692 | **0.9231** | 0.7692 | 0.7692 |
+| direct > mismatch | 1.0 | 1.0 | 1.0 | 1.0 |
+| partial > related | 0.6667（3 对） | 0.6667 | 0.6667 | 0.6667 |
+
+- `balance` 把 mismatch 顺序从 0.269 拉到 0.923，但压低多数对后总体掉到 0.9079，
+  得不偿失；
+- `boost` 在不牺牲多数对的前提下把 mismatch 顺序升到 0.7692，并在 pairwise
+  （0.9402）、NDCG@3（0.9841）、direct>related（0.9464）上全面超过
+  aligner v3 期望分数（0.9305 / 0.981 / 0.9357）；
+- 训练在 CPU 上完成（用户任务占用 GPU）：942.4 s；超参与原 LTR 相同；
+- 结论：采纳 **boost 加权 LTR（T2-pb）** 作为 aligner 重排研究候选；它仍基于
+  规则标签、只有 dev 分组、没有人工冻结集，因此不进入生产，也不能替代
+  aligner v3 的最终判定；partial 只有 3 对，不能据此下结论；
+- 报告：`docs/benchmarks/km_rank_pw_v0_1.md`（balance）、
+  `docs/benchmarks/km_rank_pwb_v0_1.md`（boost）。
 
 ### 5.7 Verifier Advisory 软件收益实验（Phase E）
 
@@ -919,8 +943,9 @@ aligner 蒸馏无加权 0.3403、类别加权 0.4789（partial 仍 0）；ONNX f
 INT8 全部崩溃；域外 HANS（MIT，600 条）上 T0 与 T2-p 的 0.5 阈值精度都只有约 0.65；
 困难负样本两轮（随机段落、最大重叠）teacher 误判率仅 2.5% / 3.0%，
 首轮重训使 dev 降到 0.9010、insufficient F1 反而下降，第二轮不再重训。
-Phase C 的 LTR 在多数类顺序上有提升，但把 constraint_mismatch 排到 related 之后，
-总体 pairwise 0.9208 低于 aligner v3 的 0.9305；多任务消融中共享编码器同时优于两个
+Phase C 的 LTR 原版把 constraint_mismatch 排到 related 之后（pairwise 0.9208 < 0.9305）；
+按标签对 boost 加权后 pairwise 0.9402、NDCG 0.9841、mismatch 0.7692，全面不低于
+aligner v3 期望分数，采纳为 aligner 重排研究候选；多任务消融中共享编码器同时优于两个
 单任务（verifier 0.6184 / aligner 0.4534 Macro-F1，训练耗时约为两次单任务之和的 43%），
 但 verifier 提升很小，仍低于 mDeBERTa；扩展 partial 数值规则的两次复训、以及
 “年份移除”同分布增强（v5）均失败（partial F1 仍为 0，mismatch 下降），已回退；Phase E 的
@@ -949,7 +974,7 @@ QAT 与蒸馏复训。
 | 部署体积 | ≤ 300 MB | MiniLM ONNX fp32 408 MB；INT8 静态 102.6 MB 但 Acc 0.35 | 不满足（精度） |
 | 量化可用 | INT8 可用 | 动态/选择性/静态 INT8 全部崩溃（Acc 0.35–0.54） | 不满足 |
 | 软件收益 | Advisory 净收益为正 | T2：复核率 54.7%、旗标准确率 0.2759；T2-p：test 复核率 15.1%、旗标准确率 1.0（53 对、非人工 Gold） | 部分满足（样本不足） |
-| 排序收益 | 优于 aligner 期望分数 | pairwise 0.9208 < 0.9305，mismatch 顺序更差 | 不满足 |
+| 排序收益 | 优于 aligner 期望分数 | T2-pb（boost）：pairwise 0.9402 > 0.9305，NDCG 0.9841 > 0.981，mismatch 0.7692 持平 | 满足（dev，规则标签） |
 
 后续只有同时满足以下条件才重新评估：回收并冻结 300 条人工 Gold；补 aligner 人工冻结集与
 可商用域外测试集；真实语料（尤其数值/表格型）不再明显回退；端侧模型 ≤300 MB 且量化

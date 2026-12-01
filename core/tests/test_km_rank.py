@@ -40,3 +40,32 @@ def test_pairwise_by_type_separates_minority_pairs():
         "accuracy": 1.0, "pairs": 1}
     reversed_ = km_rank.pairwise_by_type(groups, [[3.0, 0.5, 2.0]])
     assert reversed_["related_only>constraint_mismatch"]["accuracy"] == 0.0
+
+
+def test_pair_type_weights_upweights_rare_pairs():
+    groups = [
+        [{"label": "direct_support"}, {"label": "related_only"}],
+        [{"label": "direct_support"}, {"label": "related_only"}],
+        [{"label": "direct_support"}, {"label": "related_only"}],
+        [{"label": "related_only"}, {"label": "constraint_mismatch"}],
+    ]
+    weights = km_rank.pair_type_weights(groups, cap=10.0)
+    assert set(weights) == {"direct_support>related_only",
+                            "related_only>constraint_mismatch"}
+    assert weights["related_only>constraint_mismatch"] > \
+        weights["direct_support>related_only"]
+    capped = km_rank.pair_type_weights(groups, cap=1.5)
+    assert capped["related_only>constraint_mismatch"] == 1.5
+    assert km_rank.pair_type_weights([], cap=10.0) == {}
+
+
+def test_pair_type_weights_boost_keeps_majority_at_one():
+    groups = [
+        [{"label": "direct_support"}, {"label": "related_only"}],
+        [{"label": "direct_support"}, {"label": "related_only"}],
+        [{"label": "direct_support"}, {"label": "related_only"}],
+        [{"label": "related_only"}, {"label": "constraint_mismatch"}],
+    ]
+    weights = km_rank.pair_type_weights(groups, mode="boost")
+    assert weights["direct_support>related_only"] == 1.0
+    assert weights["related_only>constraint_mismatch"] == 2.0
