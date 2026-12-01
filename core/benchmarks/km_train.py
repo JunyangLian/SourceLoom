@@ -58,6 +58,16 @@ def _texts(record: dict, task: str) -> tuple[str, str]:
     return record.get("query") or "", record["claim"]
 
 
+def class_weights(counts: Counter, labels: list[str],
+                  cap: float = 0.0) -> list[float]:
+    """按逆频率计算类别权重；cap>0 时截断极大权重，避免单例类别主导梯度。"""
+    total = sum(counts.values())
+    values = [total / (len(labels) * counts.get(label, 1)) for label in labels]
+    if cap > 0:
+        values = [min(value, cap) for value in values]
+    return values
+
+
 def _metrics(labels: list[int], preds: list[int],
              order: list[str]) -> dict:
     size = len(order)
@@ -168,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="从 output/checkpoints 最新检查点继续")
     parser.add_argument("--class-weights", action="store_true",
                         help="按训练集逆频率加权损失，缓解类别不均衡")
+    parser.add_argument("--weight-cap", type=float, default=0.0,
+                        help="类别权重上限；0 表示不截断（建议 20–50 抑制单例类别）")
     parser.add_argument("--gradient-checkpointing", action="store_true",
                         help="梯度检查点，降低显存（慢一些）")
     parser.add_argument("--optim", choices=("adamw_torch", "adafactor",
@@ -251,9 +263,8 @@ def main(argv: list[str] | None = None) -> int:
     weights = None
     if args.class_weights:
         counts = Counter(record["label"] for record in train_records)
-        total = sum(counts.values())
         weights = torch.tensor(
-            [total / (len(order) * counts.get(label, 1)) for label in order],
+            class_weights(counts, order, cap=args.weight_cap),
             dtype=torch.float32)
 
     class WeightedTrainer(Trainer):
@@ -289,6 +300,7 @@ def main(argv: list[str] | None = None) -> int:
         "fp32": args.fp32, "save_steps": args.save_steps,
         "resumed": args.resume,
         "class_weights": None if weights is None else weights.tolist(),
+        "weight_cap": args.weight_cap,
         "duration_seconds": duration,
         "gradient_checkpointing": args.gradient_checkpointing,
         "optim": args.optim,

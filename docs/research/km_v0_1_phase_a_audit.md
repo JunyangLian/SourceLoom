@@ -182,8 +182,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - 规则标签只保证“答案是否出现”，不保证语义对齐，需人工抽检后再决定是否扩大规模；
 - LLM 抽检（§5.19）发现 30 条 partial 中有 8 条实为 direct，partial 一致率仅 0.667；
   在人工 Gold 前这些 partial 标签不可用于训练或验收；
-- 但直接删掉这 24 条 train partial 会让 mismatch 在一个 seed 上崩到 0（§5.20），
-  所以暂保留作年份约束的硬负例；人工重标后再替换，不能简单删除。
+- mismatch 本身是双峰的：8 次 aligner 训练中 5 次 F1 0.64–0.69、3 次 0–0.065；
+  去掉 partial（v6）和截断类别权重（v7）都没有消除双峰（§5.20、§5.21）。
+  mismatch 需要更多样本或稳定化训练，不能靠删/留 partial 解决。
 
 ### 3.4 人工冻结测试集准备（待人工标注）
 
@@ -371,7 +372,7 @@ comparison 1,487）构造“部分支持”：
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
-| Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 8 条实为 direct，但删除 24 条 train partial 会使 mismatch 在一个 seed 崩到 0，暂保留作硬负例；uncertain 0；250 条盲审已备；Hotpot 4,767 条 partial 诊断负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19、5.20 |
+| Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 8 条实为 direct；mismatch 双峰：8 次训练 5 次 F1 0.64–0.69、3 次 0–0.065；去 partial 与 weight-cap 均未消除；uncertain 0；250 条盲审已备；Hotpot 4,767 条 partial 诊断负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19–5.21 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 内存可行（3.62GB）但约 13 s/step、25 h/epoch，本地未跑完 | 5.1、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
@@ -438,8 +439,9 @@ Aligner T2 三次尝试（dev 1,486，LoRA，1 epoch，lr 2e-4，class-weights�
 v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为 0
 （训练仅 30 条、dev 仅 6 条），uncertain 未生成。模型已能预测 constraint_mismatch，
 但仍只在 4 类上有效，**不能宣称五类可用，也不接入软件链路**。
-v3 seed2 为 0.8367 / 0.4722（mismatch F1 0.6769），mismatch 在两 seed 上为
-0.656–0.677；去掉 partial 的 v6 在一个 seed 上 mismatch 崩到 0，详见 §5.20。
+v3 seed2 为 0.8367 / 0.4722（mismatch F1 0.6769）、seed3 为 0.8367 / 0.3387
+（mismatch F1 0）；mismatch 在 3 个 seed 上是双峰的（0 / 0.656 / 0.677），
+单 seed 结果不可靠，详见 §5.20。
 
 关键修正：
 
@@ -1073,28 +1075,63 @@ insufficient 1.501 / ambiguous 1,740.75），1 epoch、耗时 2,018 s。
 30 条删掉？构造 `km_v0_1_nopartial.jsonl`（去掉 24 train + 6 dev partial），用与 v3
 完全相同的 LoRA 超参训练 v6，并跑两个 seed。
 
-| 模型 | 训练 partial | dev | Acc | Macro-F1 | direct F1 | related F1 | mismatch F1 |
+| 模型 | 训练 partial | seed | Acc | Macro-F1 | direct F1 | related F1 | mismatch F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| v3 seed1 | 24 | 1,476 | 0.8439 | 0.4710 | 0.8476 | 0.8514 | 0.6557 |
-| v3 seed2 | 24 | 1,476 | 0.8367 | 0.4722 | 0.8479 | 0.8362 | 0.6769 |
-| v6 seed1 | 0 | 1,476 | 0.8286 | 0.3355 | 0.8397 | 0.8380 | **0.0000** |
-| v6 seed2 | 0 | 1,476 | 0.8117 | 0.4654 | 0.8230 | 0.8093 | **0.6944** |
+| v3 | 24 | 20261201 | 0.8439 | 0.4710 | 0.8476 | 0.8514 | 0.6557 |
+| v3 | 24 | 20261202 | 0.8367 | 0.4722 | 0.8479 | 0.8362 | 0.6769 |
+| v3 | 24 | 20261203 | 0.8367 | 0.3387 | 0.8337 | 0.8596 | **0.0000** |
+| v6 | 0 | 20261201 | 0.8286 | 0.3355 | 0.8397 | 0.8380 | **0.0000** |
+| v6 | 0 | 20261202 | 0.8117 | 0.4654 | 0.8230 | 0.8093 | 0.6944 |
 
-- v3 在两个 seed 上 mismatch 稳定在 0.656 / 0.677；v6 一个 seed 直接崩到 0，另一个
-  仍有 0.694。说明“删掉 partial”不是安全操作，run 方差足以吞掉 mismatch；
-- 这 24 条 partial 虽然标签不可靠，但形式上都是“查询有年份、候选句没有年份”，
-  可能充当了年份约束的硬负例，帮助模型维持 mismatch 边界；删掉后模型更容易退化成
-  direct / related 二分类；
-- 因此暂不删除 rule partial：保留它们作为**训练硬负例**，但 `partial` 类指标继续
-  标注为“标签不可靠、F1 0 不代表能力”；等人工 Gold 回收后，用真正的 partial /
-  年份硬负例替换；
-- 这也修正了“aligner v3 在 4 类上稳定可用”的说法：direct/related 稳定，mismatch
-  是 2-seed 0.656–0.677 的研究结果，仍不足以进入生产；
-- 指标：`km_a2np_metrics.json`、`km_a2np_s2_metrics.json`、`km_a2c_s2_metrics.json`；
+- mismatch 是**双峰**的：6 次训练里 3 次学到 0.656–0.694，3 次完全不预测（F1 0）。
+  v3 自己也有一个 seed 崩到 0，所以“v3 在 4 类上稳定可用”不成立；
+- 删除 partial 既不是崩溃的充分条件（v6 seed2 仍有 0.694），也不是必要条件
+  （v3 seed3 在保留 partial 时也崩）。partial 移除与 mismatch 崩溃没有稳定因果关系；
+- direct/related 在 5 次非崩溃和 3 次崩溃中都保持 0.81–0.86，是稳定的；不稳定集中
+  在只有 152 条 train / 30 条 dev 的 `constraint_mismatch`；
+- 这 24 条 partial 标签本身仍不可靠（§5.19），但也不应为了解决 mismatch 而保留它们；
+  partial 与 mismatch 是两个问题：前者缺人工 Gold，后者缺训练稳定性/样本量；
+- 因此当前 aligner 只能作为**研究基线**：direct/related 可参考，mismatch 必须报告
+  多 seed 分布（0 / 0.66 / 0.69），partial 指标不可用；
+- 已试 `--weight-cap 20`：3 个 seed 里仍有 1 个 mismatch 接近崩溃（0.0645），
+  cap 不是修复（§5.21）；剩余方向是增加年份/数值冲突 hard negatives、2 epoch
+  或 seed 集成；在这些完成前不进入生产；
+- 这也修正了 §5.1 的“mismatch 0.656–0.677”说法：那只是两次未崩溃的 seed；
+- 指标：`km_a2np_metrics.json`、`km_a2np_s2_metrics.json`、
+  `km_a2c_s2_metrics.json`、`km_a2c_s3_metrics.json`；
   数据：`km_v0_1_nopartial.jsonl`（只用于本实验，不替换 canonical 数据）；
 - 复现：从 `km_v0_1_clean.jsonl` 过滤 `task==aligner and label==partial_support`
   生成 `km_v0_1_nopartial.jsonl`，再用 v3 的 LoRA 超参（batch 2 / grad 8 / lr 2e-4 /
   max_length 256 / 1 epoch / class-weights / seed 20261201 与 20261202）训练。
+
+### 5.21 类别权重截断（`--weight-cap 20`）没有解决 mismatch 双峰
+
+一个可能原因是类别权重极值：`uncertain` 只有 1 条 train，逆频率权重约 1,200；
+`partial` 权重约 50。单条样本的巨型梯度可能在某些 seed 上把模型推离 mismatch。
+`km_train` 新增 `--weight-cap`（纯函数 `class_weights(counts, labels, cap)`，默认 0
+不截断），在 aligner v3 的完全相同数据/超参上把上限设为 20，跑 3 个 seed。
+
+| 模型 | cap | seed | Acc | Macro-F1 | mismatch F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v3 | 0 | 20261201 | 0.8439 | 0.4710 | 0.6557 |
+| v3 | 0 | 20261202 | 0.8367 | 0.4722 | 0.6769 |
+| v3 | 0 | 20261203 | 0.8367 | 0.3387 | **0.0000** |
+| v7 | 20 | 20261201 | 0.8503 | 0.4742 | 0.6571 |
+| v7 | 20 | 20261202 | 0.8096 | 0.4533 | 0.6364 |
+| v7 | 20 | 20261203 | 0.8388 | 0.3524 | **0.0645** |
+
+- 截断后仍是 3 个 seed 里 1 个接近崩溃（0.0645，30 条 mismatch 只判对 1 条）；
+- 于是目前 8 次 aligner 训练（v3 3 次、v6 2 次、v7 3 次）里，5 次 mismatch
+  F1 0.64–0.69、3 次 0–0.065，双峰没有消失；
+- cap 不是有效修复：它既没有稳定 mismatch，也没有稳定提升 Acc/Macro（v7 seed2
+  Acc 0.8096 低于 v3 seed2 0.8367）。极端权重不是主因；
+- 结论：不把 `--weight-cap` 作为默认配方；保留该参数供后续实验。要解决 mismatch
+  双峰，下一步应增加年份/数值冲突 hard negatives、跑 2 epoch，或使用 seed 集成；
+  在这些完成前，aligner 的 mismatch 只能报告多 seed 分布，不能报单次 F1；
+- 代码：`core/benchmarks/km_train.py` 的 `class_weights` 与 `--weight-cap`，
+  测试 `tests/test_km_train.py::test_class_weights_and_cap`；
+- 指标：`km_a2cap_s1_metrics.json`、`km_a2cap_s2_metrics.json`、
+  `km_a2cap_s3_metrics.json`。
 
 ## 六、风险
 
@@ -1137,11 +1174,13 @@ T0 能保住 0.967 精度，但召回仅 0.672；同源 zhwiki 在 0.5 阈值 P 
 claim 只有 P 0.7727（95% 精度下召回 0.238）；单向逐字增强（T2-v）未采用，等量
 “逐字/近复制”对照（T2-p）的 dev/frozen 稳定，但独立 95% 召回在两个 seed 上
 为 0.429 / 0.238，提升不可复现；
-aligner v3 的 direct/related 稳定，mismatch 在两个 seed 上为 0.6557 / 0.6769
-（dev 0.8439 / 0.8367），partial 仍为 0；LLM 抽检发现 30 条 rule partial 中 8 条
-实为 direct（一致率 0.667），related 也只有 0.65，说明 partial 指标首先受标签噪声
-污染，不能归因于模型能力；但删掉这 24 条 train partial 后，v6 一个 seed 的
-mismatch 直接崩到 0（另一个 0.6944），所以暂保留这些标签作年份硬负例；
+aligner v3 的 direct/related 稳定，mismatch 在 3 个 seed 上是双峰的：
+0 / 0.6557 / 0.6769（dev 0.8439 / 0.8367 / 0.8367），partial 仍为 0；
+LLM 抽检发现 30 条 rule partial 中 8 条实为 direct（一致率 0.667），related 也只有
+0.65，说明 partial 指标首先受标签噪声污染，不能归因于模型能力；去掉 partial 的
+v6 也是 0 / 0.6944，weight-cap 20 的 v7 仍有 0.0645 崩溃；8 次训练 5 次正常、
+3 次崩溃，证明 mismatch 双峰不是 partial 或极端权重造成的，而是 152 条 mismatch
+样本下的训练不稳定；
 用 HotpotQA 构造的 4,767 条干净 partial 在 v3 上全部判错，混入训练后 canonical dev
 降到 0.7988/0.3282（全量）或 0.8076/0.3285（500 条），mismatch F1 均归零；
 旧 qid 切分下的 0.7093/0.2901、0.8069/0.4526 含 145 条 dev 文本泄漏，已作废；

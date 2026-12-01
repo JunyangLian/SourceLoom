@@ -44,6 +44,16 @@ def test_select_records_rejects_bad_label(tmp_path):
         km_train.select_records(path, "verifier", {"train"})
 
 
+def test_class_weights_and_cap():
+    from collections import Counter
+
+    counts = Counter({"a": 8, "b": 2})
+    assert km_train.class_weights(counts, ["a", "b"]) == [0.625, 2.5]
+    assert km_train.class_weights(counts, ["a", "b"], cap=1.0) == [0.625, 1.0]
+    # 没有任何样本的类别用 1 作分母
+    assert km_train.class_weights(counts, ["a", "b", "c"])[2] == pytest.approx(10 / 3)
+
+
 def test_texts_and_metrics():
     verifier = _record()
     assert km_train._texts(verifier, "verifier") == ("原文 70 个。", "共 70 个。")
