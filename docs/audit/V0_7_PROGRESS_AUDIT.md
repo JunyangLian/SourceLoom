@@ -9,7 +9,7 @@
 ## 一、保存点
 
 - Git：`main` 分支，保存标签 `v0.7-progress-2026-11-30`；
-- 后端测试：**404 passed / 3 deselected（共 407）**；
+- 后端测试：**407 passed / 3 deselected（共 410）**；
 - 前端测试：17 passed；
 - 评测数据与逐题结果保存在 `D:/ShiyuanData/evals/`（含用户资料，不提交 Git）；
 - 冻结数据集：`D:/ShiyuanData/evals/frozen_v0_7/`，
@@ -108,6 +108,9 @@
   微调暂缓：缺人工复核，4 GB GPU 被 GRPO 占用；
   模型 1.1 GB；离线加载通过，但缓存快照缺少 `LICENSE`，分发前必须补齐；
   8 GB 内存机器只能作为可选组件懒加载；
+- 前提改写增强（DeepSeek 改写 67/70 篇前提，样本 840→1644，训练 200 步）：
+  独立 44 0.9091→0.9318，未重合 12 条仍 0.8333，真实 53 误支持 5→4、
+  Precision 0.8214→0.8519；数据多样性有小幅收益，但仍远低于 95%；
 - LoRA 探针（合成 100 步，CPU 180.9 s，297k 参数）：合成 test 0.775→0.95，
   独立 44 0.773→0.909（其中句式重合 32 条 0.781→0.938，未重合 12 条
   0.75→0.833），真实 test 53 误支持 6→5、Precision 0.793→0.821；
@@ -125,6 +128,7 @@
   生产要求 production + Precision ≥ 0.95 + 人工 Gold + LICENSE + 校验和。
   当前探针模型打包后 `production_ready=false`（缺 LICENSE、experimental、
   Precision 0.8214、无人工 Gold），`load_verifier()` 不加载，回退确定性；
+  已接入 `knowledge_atoms.submit`：生产模型判不支持时转 `needs_review`；
   打包推理路径冷加载 11.96 s、热 P50 92.9 ms，与合并 ONNX 一致率 1.0；
 - 复核队列：`D:/ShiyuanData/evals/review_v0_7/claims_review.csv`
   （独立 44 + 合成抽样 40，共 84）；已用 DeepSeek Flash 完成模型复核 84/84，

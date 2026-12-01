@@ -295,6 +295,10 @@ production_ready=false
 reason=missing_files:LICENSE;quality_status:experimental;precision_below_0.95;no_human_gold
 ```
 
+已接入知识原子自动晋升：`knowledge_atoms.submit` 在自动晋升前调用
+`embedded.verify`；只有生产门禁通过且模型判“不支持”时，原子才转
+`needs_review` 并记录 `semantic_not_supported`。门禁未通过时保持原有确定性行为。
+
 打包后的推理路径也用 `embedded.Verifier` 直接测过（绕过门禁，只验证加载）：
 
 | 指标 | 实测 |
@@ -307,6 +311,23 @@ reason=missing_files:LICENSE;quality_status:experimental;precision_below_0.95;no
 结论：分发与加载链路已实现，但门禁按证据拒绝该模型；`load_verifier()` 返回 None，
 调用方回退确定性能力。要进入生产，必须补齐许可证、完成人工复核、达到 95% 精度，
 并重新生成 manifest。
+
+### 前提改写增强消融（DeepSeek Flash）
+
+让 DeepSeek 改写 67/70 篇训练前提（数字与单位必须守恒，否则拒绝），
+样本 840→1644，再训练 200 步：
+
+| 集合 | 原 100 步 | 改写增强 200 步 |
+| --- | ---: | ---: |
+| 独立 44 | 0.9091 / P 0.9048 | **0.9318 / P 0.9091** |
+| 独立 44 · 句式重合 32 | 0.9375 / P 0.9375 | 0.9688 / P 0.9412 |
+| 独立 44 · 未重合 12 | 0.8333 / P 0.8 | 0.8333 / P 0.8 |
+| 合成 test 120 | 0.95 / P 0.9783 | 0.9917 / P 0.9804 |
+| 真实 test 53 | P 0.8214 / FP 5 | **P 0.8519 / FP 4** |
+
+解读：前提改写进一步抬高了同模板分数，真实误支持只从 5 降到 4，
+未重合子集没有变化。数据多样性方向有效但幅度很小，仍远低于 95%；
+这说明瓶颈不是“同一模板换词”，而是真实语义/领域覆盖不足。
 
 ### 阈值校准：95% 精度与可用召回不可兼得
 

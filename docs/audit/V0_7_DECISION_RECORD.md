@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | 现成模型直接接入生产 | **不接入** | 零样本 mDeBERTa 真实语料 Precision 0.7931，独立 44 条 0.6897；语义诊断集 0.5882 |
 | 启动 SourceLoom-KM 正式训练 | **暂不启动** | 合成数据 100 步微调仅带来有限真实迁移；模型复核已完成但非人工 Gold；许可证缺失 |
-| 继续保留 LoRA 探针线 | **保留** | 独立 44 条 Acc 0.7727→0.9091，未重合 12 条 0.75→0.8333，真实误支持 6→5 |
+| 继续保留 LoRA 探针线 | **保留** | 独立 44 条 Acc 0.7727→0.9091（前提改写后 0.9318）；真实误支持 6→5→4 |
 | 用阈值换 95% 精度 | **不做** | margin 0.94 时真实测试 Recall 0.1304，拒绝约 87% 支持证据 |
 | 规则 + NLI 组合作为生产门禁 | **不做** | 真实测试 1.0 是数字/年份负例构造偏差；独立 44 为 P 1.0 / R 0.9048，仍非人工 Gold |
 | 内嵌 Provider 进入生产链路 | **不允许** | 质量门禁 `production_ready=false`；`load_verifier()` 返回 None，回退确定性 |
@@ -27,7 +27,8 @@
 
 当前内嵌 Provider 门禁已经把这些条件写成代码：
 `core/shiyuan/embedded.py` 会拒绝 experimental、缺许可证、无人工 Gold、
-Precision < 0.95 或校验和不一致的包。
+Precision < 0.95 或校验和不一致的包。门禁通过后，`knowledge_atoms.submit`
+会在自动晋升前调用模型；模型判“不支持”时原子转 `needs_review`。
 
 ## 三、关键实验数据
 
@@ -37,6 +38,7 @@ Precision < 0.95 或校验和不一致的包。
 | 语义诊断集 17 条 | NLI Acc 0.5882，高置信误支持跨句/过度概括/条件错配 | [`embedded_models_v0_7.md`](../benchmarks/embedded_models_v0_7.md) |
 | 独立预注册 44 条 | 基线 Acc 0.7727 / P 0.6897 | [`independent_claims_v0_7.md`](../benchmarks/independent_claims_v0_7.md) |
 | 合成 LoRA 探针 100 步 | 独立 44 0.9091；真实 53 FP 6→5 | [`lora_probe_v0_7.md`](../benchmarks/lora_probe_v0_7.md) |
+| 前提改写增强 200 步 | 独立 44 0.9318；真实 53 P 0.8519 / FP 4；未重合仍 0.8333 | [`lora_probe_para_v0_7.md`](../benchmarks/lora_probe_para_v0_7.md) |
 | 合并 ONNX | PyTorch/ONNX 一致率 1.0；1,116 MB | [`lora_onnx_v0_7.md`](../benchmarks/lora_onnx_v0_7.md) |
 | 阈值校准 | margin 0.94 → 测试 P 1.0 / R 0.1304 | [`threshold_calibration_v0_7.md`](../benchmarks/threshold_calibration_v0_7.md) |
 | 内嵌门禁与打包 | `production_ready=false`，原因逐项可查 | [`embedded_gate_v0_7.md`](../benchmarks/embedded_gate_v0_7.md) |

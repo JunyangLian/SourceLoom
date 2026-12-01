@@ -18,7 +18,7 @@ import re
 import sqlite3
 import uuid
 
-from . import knowledge_governance, projects, query, store, structured
+from . import embedded, knowledge_governance, projects, query, store, structured
 
 EXTRACTOR_VERSION = "1.1"
 ATOM_SOURCE = "deterministic_rule"
@@ -280,8 +280,18 @@ def submit(conn: sqlite3.Connection, payload: dict, *,
         return {"candidate_id": candidate_id, "status": "merged",
                 "reason": [], "atom_id": atom_id}
 
-    promote = (source in _AUTO_PROMOTE_SOURCES
-               or assessment["eligible_auto"])
+    semantic_blocked = False
+    if source in _AUTO_PROMOTE_SOURCES or assessment["eligible_auto"]:
+        quotes = "".join(re.sub(r"\s+", "", str(item.get("quote") or ""))
+                         for item in evidence if item.get("quote"))
+        if quotes and payload["statement"]:
+            outcome = embedded.verify(quotes[:2000], payload["statement"])
+            if outcome.get("status") == "ok" and not outcome.get("supported"):
+                semantic_blocked = True
+
+    promote = ((source in _AUTO_PROMOTE_SOURCES
+                or assessment["eligible_auto"])
+               and not semantic_blocked)
     atom_id = "kn_" + content_hash[:16]
     has_quote = any(item.get("chunk_id") for item in evidence)
     verification = (assessment["verification_level"] if promote
@@ -306,15 +316,21 @@ def submit(conn: sqlite3.Connection, payload: dict, *,
          content_hash, now, now, now))
     _merge_evidence(conn, atom_id, evidence)
     status = "promoted" if promote else knowledge_governance.REVIEW_STATUS
+    reason_text = ",".join(assessment["reasons"]) or "auto_verified"
+    if semantic_blocked:
+        reason_text += ",semantic_not_supported"
     conn.execute(
-        "UPDATE knowledge_candidates SET status = ?, atom_id = ?,"
+        "UPDATE knowledge_candidates SET status = ?, atom_id = ?, reason = ?,"
         " updated_at = ? WHERE candidate_id = ?",
-        (status, atom_id, now, candidate_id))
+        (status, atom_id, reason_text, now, candidate_id))
     knowledge_governance.event(
         conn, candidate_id, "promote_auto" if promote else "assess",
-        reason=",".join(assessment["reasons"]) or "auto_verified")
+        reason=reason_text)
+    reasons = list(assessment["reasons"])
+    if semantic_blocked:
+        reasons.append("semantic_not_supported")
     return {"candidate_id": candidate_id, "status": status,
-            "reason": assessment["reasons"], "atom_id": atom_id}
+            "reason": reasons, "atom_id": atom_id}
 
 
 def purge_asset(conn: sqlite3.Connection, asset_id: str) -> None:

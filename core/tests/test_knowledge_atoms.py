@@ -74,6 +74,23 @@ def test_negated_uncertain_and_external_claims_are_not_extracted(conn, tmp_path)
     assert not _atoms(conn, knowledge_type="definition")
 
 
+def test_semantic_gate_blocks_auto_promotion(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(knowledge_atoms.embedded, "verify",
+                        lambda premise, claim: {"status": "ok",
+                                                "supported": False})
+    _source(conn, tmp_path, {"实验记录.md": "本次实验共采集 65 个样本。\n"})
+
+    rows = _atoms(conn, knowledge_type="measurement")
+    assert rows
+    assert rows[0]["lifecycle_status"] == "pending_review"
+    candidate = conn.execute(
+        "SELECT status, reason FROM knowledge_candidates"
+        " WHERE status = 'needs_review' ORDER BY created_at DESC LIMIT 1"
+    ).fetchone()
+    assert candidate is not None
+    assert "semantic_not_supported" in (candidate["reason"] or "")
+
+
 def test_deterministic_subject_must_appear_in_quote(conn, tmp_path):
     _source(conn, tmp_path, {"记录.md": "本实验共采集 65 个样本。\n"})
     chunk = conn.execute("SELECT * FROM chunks LIMIT 1").fetchone()
