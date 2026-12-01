@@ -1,6 +1,6 @@
 # 跨 split 文本重叠审计
 
-- train shingle 池：2797439（40 字窗）
+- train shingle 池：1044273（40 字窗）
 
 | split | 重叠行 | verifier | aligner | 主要来源 |
 | --- | ---: | ---: | ---: | --- |

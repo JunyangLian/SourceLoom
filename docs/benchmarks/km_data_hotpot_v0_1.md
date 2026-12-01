@@ -1,9 +1,9 @@
 # SourceLoom-KM v0.1 数据清单（Phase A）
 
-- 样本：18428；切分：{'train': 15547, 'development': 2381, 'frozen_test': 500}；
-- 任务：{'verifier': 7080, 'aligner': 11348}；标签：{'insufficient': 1473, 'supported': 2828, 'contradicted': 2779, 'direct_support': 3560, 'related_only': 3707, 'constraint_mismatch': 182, 'partial_support': 3899}；
-- 来源等级：{'human_verified': 4998, 'rule_verified': 11392, 'llm_verified': 2038}；语言：{'en': 11637, 'zh': 6791}；
-- 许可证：{'CC-BY-3.0': 4498, 'CC-BY-SA-4.0': 13886, 'AI-authored-controlled': 44}；增强样本：0；
+- 样本：18323；切分：{'train': 15442, 'development': 2381, 'frozen_test': 500}；
+- 任务：{'verifier': 7080, 'aligner': 11243}；标签：{'insufficient': 1473, 'supported': 2828, 'contradicted': 2779, 'direct_support': 3560, 'related_only': 3707, 'constraint_mismatch': 182, 'partial_support': 3794}；
+- 来源等级：{'human_verified': 4998, 'rule_verified': 11287, 'llm_verified': 2038}；语言：{'en': 11532, 'zh': 6791}；
+- 许可证：{'CC-BY-3.0': 4498, 'CC-BY-SA-4.0': 13781, 'AI-authored-controlled': 44}；增强样本：0；
 - 人工核验：4998；
 - 文档泄漏：0；家族泄漏：0；
 - 校验：通过

@@ -57,7 +57,8 @@ def _facts(row: dict) -> list[tuple[str, str]] | None:
     return facts
 
 
-def convert(row: dict, *, max_claim: int = 320) -> dict | None:
+def convert(row: dict, *, max_claim: int = 320,
+            split: str | None = None) -> dict | None:
     if str(row.get("type")) != "bridge":
         return None
     facts = _facts(row)
@@ -88,7 +89,7 @@ def convert(row: dict, *, max_claim: int = 320) -> dict | None:
         "family_id": f"hotpot_{qid}",
         "source": "hotpot",
         "license": LICENSE,
-        "split": split_of(qid),
+        "split": split or split_of(qid),
         "premise": premise,
         "claim": claim,
         "query": question,
@@ -106,7 +107,39 @@ def split_of(qid: str, *, mod: int = 5) -> str:
     return "development" if int(digest[:8], 16) % mod == 0 else "train"
 
 
+def component_roots(rows: list[dict]) -> dict[str, str]:
+    """按共享 supporting 段落标题把问题合并成连通分量，返回 qid→根。"""
+    eligible = {}
+    by_title: dict[str, list[str]] = {}
+    for row in rows:
+        if str(row.get("type")) != "bridge":
+            continue
+        facts = _facts(row)
+        if not facts or len({title for title, _ in facts}) < 2:
+            continue
+        qid = str(row.get("id") or "")
+        if not qid:
+            continue
+        eligible[qid] = qid
+        for title in {title for title, _ in facts}:
+            by_title.setdefault(title, []).append(qid)
+
+    def find(value: str) -> str:
+        while eligible[value] != value:
+            eligible[value] = eligible[eligible[value]]
+            value = eligible[value]
+        return value
+
+    for ids in by_title.values():
+        for other in ids[1:]:
+            left, right = find(ids[0]), find(other)
+            if left != right:
+                eligible[right] = left
+    return {qid: find(qid) for qid in eligible}
+
+
 def build(rows: list[dict], *, max_claim: int = 320) -> tuple[list[dict], dict]:
+    roots = component_roots(rows)
     records = []
     stats = Counter()
     for row in rows:
@@ -123,7 +156,9 @@ def build(rows: list[dict], *, max_claim: int = 320) -> tuple[list[dict], dict]:
         if hits != 1:
             stats[f"skip_answer_hits_{hits}"] += 1
             continue
-        record = convert(row, max_claim=max_claim)
+        qid = str(row.get("id") or "")
+        split = split_of(roots.get(qid, qid))
+        record = convert(row, max_claim=max_claim, split=split)
         if record is None:
             stats["skip_claim"] += 1
             continue
@@ -156,6 +191,23 @@ def filter_overlap(records: list[dict], base: list[dict], *,
     return kept, dropped
 
 
+def filter_train_dev_overlap(train: list[dict], dev: list[dict], *,
+                             size: int = 40) -> tuple[list[dict], list[dict]]:
+    """丢弃与 Hotpot dev 文本重叠的 train 样本，避免同段落跨 split 泄漏。"""
+    pool: set[bytes] = set()
+    for record in dev:
+        pool |= km_leak_check.row_shingles(record, size)
+    kept, dropped = [], []
+    for record in train:
+        shared = km_leak_check.row_shingles(record, size) & pool
+        if shared:
+            dropped.append({"id": record["id"],
+                            "shared_shingles": len(shared)})
+        else:
+            kept.append(record)
+    return kept, dropped
+
+
 def sample_train(records: list[dict], limit: int) -> list[dict]:
     """按 id 哈希确定性抽取 limit 条训练样本（0 表示不限制）。"""
     if limit <= 0 or limit >= len(records):
@@ -179,6 +231,9 @@ def import_rows(source: Path, *, train_out: Path, dev_out: Path,
         stats["dropped_ids"] = [item["id"] for item in dropped[:20]]
     train = [record for record in records if record["split"] == "train"]
     dev = [record for record in records if record["split"] == "development"]
+    train, dropped = filter_train_dev_overlap(train, dev, size=size)
+    stats["dropped_train_dev_overlap"] = len(dropped)
+    stats["dropped_train_dev_ids"] = [item["id"] for item in dropped[:20]]
     if sample_train_limit:
         train = sample_train(train, sample_train_limit)
         stats["sampled_train"] = len(train)
@@ -191,7 +246,8 @@ def import_rows(source: Path, *, train_out: Path, dev_out: Path,
         path.write_text("\n".join(json.dumps(record, ensure_ascii=False)
                                   for record in items) + "\n",
                         encoding="utf-8")
-    summary = {"rows": len(records), "train": len(train), "dev": len(dev),
+    summary = {"rows": len(train) + len(dev), "built": len(records),
+               "train": len(train), "dev": len(dev),
                "stats": stats, "license": LICENSE,
                "train_out": str(train_out), "dev_out": str(dev_out)}
     if base_records and merged_out:
