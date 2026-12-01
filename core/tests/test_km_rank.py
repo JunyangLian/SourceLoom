@@ -28,3 +28,15 @@ def test_ndcg_rewards_correct_order():
     group = [[{"label": "direct_support"}, {"label": "related_only"}]]
     assert km_rank.ndcg(group, [[2.0, 1.0]]) == 1.0
     assert km_rank.ndcg(group, [[1.0, 2.0]]) < 1.0
+
+
+def test_pairwise_by_type_separates_minority_pairs():
+    groups = [[{"label": "direct_support"}, {"label": "related_only"},
+               {"label": "constraint_mismatch"}]]
+    result = km_rank.pairwise_by_type(groups, [[3.0, 2.0, 0.5]])
+    assert result["direct_support>related_only"] == {"accuracy": 1.0,
+                                                     "pairs": 1}
+    assert result["related_only>constraint_mismatch"] == {
+        "accuracy": 1.0, "pairs": 1}
+    reversed_ = km_rank.pairwise_by_type(groups, [[3.0, 0.5, 2.0]])
+    assert reversed_["related_only>constraint_mismatch"]["accuracy"] == 0.0

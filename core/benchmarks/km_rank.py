@@ -54,6 +54,26 @@ def pairwise_accuracy(groups_: list[list[dict]],
     return round(correct / total, 4) if total else 0.0
 
 
+def pairwise_by_type(groups_: list[list[dict]],
+                     scores: list[list[float]]) -> dict:
+    """按“高分标签>低分标签”拆分 pairwise 准确率，暴露 minority 类别表现。"""
+    counts: dict[str, list[int]] = {}
+    for items, values in zip(groups_, scores):
+        for left in range(len(items)):
+            for right in range(left + 1, len(items)):
+                delta = SCORE[items[left]["label"]] - SCORE[items[right]["label"]]
+                if delta == 0:
+                    continue
+                high, low = ((items[left], items[right]) if delta > 0
+                             else (items[right], items[left]))
+                key = f"{high['label']}>{low['label']}"
+                bucket = counts.setdefault(key, [0, 0])
+                bucket[0] += int((values[left] - values[right]) * delta > 0)
+                bucket[1] += 1
+    return {key: {"accuracy": round(correct / total, 4), "pairs": total}
+            for key, (correct, total) in sorted(counts.items())}
+
+
 def ndcg(groups_: list[list[dict]], scores: list[list[float]],
          k: int = 3) -> float:
     values = []
@@ -134,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--max-length", type=int, default=128)
     parser.add_argument("--seed", type=int, default=20261201)
+    parser.add_argument("--device", choices=("", "cpu", "cuda"), default="")
     parser.add_argument("--baseline-model", default="")
     parser.add_argument("--json", default="D:/ShiyuanData/evals/km_v0_1/ranker.json")
     parser.add_argument("--report", default="")
@@ -160,28 +181,33 @@ def main(argv: list[str] | None = None) -> int:
     model = AutoModelForSequenceClassification.from_pretrained(
         args.model, num_labels=1, ignore_mismatched_sizes=True,
         cache_dir=args.cache, local_files_only=True)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device(
+        args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model.to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
 
-    def group_loss(items: list[dict]) -> torch.Tensor | None:
+    def batch_loss(groups_batch: list[list[dict]]) -> torch.Tensor | None:
+        items = [item for group in groups_batch for item in group]
         encoded = tokenizer([item["query"] for item in items],
                             [item["claim"] for item in items],
                             truncation=True, max_length=args.max_length,
                             padding=True, return_tensors="pt")
         encoded = {key: value.to(device) for key, value in encoded.items()}
         scores = model(**encoded).logits.squeeze(-1)
-        pairs = []
-        for left in range(len(items)):
-            for right in range(left + 1, len(items)):
-                delta = SCORE[items[left]["label"]] - SCORE[items[right]["label"]]
-                if delta != 0:
-                    pairs.append((left, right, delta))
-        if not pairs:
+        losses = []
+        offset = 0
+        for group in groups_batch:
+            for left in range(len(group)):
+                for right in range(left + 1, len(group)):
+                    delta = (SCORE[group[left]["label"]]
+                             - SCORE[group[right]["label"]])
+                    if delta:
+                        losses.append(torch.nn.functional.softplus(
+                            -delta * (scores[offset + left]
+                                      - scores[offset + right])))
+            offset += len(group)
+        if not losses:
             return None
-        losses = [torch.nn.functional.softplus(
-            -delta * (scores[left] - scores[right]))
-            for left, right, delta in pairs]
         return torch.stack(losses).mean()
 
     model.train()
@@ -194,17 +220,15 @@ def main(argv: list[str] | None = None) -> int:
             batch = train_groups[step * args.groups_per_step:
                                  (step + 1) * args.groups_per_step]
             optimizer.zero_grad()
-            batch_losses = [value for items in batch
-                            if (value := group_loss(items)) is not None]
-            if not batch_losses:
+            loss = batch_loss(batch)
+            if loss is None:
                 continue
-            loss = torch.stack(batch_losses).mean()
             loss.backward()
             optimizer.step()
             losses.append(float(loss.detach()))
-            if (step + 1) % 50 == 0:
+            if (step + 1) % 25 == 0:
                 print(f"[rank] {epoch + 1} {step + 1}/{steps_per_epoch} "
-                      f"loss={sum(losses[-50:]) / len(losses[-50:]):.4f}",
+                      f"loss={sum(losses[-25:]) / len(losses[-25:]):.4f}",
                       file=sys.stderr, flush=True)
     duration = round(time.perf_counter() - started, 1)
 
@@ -216,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         "max_length": args.max_length, "seed": args.seed,
         "train_groups": len(train_groups), "dev_groups": len(dev_groups),
         "pairwise_accuracy": pairwise_accuracy(dev_groups, scores),
+        "pairwise_by_type": pairwise_by_type(dev_groups, scores),
         "ndcg@3": ndcg(dev_groups, scores),
         "train_seconds": duration, "eval_seconds": eval_seconds,
         "device": device.type,
@@ -233,6 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         result["baseline"] = {
             "model": args.baseline_model,
             "pairwise_accuracy": pairwise_accuracy(dev_groups, expected),
+            "pairwise_by_type": pairwise_by_type(dev_groups, expected),
             "ndcg@3": ndcg(dev_groups, expected),
         }
 
@@ -247,27 +273,41 @@ def main(argv: list[str] | None = None) -> int:
     target.write_text(json.dumps(result, ensure_ascii=False, indent=2),
                       encoding="utf-8")
     if args.report:
+        baseline = result.get("baseline") or {}
+        by_type = result["pairwise_by_type"]
+        base_by_type = baseline.get("pairwise_by_type") or {}
         lines = [
             "# SourceLoom-KM Aligner 排序学习（LTR）",
             "",
             f"- 模型：`{args.model}`；train {len(train_groups)} 组 / dev "
-            f"{len(dev_groups)} 组；max_length {args.max_length}；",
+            f"{len(dev_groups)} 组；max_length {args.max_length}；"
+            f"epochs {args.epochs}；lr {args.lr}；",
             f"- 训练 {duration} s；评测 {eval_seconds} s；设备 {device.type}",
             "",
             "| 指标 | 本模型 | 基线（aligner v3 期望分数） |",
             "| --- | ---: | ---: |",
             f"| Pairwise Accuracy | {result['pairwise_accuracy']} | "
-            f"{result.get('baseline', {}).get('pairwise_accuracy', '-')} |",
-            f"| NDCG@3 | {result['ndcg@3']} | "
-            f"{result.get('baseline', {}).get('ndcg@3', '-')} |",
+            f"{baseline.get('pairwise_accuracy', '-')} |",
+            f"| NDCG@3 | {result['ndcg@3']} | {baseline.get('ndcg@3', '-')} |",
+            "",
+            "| 标签对 | 本模型 | 基线 | 对数 |",
+            "| --- | ---: | ---: | ---: |",
+        ]
+        for key, item in by_type.items():
+            lines.append(
+                f"| {key} | {item['accuracy']} | "
+                f"{(base_by_type.get(key) or {}).get('accuracy', '-')} | "
+                f"{item['pairs']} |")
+        lines.extend([
             "",
             "## 说明",
             "",
             "- 标签序：direct 3 > partial 2 > related 1 > mismatch 0；",
-            "- 组内大多数只有 direct/related 两类，mismatch 组仅 127，指标需分标签看；",
+            "- 组内大多数只有 direct/related 两类，mismatch 组仅 127，"
+            "总体指标需结合分标签对结果看；",
             "- 这是规则标签上的排序评测，不是人工 Gold。",
             "",
-        ]
+        ])
         report = Path(args.report)
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text("\n".join(lines), encoding="utf-8")

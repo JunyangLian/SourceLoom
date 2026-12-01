@@ -406,6 +406,84 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
 
 报告：`docs/benchmarks/km_t2_hn_dev_v0_1.md`、`km_t2_hn_frozen_v0_1.md`。
 
+### 5.6 Aligner 排序学习（Phase C）
+
+做法（`core/benchmarks/km_rank.py`，只读规则标签数据）：
+
+- 按 query 分组，序数分 direct=3 / partial=2 / related=1 / mismatch=0；
+- 组内 pairwise softplus 损失，每步把 8 个组（约 18 条候选）拼成一个 batch 前向；
+- MiniLM 全参数训练 2 epoch、lr 2e-5、max_length 128，train 2,442 组 / dev 567 组；
+- 对照：aligner v3 的 5 类期望分数 `3·p(direct)+2·p(partial)+1·p(related)`。
+
+| 指标 | LTR（2 epoch） | aligner v3 期望分数 |
+| --- | ---: | ---: |
+| Pairwise Accuracy | 0.9208 | **0.9305** |
+| NDCG@3 | **0.9842** | 0.981 |
+| direct > related | **0.9482**（560 对） | 0.9357 |
+| related > mismatch | 0.2692（26 对） | **0.7692** |
+| direct > mismatch | 1.0（30 对） | 1.0 |
+
+- 1 epoch 时 pairwise 0.9063 / NDCG 0.983，2 epoch 有提升但方向不变；
+- 排序器在多数类顺序（direct > related）上更好，却把 `constraint_mismatch` 排到
+  `related_only` 之后（0.2692），这是生产链路最需要避免的错误；
+- 试图用 aligner v3（mDeBERTa 278M）全参数初始化排序头时，4GB 显存被占满
+  （3,938/4,096 MiB）、25 step 无输出，已停止，与 T3 同一显存瓶颈。
+
+结论：不替换 aligner v3 的期望分数排序；LTR 需要人工 Gold 分组、含 mismatch 的
+平衡采样与更大显存后再验证。报告：`docs/benchmarks/km_rank_v0_1.md`。
+
+### 5.7 Verifier Advisory 软件收益实验（Phase E）
+
+做法（`core/benchmarks/km_advisory_eval.py`）：复用 `evidence_verification_eval`
+的 rule_verified Gold Atom 证据对（dev 276 / test 53），确定性规则给最终结论，
+T2 只在“与确定性不一致”时打旗标送人工复核；模型本身仍未过 `embedded` 门禁。
+
+| 口径 | Accuracy | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: |
+| 确定性规则 | **0.8491** | 0.7419 | **1.0** | **0.8519** |
+| T2 直接判断 | 0.6038 | 1.0 | 0.087 | 0.16 |
+| 确定性 AND T2（保守拒绝） | 0.6038 | 1.0 | 0.087 | 0.16 |
+
+Advisory 旗标（确定性结论不变）：
+
+| 数据 | 确定性错误 | 旗标 | 有效告警 | 误导旗标 | 错误覆盖率 | 旗标准确率 | 复核率 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dev | 41 | 143 | 41 | 102 | 1.0 | 0.2867 | 0.5181 |
+| test | 8 | 29 | 8 | 21 | 1.0 | 0.2759 | 0.5472 |
+
+- 模型能把确定性规则的 8 个错误全部标出（覆盖率 1.0），但代价是 54.7% 的复核率与
+  0.2759 的旗标准确率：每 4 次复核只有 1 次是真错误；
+- 失败案例：测试集 23 条正例中 13 条是数值表格转储（数字/分隔符占比 > 50%），
+  模型把“引文与陈述完全相同”的表格行判为 contradicted
+  （概率 `[0.239, 0.639, 0.064, 0.057]`）；v0.7 同一测试集上零样本 mDeBERTa
+  Accuracy 0.8868，说明 T2 微调在数值/表格型真实语料上明显回退；
+- 延迟 P50 15.4 ms / P95 22.5 ms（RTX 3050 Ti，batch 8，max_length 512）；
+- 结论：覆盖率满分不代表有软件收益；作为全局 Advisory 复核器不划算，不接入。
+  只有在“数值/表格分段后再核验”或人工标注的领域测试集上重测，才值得再评估。
+  报告：`docs/benchmarks/km_advisory_v0_1.md`。
+
+### 5.8 多任务消融（Phase C）
+
+做法（`core/benchmarks/km_multitask.py`）：同一训练循环与超参下比较单任务单头与
+共享编码器双头。MiniLM 107M 全参数、2 epoch、batch 32、lr 2e-5、max_length 256、
+逆频率类别权重；多任务每步交替一个任务，按两任务 Macro-F1 均值保存最佳检查点。
+
+| 训练方式 | verifier Acc / Macro-F1 | aligner Acc / Macro-F1 | 训练耗时 |
+| --- | ---: | ---: | ---: |
+| 只训 verifier | 0.8383 / 0.6135 | - | 229.2 s |
+| 只训 aligner | - | 0.7934 / 0.4048 | 111.3 s |
+| 共享编码器双任务 | **0.8471 / 0.6184** | **0.8277 / 0.4534** | **145.2 s** |
+
+- 多任务在两个任务上都优于单任务：verifier +0.0049 Macro-F1，aligner +0.0486，
+  总耗时约为两个单任务之和的 43%；
+- verifier 的提升很小，不能说多任务解决了 insufficient 的类别不均衡；
+- aligner 的提升集中在 direct/related/mismatch，`partial_support` 仍只有 6 条 dev、
+  `uncertain` 为 0，稀有类依旧不可用；
+- 单任务 verifier 第 2 epoch 回落（0.6135 → 0.6064），多任务仍上升
+  （0.6050 → 0.6184），有轻微正则迹象，但只跑了 2 epoch，不能过度解读；
+- 两者都低于 mDeBERTa 的 T2（0.9153 / 0.6741）与 aligner v3（0.8439 / 0.4710）；
+- 报告：`docs/benchmarks/km_multitask_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -419,7 +497,12 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
 - **Aligner 规则标签**：direct/related 由“答案是否出现在候选句”推导，mismatch/partial
   只覆盖数字与年份，存在捷径与类别不均衡，需人工抽检；
 - **Aligner 仅 4 类可用**：v3 的 mismatch F1 0.6557、direct/related ~0.85，但 partial 为 0
-  （train 30 / dev 6）、uncertain 未生成；规则标签未经人工抽检，不能进入软件链路。
+  （train 30 / dev 6）、uncertain 未生成；规则标签未经人工抽检，不能进入软件链路；
+- **排序器丢失 mismatch 顺序**：LTR 在 direct>related 上 0.9482（高于基线 0.9357），
+  但 related>mismatch 只有 0.2692（基线 0.7692），总体 pairwise 0.9208 < 0.9305；
+- **数值/表格型证据回退**：真实语料测试集 23 条正例中 13 条是数值表格转储，T2 把
+  完全相同的引文判为 contradicted（Accuracy 0.6038），低于零样本 mDeBERTa 的 0.8868；
+  Advisory 复核率 54.7%、旗标准确率 0.2759，暂不接入。
 
 ## 七、结论
 
@@ -429,6 +512,12 @@ Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
 MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；ONNX fp32 408 MB，
 INT8 全部崩溃；困难负样本首轮使 dev 降到 0.9010，insufficient F1 反而下降。
+Phase C 的 LTR 在多数类顺序上有提升，但把 constraint_mismatch 排到 related 之后，
+总体 pairwise 0.9208 低于 aligner v3 的 0.9305；多任务消融中共享编码器同时优于两个
+单任务（verifier 0.6184 / aligner 0.4534 Macro-F1，训练耗时约为两次单任务之和的 43%），
+但 verifier 提升很小，仍低于 mDeBERTa；Phase E 的 Advisory 实验在真实语料上暴露 T2 的
+数值/表格回退（0.6038 对零样本 0.8868），复核代价 54.7% 且旗标准确率 0.28，不建议接入。
 **人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
 下一步：完成 300 条盲审标注、人工抽检 aligner 标签、补 partial/uncertain/域外样本，
-用约束冲突构造真正的困难负例，并在 Colab 跑 T3、QAT 与蒸馏复训。
+用约束冲突构造真正的困难负例，先解决数值/表格型证据的输入表示，并在 Colab 跑 T3、
+QAT 与蒸馏复训。
