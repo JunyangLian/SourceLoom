@@ -52,6 +52,7 @@ def evaluate(records: list[dict], model, tokenizer, *, task: str,
     order = km_train.LABEL_ORDER[task]
     label_map = {label: index for index, label in enumerate(order)}
     pred_map = _prediction_map(model, order)
+    device = next(model.parameters()).device
     model.eval()
     rows = []
     with torch.inference_mode():
@@ -61,6 +62,8 @@ def evaluate(records: list[dict], model, tokenizer, *, task: str,
                                 [item[1] for item in texts],
                                 truncation=True, max_length=max_length,
                                 padding=True, return_tensors="pt")
+            encoded = {key: value.to(device)
+                       for key, value in encoded.items()}
             logits = model(**encoded).logits
             raw = logits.argmax(dim=-1).tolist()
             preds = [pred_map.get(int(index), 0) for index in raw]
@@ -98,6 +101,8 @@ def run(path: Path, split: str, model_name: str, *, task: str = "verifier",
     # 不覆盖原生分类头；T0 用 3 类 NLI 头，微调后 checkpoint 用 4 类头。
     model = AutoModelForSequenceClassification.from_pretrained(
         model_name, config=config, cache_dir=cache, local_files_only=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
     started = time.perf_counter()
     metrics = evaluate(records, model, tokenizer, task=task,
                        batch_size=batch_size, max_length=max_length)
@@ -105,7 +110,7 @@ def run(path: Path, split: str, model_name: str, *, task: str = "verifier",
         "model": model_name, "split": split, "task": task,
         "rows": len(records),
         "duration_seconds": round(time.perf_counter() - started, 1),
-        "device": "cuda" if torch.cuda.is_available() else "cpu",
+        "device": device.type,
         **metrics,
     }
 

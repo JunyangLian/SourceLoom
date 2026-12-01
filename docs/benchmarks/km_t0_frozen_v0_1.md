@@ -1,6 +1,6 @@
-# SourceLoom-KM 评测（T0 基线）
+# SourceLoom-KM 评测（T0 基线 / frozen_test）
 
-- 模型：`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`；split：`frozen_test`；样本 500；耗时 39.8 s；
+- 模型：`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`；split：`frozen_test`；样本 500；耗时 3.8 s；
 - 设备：cuda
 
 ## 总体

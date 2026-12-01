@@ -1,6 +1,6 @@
-# SourceLoom-KM 评测（T0 基线）
+# SourceLoom-KM 评测（T0 基线 / development）
 
-- 模型：`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`；split：`development`；样本 909；耗时 86.1 s；
+- 模型：`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`；split：`development`；样本 909；耗时 9.4 s；
 - 设备：cuda
 
 ## 总体

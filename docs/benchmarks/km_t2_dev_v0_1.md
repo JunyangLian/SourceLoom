@@ -1,6 +1,6 @@
 # SourceLoom-KM 评测（T2 LoRA / development）
 
-- 模型：`D:/ShiyuanData/models/km_t2_lora_v0_1/merged`；split：`development`；样本 909；耗时 96.5 s；
+- 模型：`D:/ShiyuanData/models/km_t2_lora_v0_1/merged`；split：`development`；样本 909；耗时 9.0 s；
 - 设备：cuda
 
 ## 总体

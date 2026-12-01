@@ -130,8 +130,10 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
 
 ## 五、当前限制
 
-- 本地已完成 T1/T2（RTX 3050 Ti 4GB）：T1 dev 0.8812/0.6443、frozen 0.818/0.611；
+- 本地已完成 verifier T1/T2（RTX 3050 Ti 4GB）：T1 dev 0.8812/0.6443、frozen 0.818/0.611；
   T2 dev 0.9153/0.6741、frozen 0.81/0.605；T3 显存不足，仍需 Colab；
+- 本地 aligner T2 失败（dev 0.5681/0.2304，从不预测 partial/mismatch）；需 512 token、
+  类别加权并人工抽检标签后在 Colab 重跑；
 - 数据：verifier 7,084（英文 NLI 5,000 human + 中文维基 2,040 llm + 44 诊断），
   aligner 7,491（CMRC2018/SQuAD2 规则标签，partial/mismatch 偏少）；
 - aligner 无 frozen_test，最终验收仍缺人工 Gold；

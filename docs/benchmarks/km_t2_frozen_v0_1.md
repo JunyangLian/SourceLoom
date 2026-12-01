@@ -1,6 +1,6 @@
 # SourceLoom-KM 评测（T2 LoRA / frozen_test）
 
-- 模型：`D:/ShiyuanData/models/km_t2_lora_v0_1/merged`；split：`frozen_test`；样本 500；耗时 30.8 s；
+- 模型：`D:/ShiyuanData/models/km_t2_lora_v0_1/merged`；split：`frozen_test`；样本 500；耗时 3.5 s；
 - 设备：cuda
 
 ## 总体

@@ -1,7 +1,7 @@
 # SourceLoom-KM 评测（T1 冻结 Encoder / development）
 
-- 模型：`D:/ShiyuanData/models/km_t1_freeze_v0_1`；split：`development`；样本 909；耗时 106.0 s；
-- 设备：cuda
+- 模型：`km_t1_freeze_v0_1`（权重已清理，配置见 `t1_metrics.json`）；split：`development`；样本 909；
+- 设备：cuda（指标来自训练内评测；权重删除后未重跑 km_eval）
 
 ## 总体
 
