@@ -96,10 +96,11 @@ python -m benchmarks.km_precision_eval --data /content/km_v0_1_verbpair.jsonl \
   --json /content/precision_t2p.json --report /content/precision_t2p.md
 ```
 
-本地结果（研究基线，非生产）：dev 0.9153/0.6735、frozen 0.814/0.6078；
-独立 claim 0.5 阈值 P 0.7407/R 0.9524；dev 阈值迁移 frozen P 0.9424（仍 <0.95），
-dev 目标提到 0.97 后 frozen P 0.9667、R 0.6667。T2-p 只替代 T2 作为后续对照起点，
-不改变“未达门禁”的结论。
+本地结果（研究基线，非生产，两个 seed）：dev 0.9153/0.9098、frozen 0.814/0.816；
+独立 claim 0.5 阈值 P 0.7407/0.7143、R 0.9524；dev 阈值迁移 frozen P 0.9424/0.9459
+（仍 <0.95）；独立 95% 召回 0.429/0.238、HANS 0.343/0.213，提升不稳定。
+dev 0.97 只有 seed1 过线，seed2 需 0.98（frozen 0.9823、召回 0.638）。
+T2-p 只替代 T2 作为后续对照起点，不改变“未达门禁”的结论。
 
 ### 6. T3 全参数（主线）
 

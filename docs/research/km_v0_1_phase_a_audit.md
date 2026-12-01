@@ -190,6 +190,10 @@ verifier 与 aligner 各一份：
 | --- | --- | ---: | --- | --- | --- |
 | `human_gold_review.csv` | verifier | 300 | zh 146 / en 154 | multi_nli 154、zhwiki_deepseek 102、controlled 44 | supported 123、contradicted 126、insufficient 51 |
 | `human_gold_review_aligner.csv` | aligner | 250 | zh 138 / en 112 | cmrc2018 138、squad_v2 112 | direct 108、related 106、mismatch 30、partial 6 |
+| `hotpot_rule_review.csv` | aligner（规则核验） | 60 | en 60 | hotpot 60 | 全部为 partial_support，待人工确认 |
+
+- Hotpot 60 条不进入 canonical 冻结集，只用于确认“单跳 supporting fact = partial”的规则；
+  若人工不同意，这批数据只能作为诊断或负例，不能用于训练。
 
 - 抽样：development 中按（标签, 来源）轮转，确定性（按 `id` 的 sha1 排序），
   命令 `python -m benchmarks.km_dataset --check <clean.jsonl> --export-review <csv> --split development --task <task> --sample <n>`；
@@ -203,7 +207,7 @@ verifier 与 aligner 各一份：
   `python -m benchmarks.km_dataset --check <data.jsonl> --import-review <filled.csv> --review-out <gold.jsonl> --split frozen_test`；
   只接受合法标签，写入 `human_verified`，空标签/未知 id 计入 skipped；
 - 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold；
-- 2026-12-01 复核状态：两份 CSV 均未填写，`reviewer_label` 全空；
+- 2026-12-02 复核状态：三份 CSV 均未填写，`reviewer_label` 全空；
   `shiyuan.embedded.status()` 为 `not_configured`、`production_ready=False`。
 
 ### 3.5 域外测试集许可证审计
@@ -301,6 +305,7 @@ comparison 1,487）构造“部分支持”：
 | 500 条剂量变体 | `km_v0_1_hotpot500.jsonl`（15,059 条，train 12,178） |
 | 合并后 partial_support | 3,899（原 30 + Hotpot 3,869） |
 | Hotpot 诊断 dev | `hotpot_partial_dev.jsonl`（1,021 条，仅 partial） |
+| 人工规则核验 | `hotpot_rule_review.csv`（60 条，全部 partial，待回收） |
 
 校验：`km_dataset --check` 通过（无 doc/family 泄漏），
 `km_leak_check` 的 dev/frozen/OOD 重叠均为 0；
@@ -354,7 +359,7 @@ comparison 1,487）构造“部分支持”：
 | C 排序学习 | 完成（boost 两 seed pairwise 0.9273/0.9402，mismatch 0.577/0.769，不稳定，不采纳） | 5.6 |
 | C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
 | C Aligner partial 扩展 | 失败（数值规则与年份移除增强三次复训，partial F1 仍为 0） | 5.9、5.10 |
-| C 逐字支持增强 | 单向混合（5.15）；等量对照 T2-p 改进（独立 95% 召回 0.429） | 5.15、5.16 |
+| C 逐字支持增强 | 单向混合（5.15）；T2-p dev/frozen 稳定，独立 95% 召回 0.429/0.238 不稳定 | 5.15、5.16 |
 | D ONNX/量化/CPU | fp32 完成；INT8 不可用；fp16 CPU 不支持 | 5.2、5.4 |
 | E Advisory 收益 | T2 失败（复核率 54.7%、旗标准确率 0.2759）；T2-p 小样本正收益（15.1% / 1.0，53 对） | 5.7 |
 | F 生产决策 | 完成：不进入生产 | 第八节 |
@@ -683,6 +688,9 @@ T2-p 复测（同一 Gold Atom、阈值 0.5、max_length 512）：
   数值表格对，保留的 22 对自然语言证据全部判对，8 个确定性错误全部被有效标出；
 - 但该测试集只有 53 对（正例是原文引文、负例是规则变异，均非人工 Gold），
   只能说明“在明显改写下 Advisory 可能有收益”，不能据此接入；
+- 95% Wilson 区间：test 旗标准确率 1.0 的下限只有 0.676（8 个旗标），
+  复核率 15.1% 的区间约 7.9%–27.1%；dev 旗标准确率 0.911 的区间 0.793–0.965，
+  复核率 16.3% 的区间 12.4%–21.1%；样本量不足以支撑接入决策；
 - 结论更新：T2 下 Advisory 不划算；T2-p 在小样本上出现正收益，但样本量与
   标签等级不足，生产门禁仍关闭，需人工 Gold 与更大真实语料复测；
   报告：`km_advisory_t2p_v0_1.md`。
@@ -775,14 +783,17 @@ T2-p 复测（同一 Gold Atom、阈值 0.5、max_length 512）：
 | T0 零样本 | frozen | **0.7644** | 0.8944 | 0.9064 / 0.8908 |
 | T2 微调 | dev | **0.8837** | 0.9533 | 0.9137 / 0.9302 |
 | T2 微调 | frozen | 0.6839 | 0.9890 | 0.8920 / 0.9023 |
-| T2-p 等量对照 | dev | 0.8760 | 0.9289 | 0.9154 / 0.9225 |
-| T2-p 等量对照 | frozen | **0.7241** | 0.9627 | 0.9000 / 0.8793 |
+| T2-p seed1 | dev | 0.8760 | 0.9289 | 0.9154 / 0.9225 |
+| T2-p seed1 | frozen | 0.7241 | 0.9627 | 0.9000 / 0.8793 |
+| T2-p seed2 | dev | 0.8811 | 0.9325 | 0.9182 / 0.9276 |
+| T2-p seed2 | frozen | **0.7644** | 0.9542 | 0.8977 / 0.9080 |
 
 阈值迁移（development → frozen_test）：
 
 - T2：dev 最佳阈值 0.9533 用到 frozen，Precision **0.9315**、Recall 0.7816，**未达 0.95**；
-- T2-p（5.16）：dev 阈值 0.9289 用到 frozen，Precision **0.9424**、Recall 0.7529，
-  比 T2 更接近门槛但仍未达；frozen in-sample 95% 精度召回 0.7241（T2 为 0.6839）；
+- T2-p 两个 seed：dev 阈值 0.9289 / 0.9325 用到 frozen，Precision **0.9424 / 0.9459**、
+  Recall 0.7529 / 0.8046，均未达 0.95；frozen in-sample 95% 精度召回 0.7241 / 0.7644
+  （T2 为 0.6839）；
 - T0：dev 最佳阈值 0.9561 用到 frozen，Precision **0.9669**、Recall 0.6724，达标但召回仅 0.67。
 
 - T2 微调把 dev 的 95% 精度召回从 0.801 提到 0.884，但在 frozen 上反而低于 T0
@@ -791,22 +802,22 @@ T2-p 复测（同一 Gold Atom、阈值 0.5、max_length 512）：
 - 结论：当前模型/数据无法同时满足“95% 精度 + 可接受召回”，生产门禁保持关闭；
   报告：`km_precision_t2_v0_1.md`、`km_precision_t0_v0_1.md`。
 
-精度余量扫描（T2-p，dev 上按更高目标精度选阈值，再看 frozen）：
+精度余量扫描（T2-p 两个 seed，dev 上按更高目标精度选阈值，再看 frozen）：
 
-| dev 目标精度 | dev 阈值 | dev P / R | frozen P / R |
-| ---: | ---: | --- | --- |
-| 0.95 | 0.9289 | 0.9549 / 0.8760 | 0.9424 / 0.7529 |
-| 0.96 | 0.9464 | 0.9601 / 0.8708 | 0.9481 / 0.7356 |
-| 0.97 | 0.9832 | 0.9727 / 0.8295 | **0.9667 / 0.6667** |
-| 0.98 | 0.9918 | 0.9806 / 0.7829 | 0.9817 / 0.6149 |
-| 0.99 | 0.9965 | 0.9919 / 0.6357 | 0.9737 / 0.4253 |
+| dev 目标精度 | seed1 dev 阈值 | seed1 frozen P / R | seed2 dev 阈值 | seed2 frozen P / R |
+| ---: | ---: | --- | ---: | --- |
+| 0.95 | 0.9289 | 0.9424 / 0.7529 | 0.9325 | 0.9459 / 0.8046 |
+| 0.96 | 0.9464 | 0.9481 / 0.7356 | 0.9410 | 0.9444 / 0.7816 |
+| 0.97 | 0.9832 | 0.9667 / 0.6667 | 0.9797 | 0.9453 / 0.6954 |
+| 0.98 | 0.9918 | 0.9817 / 0.6149 | 0.9911 | **0.9823 / 0.6379** |
+| 0.99 | 0.9965 | 0.9737 / 0.4253 | 0.9926 | 0.9817 / 0.6149 |
 
-- 要把 frozen 精度从 0.9424 抬到 ≥0.95，dev 目标至少要 0.97（实际 dev 精度 0.9727），
-  代价是 frozen 召回从 0.7529 降到 0.6667；
-- 再保守到 dev 0.98/0.99，frozen 精度 0.9817/0.9737，但召回只剩 0.615/0.425，
-  且 0.99 档开始受小样本噪声影响（frozen 精度反而回落）；
-- 这说明“dev 上刚过 0.95”不足以支撑生产：跨 split 需要预留约 +2 个百分点的精度余量，
-  当前数据下代价是约 21 个百分点的召回；
+- 要把 frozen 精度抬到 ≥0.95：seed1 需要 dev 0.97（frozen 0.9667），seed2 需要
+  dev 0.98（frozen 0.9823）；**dev 0.95/0.96 在兩個 seed 上都不达标**；
+- 0.97 不是稳妥阈值（seed2 只有 0.9453）；跨 split 至少要预留 +3 个百分点（dev 0.98），
+  代价是 frozen 召回降到 0.61–0.64；
+- 这说明“dev 上刚过 0.95”不足以支撑生产；也说明单 seed 的余量结论会高估或低估
+  0.01–0.02，必须用多 seed/人工冻结集确认；
 - 该结论仍基于 rule/llm 标签，不是人工 Gold；门禁最终判定需在人工冻结集上复算。
 
 ### 5.13 中文/英文与独立 claim 的 PR 差异
@@ -871,7 +882,7 @@ premise 的子串），标签 supported、`augmented=True`，只进 train。合�
   **等量**的逐字正例与“近复制负例”对照采样（控制 supported 先验），或显式数值比较特征；
 - 报告：`km_t2v_frozen_v0_1.md`、`km_t2v_controlled_v0_1.md`。
 
-### 5.16 等量逐字/近复制对照（T2-p，改进）
+### 5.16 等量逐字/近复制对照（T2-p，dev/frozen 稳定，独立提升不稳）
 
 T2-v 的问题是一次性加了 1,400 条 supported，先验偏向正类。本轮改为**等量对照**：
 `km_build_verbatim --paired-contradicted --require-pair` 只保留含数字的逐字正例，
@@ -883,20 +894,25 @@ T2-v 的问题是一次性加了 1,400 条 supported，先验偏向正类。本�
 | --- | ---: | ---: | ---: | ---: |
 | T2（基线） | 0.9153 / **0.6741** | 0.810 / 0.605 | **0.7727** / 0.8095 | 0.2381 |
 | T2-v（单向加正例） | 0.9032 / 0.6666 | 0.808 / 0.6039 | 0.5882 / **0.9524** | 0.3333 |
-| T2-p（等量对照） | **0.9153** / 0.6735 | **0.814 / 0.6078** | 0.7407 / **0.9524** | **0.4286** |
+| T2-p seed1（等量对照） | **0.9153** / 0.6735 | 0.814 / 0.6078 | 0.7407 / **0.9524** | **0.4286** |
+| T2-p seed2 | 0.9098 / 0.6704 | **0.816 / 0.6090** | 0.7143 / **0.9524** | 0.2381 |
 
-- dev 与 T2 持平，frozen 略升；独立 claim 在 95% 精度下的召回从 0.238 提到 0.429，
-  是三种方案里唯一同时不伤 dev/frozen 的；
-- PR 复核：frozen in-sample 95% 精度召回 0.7241（T2 0.6839）；dev 阈值迁移到 frozen
-  的精度 0.9424（T2 0.9315），仍低于 0.95；
-- 0.5 阈值下独立 claim P 0.7407 / R 0.9524，边界仍偏召回；要到 95% 精度需阈值 0.998，
-  只保住 9/21 个正例；
-- 结论：等量对照验证了“逐字支持 / 近复制负例”边界假设，采纳 T2-p 为后续研究基线；
-  但仍远未过生产门禁（独立 95% 召回 0.429、frozen 0.814/0.608、无人工 Gold）。
+- dev/frozen 在两个 seed 上稳定（dev 0.9153 / 0.9098，frozen 0.814 / 0.816），
+  等量对照没有伤害主指标；
+- **但独立 claim 与 HANS 的提升不稳定**：独立 95% 精度召回 seed1 0.4286、
+  seed2 0.2381；HANS 95% 召回 seed1 0.3433、seed2 0.2133；单 seed 的“提升”
+  不能作为采纳依据；
+- PR 复核：frozen in-sample 95% 精度召回 0.7241 / 0.7644（T2 0.6839）；dev 阈值
+  迁移到 frozen 的精度 0.9424 / 0.9459（T2 0.9315），仍低于 0.95；
+- 0.5 阈值下独立 claim P 0.7407 / 0.7143、R 0.9524；要到 95% 精度需阈值约 0.998，
+  只保住 5–9/21 个正例；
+- 结论：T2-p 的 dev/frozen 主指标稳定，可作为后续研究基线；但“修复独立 claim
+  召回”的结论不成立（seed 方差与 T2 相同），生产门禁仍以多 seed + 人工冻结集为准；
 - 复现：先 `km_build_verbatim --paired-contradicted --require-pair`，再用
   `km_train` 训练 verifier LoRA；数据为 `verbatim_paired.jsonl` /
   `km_v0_1_verbpair.jsonl`（只进 train）。
-- 报告：`km_t2p_frozen_v0_1.md`、`km_t2p_controlled_v0_1.md`。
+- 报告：`km_t2p_frozen_v0_1.md`、`km_t2p_controlled_v0_1.md`、
+  `km_t2ps2_frozen_v0_1.md`、`km_precision_t2ps2*.md`。
 - 类别加权复测见 5.18（未采纳）。
 
 ### 5.17 Aligner 蒸馏（无加权失败，类别加权救回）
@@ -986,7 +1002,8 @@ Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 
 95% 精度门禁下，T2 在 frozen 的 in-sample 召回只有 0.684，dev 阈值迁移后精度跌到 0.931；
 T0 能保住 0.967 精度，但召回仅 0.672；同源 zhwiki 在 0.5 阈值 P 0.9746，而中文独立
 claim 只有 P 0.7727（95% 精度下召回 0.238）；单向逐字增强（T2-v）未采用，等量
-“逐字/近复制”对照（T2-p）把独立召回提到 0.429，dev 持平、frozen 略升，采纳为研究基线；
+“逐字/近复制”对照（T2-p）的 dev/frozen 稳定，但独立 95% 召回在两个 seed 上
+为 0.429 / 0.238，提升不可复现；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
 用 HotpotQA 构造的 4,890 条 partial 在 v3 上全部判错，混入训练后 canonical dev
 降到 0.7093/0.2901（全量）或 0.8069/0.4526（500 条），只学到句式捷径，未采纳；
@@ -1020,7 +1037,7 @@ QAT 与蒸馏复训。
 | 门禁项 | 要求 | 当前证据 | 结论 |
 | --- | --- | --- | --- |
 | 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签 | 未验证 |
-| 95% 精度的召回 | 保留可接受召回 | T2-p：中文独立 claim 0.429、frozen 0.724；dev 阈值迁移后 frozen 精度 0.942（<0.95）；dev 目标提到 0.97 后 frozen 0.9667，但召回降至 0.667 | 不满足 |
+| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；dev 0.97 仍不够（0.967 / 0.945），需 0.98，召回 0.61–0.64 | 不满足 |
 | 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；T0 0.5 P 0.653、T2-p 0.649，95% 精度召回 0.080 / 0.343 | 不满足 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |

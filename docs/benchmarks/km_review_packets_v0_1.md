@@ -8,6 +8,7 @@
 | --- | ---: | ---: | --- | --- | --- | --- |
 | `human_gold_review.csv` | 300 | 0 | {'verifier': 300} | {'zh': 146, 'en': 154} | {'supported': 123, 'contradicted': 126, 'insufficient': 51} | 无 |
 | `human_gold_review_aligner.csv` | 250 | 0 | {'aligner': 250} | {'zh': 138, 'en': 112} | {'constraint_mismatch': 30, 'direct_support': 108, 'related_only': 106, 'partial_support': 6} | 无 |
+| `hotpot_rule_review.csv` | 60 | 0 | {'aligner': 60} | {'en': 60} | {'partial_support': 60} | 无 |
 
 ## 明细
 
@@ -21,6 +22,12 @@
 
 - 来源：{'cmrc2018': 138, 'squad_v2': 112}；
 - 原始标注等级：{'rule_verified': 250}；
+- 与 train 重叠：0 条
+
+### hotpot_rule_review.csv
+
+- 来源：{'hotpot': 60}；
+- 原始标注等级：{'rule_verified': 60}；
 - 与 train 重叠：0 条
 
 ## 标注规则
