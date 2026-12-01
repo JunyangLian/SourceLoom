@@ -227,6 +227,7 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | Colab 全参数训练 | verifier T1/T2 完成；aligner v3 仅 4 类；T3 未运行（4GB 不足） | 5.1、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | 完成（dev 0.8174 / frozen 0.622，仍低于 T0） | 5.3、`km_distill.py` |
 | ONNX / INT8 | fp32 可用；INT8 全部崩溃；FP16 CPU 不可用 | 5.2、5.4 |
+| 困难负样本 | 首轮失败（dev 0.9010，insufficient F1 下降） | 5.5、`km_mine_hard_negatives.py` |
 
 ## 五、Phase B 计划（数据达标后执行）
 
@@ -377,6 +378,31 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
 - 需要 QAT 或固定/降级 onnxruntime 版本后重测，不能宣称 INT8 可用；
 - 报告：`docs/benchmarks/km_minilm_onnx_v0_1.md`。
 
+### 5.5 困难负样本挖掘（Phase C，失败实验）
+
+做法（`core/benchmarks/km_mine_hard_negatives.py`，只进 train，`augmented=True`）：
+
+- 对 897 条 supported 中文维基训练 claim，各配 1 条同文章其他段落（same_family）
+  与 1 条其他文章段落（cross_family），标 `insufficient`；
+- 过滤字面高度重叠的候选，避免把真支持误标成负例；
+- 得到 1,752 条（same 856 / cross 896），合并后 train verifier 7,427 条；
+- 用 T2 对全部候选打分，只有 44/1,752（2.5%）被误判为 supported（p≥0.5），
+  说明这批“负例”对 teacher 太容易，并不是真正的 hard negative。
+
+重训 T2-HN（同超参，1 epoch，耗时 1,437 s）结果：
+
+| 指标 | T2 | T2-HN |
+| --- | ---: | ---: |
+| dev Acc / Macro-F1 | **0.9153 / 0.6741** | 0.9010 / 0.6605 |
+| dev insufficient F1 | **0.8296** | 0.7950（P 0.759） |
+| frozen Acc / Macro-F1 | 0.810 / 0.605 | 0.814 / 0.6078 |
+
+结论：简单增加“无关段落”负例会压低 insufficient 精确率、拖累 dev，
+没有带来真实收益；44 条 teacher 误判样本太少，不足以单独重训。
+下一步应从真实检索失败或约束冲突（主体/时间/单位）构造负例，而不是随机段落。
+
+报告：`docs/benchmarks/km_t2_hn_dev_v0_1.md`、`km_t2_hn_frozen_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -399,6 +425,7 @@ Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 
 0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
 MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；ONNX fp32 408 MB，
-INT8 全部崩溃。**人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
+INT8 全部崩溃；困难负样本首轮使 dev 降到 0.9010，insufficient F1 反而下降。
+**人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
 下一步：完成 300 条盲审标注、人工抽检 aligner 标签、补 partial/uncertain/域外样本，
-并在 Colab 跑 T3、QAT 与蒸馏复训。
+用约束冲突构造真正的困难负例，并在 Colab 跑 T3、QAT 与蒸馏复训。

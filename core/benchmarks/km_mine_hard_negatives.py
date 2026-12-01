@@ -78,6 +78,7 @@ def build(claims: list[dict], docs: list[dict]) -> list[dict]:
             "provenance": "rule_verified",
             "annotator": "rule_hard_negative_v0_1",
             "notes": kind,
+            "kind": kind,
             "augmented": True,
             "parent_id": claim["id"],
         }
@@ -101,6 +102,37 @@ def build(claims: list[dict], docs: list[dict]) -> list[dict]:
     return records
 
 
+def score_records(records: list[dict], model_path: str, threshold: float,
+                  cache: str = "D:/ShiyuanData/models",
+                  max_length: int = 192, batch_size: int = 16) -> list[dict]:
+    """用 teacher 给候选对打分，只保留被误判为 supported 的困难负例。"""
+    import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(
+        model_path, cache_dir=cache, local_files_only=True)
+    model = AutoModelForSequenceClassification.from_pretrained(
+        model_path, cache_dir=cache, local_files_only=True)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device).eval()
+    kept = []
+    with torch.inference_mode():
+        for start in range(0, len(records), batch_size):
+            chunk = records[start:start + batch_size]
+            encoded = tokenizer([record["premise"] for record in chunk],
+                                [record["claim"] for record in chunk],
+                                truncation=True, max_length=max_length,
+                                padding=True, return_tensors="pt")
+            encoded = {key: value.to(device)
+                       for key, value in encoded.items()}
+            probs = model(**encoded).logits.softmax(dim=-1).cpu().tolist()
+            for record, row in zip(chunk, probs):
+                record["teacher_p_supported"] = round(row[0], 4)
+                if row[0] >= threshold:
+                    kept.append(record)
+    return kept
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="挖掘 Verifier 困难负样本")
     parser.add_argument("--data",
@@ -109,6 +141,10 @@ def main(argv: list[str] | None = None) -> int:
                         default="D:/ShiyuanData/evals/km_v0_1/zhwiki_docs.jsonl")
     parser.add_argument(
         "--out", default="D:/ShiyuanData/evals/km_v0_1/hard_negatives.jsonl")
+    parser.add_argument("--score-model", default="",
+                        help="用该模型筛出被误判为 supported 的硬负例")
+    parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--scored-out", default="")
     args = parser.parse_args(argv)
 
     rows = [json.loads(line) for line in
@@ -123,17 +159,26 @@ def main(argv: list[str] | None = None) -> int:
             if line.strip()]
     docs = [doc for doc in docs if doc.get("split") == "train"]
     records = build(claims, docs)
-
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(json.dumps(record, ensure_ascii=False)
                              for record in records) + "\n", encoding="utf-8")
-    print(json.dumps({
+    summary = {
         "claims": len(claims), "rows": len(records), "out": str(out),
         "kinds": {kind: sum(1 for record in records
-                            if record["notes"] == kind)
+                            if record.get("kind") == kind)
                   for kind in ("same_family", "cross_family")},
-    }, ensure_ascii=False, indent=2))
+    }
+    if args.score_model:
+        kept = score_records(records, args.score_model, args.threshold)
+        target = Path(args.scored_out or str(
+            out.with_name(out.stem + "_mined.jsonl")))
+        target.write_text("\n".join(json.dumps(record, ensure_ascii=False)
+                                    for record in kept) + "\n",
+                          encoding="utf-8")
+        summary.update({"scored_rows": len(kept), "threshold": args.threshold,
+                        "scored_out": str(target)})
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 
 
