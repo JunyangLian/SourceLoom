@@ -365,7 +365,7 @@ comparison 1,487）构造“部分支持”：
 | 数据 schema/切分/清单 | 完成 | `core/benchmarks/km_dataset.py`、`docs/benchmarks/km_data_v0_1.md` |
 | 跨 split 文本重叠 | 完成（dev 14 行，影响 <0.0012；frozen 0） | 3.6、`km_leak_check.py` |
 | 域外测试集 | 完成（HANS 600 条，MIT，与 train 0 重叠；模型未通过） | 3.5、`km_import_hans.py`、`km_ood_hans_v0_1.md` |
-| 44 条降级开发诊断 | 完成 | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl` |
+| 44 条降级开发诊断 | 完成（LLM 抽检 23 条 contradicted 中 5 条实为 insufficient，标签过强） | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl`、5.14 |
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
@@ -911,6 +911,13 @@ T2-p 复测（同一 Gold Atom、阈值 0.5、max_length 512）：
 - 数值比较/术语替换是语义型错误，规则变异数据没有覆盖；
 - T0 在同一 44 条上 0.5 阈值 P 0.6957 / R 0.7619，T2 为 0.7727 / 0.8095：
   微调有提升但都远未达标，95% 精度下 T0 召回 0.095、T2 0.238；
+- DeepSeek 抽检这 44 条（`km_llm_verifier_audit.py`）：supported 21/21 一致，
+  contradicted 只有 18/23 一致，5 条被判 insufficient。典型是“剩余预算**计划**用于
+  设备采购”被判 contradicted“已全部用于”、“大修更换轴承”被判 contradicted
+  “更换叶轮”、“三个试验点”被判 contradicted“全国所有稻区”——这些是**信息不足/
+  过度概括**，不是矛盾。23 条 contradicted 里约 5 条标签过强；
+- 所以 44 条诊断集的 P/R 本身带标签噪声：它仍能暴露模型短板，但不能当作最终盲测或
+  95% 门禁的 Gold；报告 `docs/benchmarks/km_verifier_label_audit_v0_1.md`；
 - 报告：`km_precision_t0_zh_controlled_v0_1.md`、`independent_rows*.jsonl`。
 
 ### 5.15 逐字支持增强（T2-v，混合结果）
@@ -955,6 +962,12 @@ T2-v 的问题是一次性加了 1,400 条 supported，先验偏向正类。本�
   不能作为采纳依据；
 - PR 复核：frozen in-sample 95% 精度召回 0.7241 / 0.7644（T2 0.6839）；dev 阈值
   迁移到 frozen 的精度 0.9424 / 0.9459（T2 0.9315），仍低于 0.95；
+- dev 整体 0.9153 被同分布子集抬高：按来源拆开是 multi_nli 0.8780 / 0.6572、
+  wikipedia 0.9781 / 0.4910、controlled 0.8182 / 0.4083；与 frozen（SNLI 0.814）
+  可比的应是 multi_nli 的 0.878，而不是 0.9153；
+- 只拿 multi_nli dev 重新校准阈值，得到的阈值与全 dev 相同（0.9289），frozen 精度
+  仍是 0.9424；wikipedia/controlled 校准反而更差。说明 0.05 的精度缺口是真实分布
+  差异，不是混合 dev 造成的校准伪影；
 - 0.5 阈值下独立 claim P 0.7407 / 0.7143、R 0.9524；要到 95% 精度需阈值约 0.998，
   只保住 5–9/21 个正例；
 - 结论：T2-p 的 dev/frozen 主指标稳定，可作为后续研究基线；但“修复独立 claim

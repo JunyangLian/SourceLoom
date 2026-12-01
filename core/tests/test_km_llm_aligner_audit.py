@@ -19,6 +19,24 @@ def test_sample_by_label_is_deterministic_and_stratified():
     assert sum(1 for row in first if row["label"] == "direct_support") == 2
 
 
+def test_sample_by_label_supports_custom_labels():
+    records = [_row(f"s{index}", "supported") for index in range(5)]
+    records += [_row(f"c{index}", "contradicted") for index in range(5)]
+    labels = ("supported", "contradicted", "insufficient")
+    picked = audit.sample_by_label(
+        records, {"supported": 2, "insufficient": 2}, seed=3, labels=labels)
+    assert len(picked) == 2
+    assert all(row["label"] == "supported" for row in picked)
+
+
+def test_payload_truncates_and_keeps_id():
+    record = {"id": "x", "premise": "a" * 900, "claim": "b" * 50}
+    payload = audit._payload(record, ("premise", "claim"), limit=800)
+    assert payload["id"] == "x"
+    assert len(payload["premise"]) == 800
+    assert payload["claim"] == "b" * 50
+
+
 def test_summarize_counts_confusion_and_missing():
     rows = [
         {"id": "1", "gold": "partial_support", "llm": "partial_support"},

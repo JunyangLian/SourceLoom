@@ -42,10 +42,11 @@ LABELS = ("direct_support", "partial_support", "related_only",
 
 
 def sample_by_label(records: list[dict], limits: dict[str, int], *,
-                    seed: int = 20261202) -> list[dict]:
+                    seed: int = 20261202,
+                    labels: tuple[str, ...] = LABELS) -> list[dict]:
     """按标签分层随机抽样；同一 seed 与同一输入顺序结果确定。"""
     picked = []
-    for label in LABELS:
+    for label in labels:
         limit = int(limits.get(label, 0))
         if limit <= 0:
             continue
@@ -94,20 +95,27 @@ def _parse(text: str) -> list[dict]:
             if isinstance(item, dict) and item.get("id")]
 
 
+def _payload(record: dict, fields: tuple[str, ...], limit: int = 300) -> dict:
+    payload = {"id": record["id"]}
+    for field in fields:
+        payload[field] = str(record.get(field) or "")[:limit]
+    return payload
+
+
 def review_batch(batch: list[dict], *, base_url: str, api_key: str,
-                 model: str) -> dict[str, dict]:
-    payload = [{"id": record["id"], "query": record["query"],
-                "claim": record["claim"][:300]} for record in batch]
-    prompt = PROMPT + "\n输入：\n" + json.dumps(payload, ensure_ascii=False)
+                 model: str, prompt_text: str = PROMPT,
+                 fields: tuple[str, ...] = ("query", "claim"),
+                 limit: int = 300) -> dict[str, dict]:
+    payload = [_payload(record, fields, limit) for record in batch]
+    prompt = prompt_text + "\n输入：\n" + json.dumps(payload, ensure_ascii=False)
     parsed = {item["id"]: item
               for item in _parse(_chat(prompt, base_url=base_url,
                                        api_key=api_key, model=model))}
     for record in batch:
         if record["id"] in parsed:
             continue
-        single = [{"id": record["id"], "query": record["query"],
-                   "claim": record["claim"][:300]}]
-        prompt1 = PROMPT + "\n输入：\n" + json.dumps(single, ensure_ascii=False)
+        single = [_payload(record, fields, limit)]
+        prompt1 = prompt_text + "\n输入：\n" + json.dumps(single, ensure_ascii=False)
         for item in _parse(_chat(prompt1, base_url=base_url,
                                  api_key=api_key, model=model)):
             parsed[item["id"]] = item
@@ -115,8 +123,10 @@ def review_batch(batch: list[dict], *, base_url: str, api_key: str,
 
 
 def review_all(records: list[dict], *, base_url: str, api_key: str,
-               model: str, batch_size: int = 2,
-               workers: int = 3) -> tuple[dict, dict]:
+               model: str, batch_size: int = 2, workers: int = 3,
+               prompt_text: str = PROMPT,
+               fields: tuple[str, ...] = ("query", "claim"),
+               limit: int = 300) -> tuple[dict, dict]:
     batches = [records[index:index + batch_size]
                for index in range(0, len(records), batch_size)]
     results: dict[str, dict] = {}
@@ -125,7 +135,9 @@ def review_all(records: list[dict], *, base_url: str, api_key: str,
     def work(batch):
         try:
             return batch, review_batch(batch, base_url=base_url,
-                                       api_key=api_key, model=model), None
+                                       api_key=api_key, model=model,
+                                       prompt_text=prompt_text,
+                                       fields=fields, limit=limit), None
         except Exception as exc:  # noqa: BLE001
             return batch, {}, f"{type(exc).__name__}: {exc}"[:200]
 
@@ -138,10 +150,10 @@ def review_all(records: list[dict], *, base_url: str, api_key: str,
     return results, errors
 
 
-def summarize(rows: list[dict]) -> dict:
+def summarize(rows: list[dict], labels: tuple[str, ...] = LABELS) -> dict:
     confusion = Counter((row["gold"], str(row.get("llm"))) for row in rows)
     per_label = {}
-    for label in LABELS:
+    for label in labels:
         subset = [row for row in rows if row["gold"] == label]
         if not subset:
             continue
@@ -158,22 +170,27 @@ def summarize(rows: list[dict]) -> dict:
                           for (gold, llm), count in sorted(confusion.items())}}
 
 
-def _report(path: Path, rows: list[dict], summary: dict, model: str) -> None:
+def _report(path: Path, rows: list[dict], summary: dict, model: str, *,
+            title: str = "Aligner 规则标签 LLM 抽检",
+            labels: tuple[str, ...] = LABELS,
+            focus_label: str | None = "partial_support",
+            fields_hint: str = "query + claim",
+            text_fields: tuple[str, str] = ("query", "claim")) -> None:
     lines = [
-        "# Aligner 规则标签 LLM 抽检",
+        f"# {title}",
         "",
         f"- 模型：`{model}`（火山方舟 Ark，OpenAI 兼容接口）",
         f"- 抽样：{summary['rows']} 条；未返回 {summary['missing']} 条；"
         f"总体一致率 {summary['agreement']}",
         "- 标注状态：`llm_verified`，**不是人工 Gold**；不改变生产门禁。",
-        "- 输入只含 query + claim，不发送规则标签。",
+        f"- 输入只含 {fields_hint}，不发送规则标签。",
         "",
         "## 分类一致率",
         "",
         "| 规则标签 | 抽样 | 一致 | 一致率 |",
         "| --- | ---: | ---: | ---: |",
     ]
-    for label in LABELS:
+    for label in labels:
         item = summary["per_label"].get(label)
         if not item:
             continue
@@ -188,26 +205,43 @@ def _report(path: Path, rows: list[dict], summary: dict, model: str) -> None:
     ])
     for key, count in summary["confusion"].items():
         lines.append(f"| {key} | {count} |")
-    lines.extend([
-        "",
-        "## 规则 partial 被判为其他类的样例",
-        "",
-        "| id | LLM | 查询 | 候选句 |",
-        "| --- | --- | --- | --- |",
-    ])
-    examples = [row for row in rows if row["gold"] == "partial_support"
-                and row.get("llm") not in {None, "partial_support"}]
+    if focus_label:
+        lines.extend([
+            "",
+            f"## 规则 {focus_label} 被判为其他类的样例",
+            "",
+            f"| id | LLM | {text_fields[0]} | {text_fields[1]} |",
+            "| --- | --- | --- | --- |",
+        ])
+        examples = [row for row in rows if row["gold"] == focus_label
+                    and row.get("llm") not in {None, focus_label}]
+    else:
+        lines.extend([
+            "",
+            "## 全部不一致样例",
+            "",
+            f"| id | 规则 | LLM | {text_fields[0]} | {text_fields[1]} |",
+            "| --- | --- | --- | --- | --- |",
+        ])
+        examples = [row for row in rows
+                    if row.get("llm") and row["gold"] != row["llm"]]
     for row in examples[:12]:
-        lines.append(f"| {row['id']} | {row['llm']} | "
-                     f"{row['query'][:40]} | {row['claim'][:60]} |")
+        values = [str(row.get(field) or "")[:60] for field in text_fields]
+        if focus_label:
+            lines.append(f"| {row['id']} | {row['llm']} | "
+                         f"{values[0][:40]} | {values[1][:60]} |")
+        else:
+            lines.append(f"| {row['id']} | {row['gold']} | {row['llm']} | "
+                         f"{values[0][:40]} | {values[1][:60]} |")
     if not examples:
-        lines.append("| — | — | — | 无 |")
+        lines.append("| — | — | — | 无 |" if focus_label
+                     else "| — | — | — | — | 无 |")
     lines.extend([
         "",
         "## 说明",
         "",
         "- LLM 复核用于发现规则标签噪声，不能证明标签正确；最终仍需人工 Gold；",
-        "- partial_support 的一致率若明显偏低，应先修标签，再谈模型能力；",
+        "- 稀有类一致率若明显偏低，应先修标签，再谈模型能力；",
         "- 只读本地数据，不上传用户私人文件。",
         "",
     ])
