@@ -431,6 +431,13 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
   `docs/benchmarks/km_minilm_distill_dev_v0_1.md`、`km_minilm_distill_frozen_v0_1.md`、
   `km_minilm_zero_dev_v0_1.md`、`km_minilm_zero_frozen_v0_1.md`。
 
+教师选择消融（2026-12-01）：teacher 换成 T2-p，训练集换成
+`km_v0_1_verbpair.jsonl`（6,963 条，含 1,288 条等量逐字对照），其余同超参，
+1 epoch 后 dev **0.7415 / 0.4064**，`insufficient` F1 直接归零（151 条全部被吞），
+比 T2-teacher student（0.8174 / 0.5766）更差。说明逐字增强带来的 supported 先验
+会被小模型放大，换更强的 teacher 不会自动改善；保留原 T2-teacher student 作为
+轻量候选，该消融只保留指标（`minilm_verifier_t2p_metrics.json`）。
+
 ### 5.4 MiniLM 蒸馏模型的 ONNX / INT8（Phase D）
 
 数据：development 300 条；max_length 192；CPU EP。
