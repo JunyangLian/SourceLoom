@@ -184,6 +184,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - 抽样：development 中按（标签, 来源）轮转，300 条；
 - 覆盖：multi_nli 154 / zhwiki_deepseek 102 / controlled 44；中文 146 / 英文 154；
 - CSV 不含模型标签，只给 `allowed_labels`；复核后填写 `reviewer_label` 与 `reviewer_note`；
+- 回收命令：
+  `python -m benchmarks.km_dataset --check <data.jsonl> --import-review <filled.csv> --review-out <gold.jsonl> --split frozen_test`；
+  只接受合法标签，写入 `human_verified`，空标签/未知 id 计入 skipped；
 - 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold。
 
 ### 3.5 域外测试集许可证审计（本轮未采用）
