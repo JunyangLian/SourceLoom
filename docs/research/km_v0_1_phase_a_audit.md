@@ -276,6 +276,54 @@ shingle 的 8 字节哈希，用 train 建池，逐条检查 development / froze
 frozen_test 无重叠，最终验收不受影响。后续重建数据时应先跑 `km_leak_check`
 并用 `--drop-out` 清理；当前保留原数据并在报告中标注，不追溯重跑全部历史 dev 结果。
 
+### 3.7 HotpotQA 构造 partial_support（新数据源）
+
+Aligner 的 `partial_support` 长期只有 30 条（train 24 / dev 6），规则增强三次失败。
+改用 **HotpotQA**（CC BY-SA 4.0，validation distractor，7,405 条；bridge 5,918 /
+comparison 1,487）构造“部分支持”：
+
+- 只取 bridge 且至少两条 supporting fact、标题不重复的问题；
+- 答案必须只出现在其中一条 fact 句中；取另一条**不含答案**的 fact 句作为 claim；
+- claim 超过 320 字符丢弃；comparison 不生成；
+- 标签含义：该句是问题推理链上必需的一跳，但不含最终答案 → `partial_support`；
+  supporting_facts 是 HotpotQA 的人工标注，但 partial 标签由规则推导，记
+  `rule_verified`，不是人工 Gold；
+- 按问题 id 哈希切 80/20，同一问题不跨 split；与 base 的 dev/frozen/OOD 做
+  40 字 shingle 过滤。
+
+产出（`core/benchmarks/km_import_hotpot.py`）：
+
+| 项 | 数量 |
+| --- | ---: |
+| 可用 partial 样本 | 4,890（train 3,869 / dev 1,021） |
+| 与 base dev/frozen/OOD 重叠 | 0 |
+| 合并后数据 | `km_v0_1_hotpot.jsonl`（18,428 条，train 15,547） |
+| 500 条剂量变体 | `km_v0_1_hotpot500.jsonl`（15,059 条，train 12,178） |
+| 合并后 partial_support | 3,899（原 30 + Hotpot 3,869） |
+| Hotpot 诊断 dev | `hotpot_partial_dev.jsonl`（1,021 条，仅 partial） |
+
+校验：`km_dataset --check` 通过（无 doc/family 泄漏），
+`km_leak_check` 的 dev/frozen/OOD 重叠均为 0；
+报告 `docs/benchmarks/km_data_hotpot_v0_1.md`、`km_leak_check_hotpot_v0_1.md`。
+
+模型对照（aligner v3，mDeBERTa LoRA）：
+
+| 模型 | canonical dev Acc / Macro-F1 | Hotpot dev Acc / Macro-F1 |
+| --- | ---: | ---: |
+| aligner v3（未见过 Hotpot） | **0.8439 / 0.4710** | 0.0 / 0.0（全部不判 partial） |
+| v3 + Hotpot 全量 3,869 条 | 0.7093 / 0.2901 | 0.9696 / 0.1969 |
+| v3 + Hotpot 500 条（剂量） | 0.8069 / 0.4526 | 0.6964 / 0.1642 |
+
+- 未见过 Hotpot 的 v3 在 1,021 条 partial 上 **全部判错**，证明“partial 从未学会”；
+- 全量混入后 Hotpot dev 上几乎全判 partial（0.9696），但 canonical dev 掉 13.5 个
+  Accuracy、18.1 个 Macro-F1；500 条剂量把 canonical 损失缩小到 3.7 / 1.8，
+  Hotpot partial 召回 0.696，但 canonical 的 6 条 partial 仍全部判错；
+- 两种剂量都说明模型学到的是 Hotpot 的句式/长度捷径，而不是可迁移的 partial 语义；
+  mismatch F1 在 500 条剂量下仍保住 0.6182（v3 0.6557）；
+- 结论：HotpotQA 构造的 4,890 条 partial 目前只能作为**诊断数据**，不能直接混入
+  训练；要用它必须有人工核验的 partial 标签，或改变输入表示（显式约束/推理链），
+  而不是继续加同分布规则样本。
+
 ## 四、Phase A 任务状态
 
 | 任务 | 状态 | 证据 |
@@ -290,7 +338,7 @@ frozen_test 无重叠，最终验收不受影响。后续重建数据时应先�
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
-| Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0；250 条盲审已备） | `km_import_qa_aligner.py`、3.3、3.4 |
+| Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0；250 条盲审已备；Hotpot 4,890 条 partial 诊断，混训负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、3.3、3.4、3.7 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 未运行（4GB 显存不足，Colab 尚未执行） | 5.1、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
@@ -940,6 +988,8 @@ T0 能保住 0.967 精度，但召回仅 0.672；同源 zhwiki 在 0.5 阈值 P 
 claim 只有 P 0.7727（95% 精度下召回 0.238）；单向逐字增强（T2-v）未采用，等量
 “逐字/近复制”对照（T2-p）把独立召回提到 0.429，dev 持平、frozen 略升，采纳为研究基线；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
+用 HotpotQA 构造的 4,890 条 partial 在 v3 上全部判错，混入训练后 canonical dev
+降到 0.7093/0.2901（全量）或 0.8069/0.4526（500 条），只学到句式捷径，未采纳；
 MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；改用 T2-p teacher +
 类别加权后 argmax 升到 0.8383 / 0.686，但 95% 精度门禁没有改善（独立 0.095、HANS 0.007）；
 aligner 蒸馏无加权 0.3403、类别加权 0.4789（partial 仍 0）；ONNX fp32 408 MB，
