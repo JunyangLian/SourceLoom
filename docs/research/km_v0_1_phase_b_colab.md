@@ -183,10 +183,11 @@ python -m benchmarks.km_rank \
   --report /content/ranker.md
 ```
 
-本地结果（CPU，规则标签 dev 567 组）：pairwise 0.9402、NDCG@3 0.9841、
-direct>related 0.9464、related>mismatch 0.7692，全面不低于 aligner v3 的期望分数
-（0.9305 / 0.981 / 0.9357 / 0.7692）；`balance` 模式会把多数对压低，不要使用。
-仍缺人工 Gold 与 aligner 冻结集，不能据此进入生产。
+本地结果（CPU，规则标签 dev 567 组，两个 seed 20261201/20261202）：
+pairwise 0.9402 / 0.9273、NDCG@3 0.9841 / 0.9824、direct>related 0.9464 / 0.9411、
+related>mismatch 0.7692 / 0.5769。整体优于原 LTR，但 mismatch 排序方差大，
+不能稳定超过 aligner v3 的 0.7692，暂不采纳为生产重排器；
+`balance` 模式会压低多数对，不要使用。仍缺人工 Gold 与 aligner 冻结集。
 
 ### 7. 训练后评测
 
