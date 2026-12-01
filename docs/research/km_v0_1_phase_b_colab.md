@@ -113,6 +113,9 @@ python -m benchmarks.km_train --task verifier --mode full \
 ```
 
 显存不足时降 `--batch 4 --grad-accum 8`；保持有效 batch 32。
+4GB 本地实测：`--batch 1 --gradient-checkpointing --optim adafactor` 峰值 3.62 GB、
+5 步跑通，但约 13 s/step（单 epoch 约 25 h），只适合验证可行性；
+正式 T3 仍需 Colab（16 GB 级 GPU）。
 
 ### 6.1 Aligner（五分类，独立 Encoder）
 
@@ -220,7 +223,8 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
 ## 五、当前限制
 
 - 本地已完成 verifier T1/T2（RTX 3050 Ti 4GB）：T1 dev 0.8812/0.6443、frozen 0.818/0.611；
-  T2 dev 0.9153/0.6741、frozen 0.81/0.605；T3 显存不足，仍需 Colab；
+  T2 dev 0.9153/0.6741、frozen 0.81/0.605；T3 内存可行（3.62 GB）但约 13 s/step、
+  25 h/epoch，仍需 Colab；
 - 本地 aligner v3（query–claim + 年份冲突标签 + 类别加权）在 4 类上可用
   （dev 0.8439/0.4710，mismatch F1 0.6557），partial 仍为 0、uncertain 未生成，
   需补样本并在 Colab 重训；

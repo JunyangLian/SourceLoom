@@ -345,7 +345,7 @@ comparison 1,487）构造“部分支持”：
 | 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
 | Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0；250 条盲审已备；Hotpot 4,890 条 partial 诊断，混训负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、3.3、3.4、3.7 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
-| T1/T2/T3 | T1/T2 本地完成；T3 未运行（4GB 显存不足，Colab 尚未执行） | 5.1、`km_t1/t2/a2c` 报告 |
+| T1/T2/T3 | T1/T2 本地完成；T3 内存可行（3.62GB）但约 13 s/step、25 h/epoch，本地未跑完 | 5.1、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
 | ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均可生成但精度崩溃（0.51/0.53/0.35）；FP16 CPU 不可用 | 5.2、5.4 |
 | 困难负样本 | 首轮失败（dev 0.9010，insufficient F1 下降） | 5.5、`km_mine_hard_negatives.py` |
@@ -354,7 +354,7 @@ comparison 1,487）构造“部分支持”：
 
 | 阶段 | 状态 | 证据 |
 | --- | --- | --- |
-| B T3 全参数 | 未执行（本机 4GB，Colab 需用户运行） | 5.1、`km_v0_1_phase_b_colab.md` |
+| B T3 全参数 | 内存可行（3.62GB）但时间不可行（13 s/step → 25 h/epoch）；Colab 仍需用户运行 | 5.1、`km_v0_1_phase_b_colab.md` |
 | C 困难负样本 | 失败（随机段落与最大重叠两轮，teacher 误判率 2.5% / 3.0%） | 5.5、5.11 |
 | C 排序学习 | 完成（boost 两 seed pairwise 0.9273/0.9402，mismatch 0.577/0.769，不稳定，不采纳） | 5.6 |
 | C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
@@ -381,8 +381,10 @@ Phase B 入口已交付：
 - `docs/research/km_v0_1_phase_b_colab.md`：Colab 环境、数据、Verifier/Aligner 的 T0–T3 命令与记录要求；
 - 本地 smoke：verifier 与 aligner 各用 16 train / 8 dev、冻结 Encoder、2 步跑通
   （aligner 新建 5 类头）；**smoke 指标不作为训练效果**。
-- 正式 T3 全参数训练尚未运行：本机 RTX 3050 Ti 4GB 无法容纳 mDeBERTa 全参数训练
-  （fp32 权重 + 梯度 + 优化器已超 4GB，8-bit 优化器仍不足）；需 Colab 或空闲的大显存 GPU。
+- 正式 T3 全参数训练尚未完成：本机 4GB 的瓶颈是**时间**而不是内存——
+  `--mode full --gradient-checkpointing --optim adafactor`、batch 1、max_length 192
+  可跑通 5 步，峰值 **3,620 MB**，但约 13 s/step，按 6,963 步估算单 epoch ≈ 25 h，
+  不具可操作性；T3 仍需 Colab 或大显存 GPU。
 
 ### 5.1 本地 T1/T2 与 Aligner T2 结果（RTX 3050 Ti 4GB，2026-12-01）
 
@@ -427,7 +429,8 @@ v3 逐类：direct F1 0.8476、related 0.8514、mismatch 0.6557；partial 仍为
   launch timed out`）；已加入 `--save-steps`/`--resume` 按步检查点后重跑成功；
 - 评测脚本曾把模型留在 CPU 却报告 `device=cuda`，已修复为显式 `.to(device)`；
   T0/T2/aligner 报告已在 GPU 上重跑（指标不变）；
-- T3 全参数需要约 3–4 GB 以上优化器状态，本机 4GB 显存放不下，仍等待 Colab/空闲 GPU；
+- T3 全参数在 4GB 上内存可行（Adafactor + 梯度检查点，峰值 3,620 MB），但约 13 s/step，
+  单 epoch 约 25 h；时间上不可行，仍等待 Colab/空闲 GPU；
 - 训练产物：T2 verifier `D:/ShiyuanData/models/km_t2_lora_v0_1/merged`、
   aligner `km_a2c_lora_v0_1/merged`；T1 权重因磁盘不足已清理，指标保留在
   `D:/ShiyuanData/evals/km_v0_1/t1_metrics.json`；

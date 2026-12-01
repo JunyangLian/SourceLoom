@@ -168,6 +168,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="从 output/checkpoints 最新检查点继续")
     parser.add_argument("--class-weights", action="store_true",
                         help="按训练集逆频率加权损失，缓解类别不均衡")
+    parser.add_argument("--gradient-checkpointing", action="store_true",
+                        help="梯度检查点，降低显存（慢一些）")
+    parser.add_argument("--optim", choices=("adamw_torch", "adafactor",
+                                           "adamw_bnb_8bit"),
+                        default="adamw_torch",
+                        help="优化器；4GB 显存可用 adafactor")
     args = parser.parse_args(argv)
 
     import torch
@@ -238,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
         save_total_limit=2,
         seed=args.seed,
         fp16=torch.cuda.is_available() and not args.fp32,
+        gradient_checkpointing=args.gradient_checkpointing,
+        optim=args.optim,
         report_to=[],
     )
     weights = None
@@ -263,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
                           eval_dataset=Dataset(dev_records),
                           tokenizer=tokenizer, compute_metrics=compute_metrics)
     started = time.perf_counter()
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
     trainer.train(resume_from_checkpoint=True if args.resume else None)
     metrics = trainer.evaluate()
     duration = round(time.perf_counter() - started, 1)
@@ -280,6 +290,10 @@ def main(argv: list[str] | None = None) -> int:
         "resumed": args.resume,
         "class_weights": None if weights is None else weights.tolist(),
         "duration_seconds": duration,
+        "gradient_checkpointing": args.gradient_checkpointing,
+        "optim": args.optim,
+        "peak_memory_mb": (round(torch.cuda.max_memory_allocated() / 1024 / 1024, 1)
+                           if torch.cuda.is_available() else None),
         "device": "cuda" if torch.cuda.is_available() else "cpu",
         "torch": torch.__version__,
         "metrics": metrics,
