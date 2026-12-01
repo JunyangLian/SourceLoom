@@ -67,6 +67,27 @@ def test_export_review_hides_model_label(tmp_path):
     assert "supported" in rows[0]["allowed_labels"]
 
 
+def test_import_review_converts_only_valid_rows(tmp_path):
+    records = [_record(id="a1"), _record(id="a2"), _record(id="a3")]
+    csv_path = tmp_path / "review.csv"
+    csv_path.write_text(
+        "id,reviewer_label,reviewer_note\n"
+        "a1,supported,核对无误\n"
+        "a2,,未填写\n"
+        "a3,maybe,非法标签\n"
+        "a9,supported,未知 id\n", encoding="utf-8")
+    out = tmp_path / "gold.jsonl"
+    summary = km_dataset.import_review(csv_path, records, out,
+                                       split="frozen_test")
+    assert summary["rows"] == 1
+    imported = km_dataset.load(out)
+    assert imported[0]["id"] == "a1"
+    assert imported[0]["provenance"] == "human_verified"
+    assert imported[0]["annotator"] == "human_reviewer"
+    assert imported[0]["split"] == "frozen_test"
+    assert imported[0]["notes"] == "核对无误"
+
+
 def test_export_review_stratified_sample_is_deterministic(tmp_path):
     labels = ["supported"] * 4 + ["contradicted"] * 4 + ["insufficient"] * 4
     records = [_record(id=f"a{index:02d}", label=label)

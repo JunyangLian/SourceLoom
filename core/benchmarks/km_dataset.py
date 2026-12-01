@@ -198,6 +198,41 @@ def export_review(records: list[dict], split: str, out: Path,
     return {"split": split, "rows": len(rows), "out": str(out)}
 
 
+def import_review(csv_path: Path, records: list[dict], out: Path, *,
+                  split: str = "frozen_test") -> dict:
+    """把人工复核 CSV 转成 human_verified 冻结集；只接受合法标签。"""
+    by_id = {str(record.get("id")): record for record in records}
+    imported = []
+    skipped = 0
+    with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            label = str(row.get("reviewer_label") or "").strip()
+            record = by_id.get(str(row.get("id") or ""))
+            if not label or record is None:
+                skipped += 1
+                continue
+            if label not in LABELS[record["task"]]:
+                skipped += 1
+                continue
+            updated = dict(record)
+            updated.update({
+                "label": label, "split": split,
+                "provenance": "human_verified",
+                "annotator": "human_reviewer",
+                "notes": str(row.get("reviewer_note") or "")[:200],
+                "augmented": False, "parent_id": "",
+            })
+            if validate_record(updated):
+                skipped += 1
+                continue
+            imported.append(updated)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(json.dumps(record, ensure_ascii=False)
+                             for record in imported) + "\n", encoding="utf-8")
+    return {"rows": len(imported), "skipped": skipped, "split": split,
+            "out": str(out)}
+
+
 def _report(path: Path, manifest: dict) -> None:
     lines = [
         "# SourceLoom-KM v0.1 数据清单（Phase A）",
@@ -263,9 +298,22 @@ def main(argv: list[str] | None = None) -> int:
                         help="人工复核抽样条数；0 表示导出整个 split")
     parser.add_argument("--task", choices=("verifier", "aligner"),
                         default=None, help="只导出指定任务")
+    parser.add_argument("--import-review", default="",
+                        help="导入人工复核 CSV")
+    parser.add_argument("--review-out", default="",
+                        help="人工复核转出的 JSONL 路径")
     parser.add_argument("--out", default="")
     parser.add_argument("--report", default="")
     args = parser.parse_args(argv)
+    if args.import_review:
+        if not args.check or not args.review_out:
+            print("--import-review 需要 --check 与 --review-out", file=sys.stderr)
+            return 2
+        summary = import_review(Path(args.import_review),
+                                load(Path(args.check)),
+                                Path(args.review_out), split=args.split)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0 if summary["rows"] else 1
     if args.build_seed:
         manifest = build_seed(Path(args.build_seed))
     elif args.combine:
