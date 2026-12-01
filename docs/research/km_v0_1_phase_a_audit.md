@@ -484,6 +484,26 @@ Advisory 旗标（确定性结论不变）：
 - 两者都低于 mDeBERTa 的 T2（0.9153 / 0.6741）与 aligner v3（0.8439 / 0.4710）；
 - 报告：`docs/benchmarks/km_multitask_v0_1.md`。
 
+### 5.9 Aligner v4：扩展数值约束 partial（失败实验）
+
+做法：把 partial 规则从“问题带年份、候选句缺年份”扩展到“问题带任意两位以上数字、
+候选句缺该数字”，其余构造不变；重建数据后 partial 从 30 增至 62（train 48 / dev 14），
+再用与 v3 相同的 LoRA 超参复训。
+
+| 模型 | dev 数据 | Accuracy / Macro-F1 | partial F1 | mismatch F1 |
+| --- | --- | ---: | ---: | ---: |
+| v3（扩展 dev 同口径） | 扩展规则 1,486 | **0.8392 / 0.4699** | 0 | **0.6557** |
+| v4（batch 1 / grad 16） | 扩展规则 1,486 | 0.8230 / 0.3342 | 0 | 0 |
+| v4b（batch 2 / grad 8，v3 同超参） | 扩展规则 1,486 | 0.8122 / 0.4454 | 0 | 0.5833 |
+
+- 三次训练都没有预测出任何 `partial_support`；v4 把 mismatch 完全丢掉，v4b 恢复到
+  0.5833 但仍低于 v3；
+- 原因判断：把“回答了问题但缺一个数字”直接标 partial，会与 direct / mismatch 产生
+  相互冲突的监督信号，模型退化为只预测 direct / related；
+- 已回退该规则，`aligner_qa.jsonl` 恢复为 7,489 条（partial 30），v3 仍是 aligner 基线；
+  v4/v4b 仅保留指标，不进入任何链路；
+- 报告：本审计 §5.9；数据与重建见 `core/benchmarks/km_build_v0_1.py`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -502,7 +522,10 @@ Advisory 旗标（确定性结论不变）：
   但 related>mismatch 只有 0.2692（基线 0.7692），总体 pairwise 0.9208 < 0.9305；
 - **数值/表格型证据回退**：真实语料测试集 23 条正例中 13 条是数值表格转储，T2 把
   完全相同的引文判为 contradicted（Accuracy 0.6038），低于零样本 mDeBERTa 的 0.8868；
-  Advisory 复核率 54.7%、旗标准确率 0.2759，暂不接入。
+  Advisory 复核率 54.7%、旗标准确率 0.2759，暂不接入；
+- **partial 规则不可扩展**：把 partial 从年份扩到任意数字后，两次复训的 partial F1 仍为 0，
+  mismatch 从 0.6557 降到 0.58/0，说明该规则与 direct/mismatch 冲突，已回退；
+  partial/uncertain 需要人工或更可控的构造。
 
 ## 七、结论
 
@@ -515,8 +538,9 @@ INT8 全部崩溃；困难负样本首轮使 dev 降到 0.9010，insufficient F1
 Phase C 的 LTR 在多数类顺序上有提升，但把 constraint_mismatch 排到 related 之后，
 总体 pairwise 0.9208 低于 aligner v3 的 0.9305；多任务消融中共享编码器同时优于两个
 单任务（verifier 0.6184 / aligner 0.4534 Macro-F1，训练耗时约为两次单任务之和的 43%），
-但 verifier 提升很小，仍低于 mDeBERTa；Phase E 的 Advisory 实验在真实语料上暴露 T2 的
-数值/表格回退（0.6038 对零样本 0.8868），复核代价 54.7% 且旗标准确率 0.28，不建议接入。
+但 verifier 提升很小，仍低于 mDeBERTa；扩展 partial 数值规则的两次复训均失败
+（partial F1 仍为 0，mismatch 下降），已回退；Phase E 的 Advisory 实验在真实语料上暴露
+T2 的数值/表格回退（0.6038 对零样本 0.8868），复核代价 54.7% 且旗标准确率 0.28，不建议接入。
 **人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
 下一步：完成 300 条盲审标注、人工抽检 aligner 标签、补 partial/uncertain/域外样本，
 用约束冲突构造真正的困难负例，先解决数值/表格型证据的输入表示，并在 Colab 跑 T3、
