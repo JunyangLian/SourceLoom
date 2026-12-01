@@ -73,10 +73,12 @@ def check(records: list[dict]) -> dict:
             errors.append(f"row{index}:{error}")
     doc_splits: dict[str, set[str]] = defaultdict(set)
     family_splits: dict[str, set[str]] = defaultdict(set)
+    task_splits: dict[str, Counter] = defaultdict(Counter)
     for record in records:
         doc_splits[str(record.get("doc_id"))].add(str(record.get("split")))
         family_splits[str(record.get("family_id"))].add(
             str(record.get("split")))
+        task_splits[str(record.get("task"))][str(record.get("split"))] += 1
     leaks = {key: sorted(value) for key, value in doc_splits.items()
              if len(value) > 1}
     family_leaks = {key: sorted(value) for key, value in family_splits.items()
@@ -93,6 +95,8 @@ def check(records: list[dict]) -> dict:
         "rows": len(records),
         "splits": dict(Counter(str(record.get("split")) for record in records)),
         "tasks": dict(Counter(str(record.get("task")) for record in records)),
+        "task_splits": {task: dict(counter)
+                        for task, counter in task_splits.items()},
         "labels": dict(Counter(str(record.get("label")) for record in records)),
         "provenance": dict(Counter(str(record.get("provenance"))
                                   for record in records)),
@@ -194,6 +198,15 @@ def _report(path: Path, manifest: dict) -> None:
         warnings.append("frozen_test 少于 200，统计不确定性过高")
     if not manifest["tasks"].get("aligner"):
         warnings.append("尚无 aligner 数据，Aligner 训练未开始")
+    else:
+        aligner_frozen = manifest["task_splits"].get("aligner", {}).get(
+            "frozen_test", 0)
+        if aligner_frozen < 200:
+            warnings.append(
+                f"aligner 冻结测试集不足 200（当前 {aligner_frozen}），"
+                "需要人工 Gold")
+    if not manifest["splits"].get("out_of_domain_test"):
+        warnings.append("尚无 out_of_domain_test，领域外泛化未验证")
     if len(manifest["licenses"]) <= 1:
         warnings.append("来源/许可证过于单一，需补公开授权语料")
     if warnings:
@@ -206,6 +219,7 @@ def _report(path: Path, manifest: dict) -> None:
         "",
         "- 44 条独立集仅作为 development 诊断，不是最终盲测集；",
         "- frozen_test / out_of_domain_test 必须 human_verified，模型复核不能替代；",
+        "- frozen_test 的 500 条是 SNLI 原始人工标签，不是 SourceLoom 专项人工 Gold；",
         "- 增强样本只能进入 train，且必须在文档切分之后生成。",
         "",
     ])

@@ -75,7 +75,10 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
   标签来自原始人工标注，记为 `human_verified`；
 - 中文维基公开文档 1,200 个 passage（145 个家族，CC BY-SA 4.0），DeepSeek Flash 生成
   2,040 条 Verifier claim（`llm_verified`），见 3.2；
-- 合并后 **7,084 条**：train 5,675 / development 909 / frozen_test 500；
+- 公开 QA 数据构造 7,491 条 Aligner 样本（CMRC2018 + SQuAD2，CC BY-SA 4.0，
+  `rule_verified`），见 3.3；
+- 合并后 **14,575 条**：verifier 7,084（train 5,675 / dev 909 / frozen 500）、
+  aligner 7,491（train 6,000 / dev 1,491）；
 - 文档级切分检查：doc/family 泄漏 0；
 - 冻结测试强制 `human_verified`；增强样本只允许进 train；
 - 生成人工复核 CSV（不含模型标签）。
@@ -84,13 +87,14 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
 
 | 项目 | 现状 | 目标 |
 | --- | ---: | ---: |
-| train | 5,675（4,000 human + 1,675 llm_verified） | ≈5,000 起（数量已达标，质量待验证） |
-| development | 909（500 英文 + 44 中文诊断 + 365 中文维基） | 数百 |
-| frozen_test | 500（英文 SNLI） | 200–400 human_verified |
+| verifier train | 5,675（4,000 human + 1,675 llm_verified） | ≈5,000 起（数量已达标，质量待验证） |
+| verifier development | 909（500 英文 + 44 中文诊断 + 365 中文维基） | 数百 |
+| verifier frozen_test | 500（英文 SNLI） | 200–400 human_verified |
+| aligner 数据 | 7,491（4 类；partial 30 / mismatch 184 偏少） | 五类均衡，与 verifier 同量级 |
+| aligner frozen_test | 0 | 200+ 人工 Gold |
 | out_of_domain_test | 0 | 单独领域 |
 | human_verified | 5,000（原始数据人工标签） | 200–400 SourceLoom 专项人工 Gold |
-| aligner 数据 | 0 | 与 verifier 同量级 |
-| 中文/领域数据 | 2,084 条，仅 wikipedia 一个领域 | 真实中文/科研/金融/合同/技术文档 |
+| 中文/领域数据 | 6,751 条，wikipedia/cmrc2018 两个领域 | 真实中文/科研/金融/合同/技术文档 |
 
 说明：frozen_test 的 500 条是 SNLI 原始人工标签，不是 SourceLoom 专项人工复核；
 不能替代最终 200–400 条领域人工 Gold。
@@ -105,7 +109,8 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
 补充：development 在合并中文维基 claim 后重新评测（原 544 条时 Acc 0.8493 / F1 0.6356），
 frozen_test 未变动，指标保持。维基子集 Acc 虽高，但 Macro-F1 仅 0.4609，且样本只含
 supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通用 NLI 模型偏容易，
-不能代表真实业务难度。
+不能代表真实业务难度。注意：第一次评测误把 3 类头覆盖成随机 4 类，Acc 0.328 已作废，
+重新按原生标签映射后得到上表。
 
 报告：`docs/benchmarks/km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md`。
 
@@ -140,7 +145,34 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - 维基 claim 对 mDeBERTa 偏容易（dev Acc 0.8959），只能补充中文覆盖，
   不能当作困难负样本或验收集；
 - 未覆盖 insufficient / ambiguous 两类中文样本，需要后续用检索错配构造。
-注意：第一次评测误把 3 类头覆盖成随机 4 类，Acc 0.328 已作废，重新按原生标签映射后得到上表。
+
+### 3.3 Aligner 数据（`km_import_qa_aligner`）
+
+数据来源（均为 CC BY-SA 4.0，人工问题与答案）：
+
+- `hfl/cmrc2018`：中文维基段落 + 人工问题（train 10,142 / validation 3,219）；
+- `rajpurkar/squad_v2`：英文维基段落 + 人工问题，含 43,498 条不可回答样本。
+
+字段映射：`query=问题`，`premise=上下文窗口`，`claim=候选知识句`。
+标签由确定性规则推导，全部 `provenance=rule_verified`，不冒充人工 Gold：
+
+| 标签 | 规则 | 数量 |
+| --- | --- | ---: |
+| direct_support | 候选句包含标准答案 | 3,566 |
+| partial_support | 问题含年份约束，候选句回答了实体但缺年份 | 30 |
+| related_only | 同段落其他句子；SQuAD2 不可回答问题 | 3,711 |
+| constraint_mismatch | 将答案中的年份/数字改成冲突值 | 184 |
+| uncertain | 暂无可靠规则，未生成 | 0 |
+
+切分与泄漏：以段落（context 哈希）为单位，训练段落出现在验证集时整段丢弃；
+`doc/family` 泄漏 0。aligner 没有 frozen_test，冻结测试仍需人工 Gold。
+
+已知限制：
+
+- 候选句与 premise 存在包含关系，模型可能学到“候选来自上下文”的捷径，
+  不能等同于真实业务里 atom 与 evidence 的关系；
+- partial/mismatch 只覆盖数字与年份答案，实体类冲突尚未覆盖，五类不均衡；
+- 规则标签只保证“答案是否出现”，不保证语义对齐，需人工抽检后再决定是否扩大规模。
 
 数据来源计划：
 
@@ -160,9 +192,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | 数据 schema/切分/清单 | 完成 | `core/benchmarks/km_dataset.py`、`docs/benchmarks/km_data_v0_1.md` |
 | 44 条降级开发诊断 | 完成 | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl` |
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
-| 中文/领域训练数据 | 部分完成（中文 2,084 条，仅 wikipedia 领域） | `km_import_zhwiki.py`、`km_generate_zh_claims.py` |
+| 中文/领域训练数据 | 部分完成（中文 6,751 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 未完成 | SNLI 原始标签不能替代 |
-| Aligner 数据 | 未完成 | 需真实查询/候选排序样本 |
+| Aligner 数据 | 部分完成（7,491 条，4 类，rule_verified） | `km_import_qa_aligner.py`、3.3 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | Colab 全参数训练 | 入口已交付；2 步 smoke 通过，正式训练未运行 | `km_train.py`、`km_v0_1_phase_b_colab.md` |
 
@@ -180,8 +212,9 @@ Phase B 入口已交付：
 
 - `core/benchmarks/km_train.py`：T1 冻结 / T2 LoRA / T3 全参数，输出 metrics、checkpoint、可选 ONNX；
 - `core/benchmarks/km_eval.py`：T0 与训练后统一评测，自动映射原生 3 类/微调 4 类头；
-- `docs/research/km_v0_1_phase_b_colab.md`：Colab 环境、数据、T0–T3 命令与记录要求；
-- 本地 smoke：16 train / 8 dev、CPU、冻结 Encoder、2 步跑通；**smoke 指标不作为训练效果**。
+- `docs/research/km_v0_1_phase_b_colab.md`：Colab 环境、数据、Verifier/Aligner 的 T0–T3 命令与记录要求；
+- 本地 smoke：verifier 与 aligner 各用 16 train / 8 dev、冻结 Encoder、2 步跑通
+  （aligner 新建 5 类头）；**smoke 指标不作为训练效果**。
 - 正式 T3 全参数训练尚未运行（本地 GPU 被 GRPO 占用；等待 Colab 或空闲 GPU）。
 
 ## 六、风险
@@ -192,11 +225,13 @@ Phase B 入口已交付：
 - **许可证**：公开数据集需逐项核对商用条款，XNLI/OCNLI 等非商用数据不能直接进入产品训练；
 - **用户数据**：未经授权不得上传 Colab/外部模型/公共仓库；
 - **部署**：INT8 已失败，1.1 GB fp32 与 1.67 GB RSS 不满足 300 MB/8 GB 目标；
-- **人工 Gold**：DeepSeek 复核只是 `llm_verified`，不能替代人工测试集。
+- **人工 Gold**：DeepSeek 复核只是 `llm_verified`，不能替代人工测试集；
+- **Aligner 规则标签**：direct/related 由“答案是否出现在候选句”推导，mismatch/partial
+  只覆盖数字与年份，存在捷径与类别不均衡，需人工抽检。
 
 ## 七、结论
 
-Phase A 已建立可审计的数据与模型入口：verifier 数据量达到 7,084 条（train 5,675），
-中文覆盖从 44 条扩到 2,084 条，但**人工 Gold、Aligner 数据和轻量部署仍未达标**，
-域外/困难负样本仍缺。下一步优先补 Aligner 数据与 200–400 条人工冻结测试集，
-再进入 Colab 全参数训练。
+Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 5,675），aligner 7,491 条
+（train 6,000 / dev 1,491），中文覆盖 6,751 条；但**人工 Gold、aligner 冻结测试集、
+out_of_domain_test 和轻量部署仍未达标**，aligner 五类不均衡。下一步优先做人工抽检与
+200–400 条人工冻结测试集，再进入 Colab 全参数训练。

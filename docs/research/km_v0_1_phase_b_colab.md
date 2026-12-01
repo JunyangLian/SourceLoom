@@ -1,7 +1,7 @@
 # SourceLoom-KM v0.1 Phase B：Colab 全参数训练说明
 
-> 目的：在 Colab GPU 上跑 Verifier 的 T1/T2/T3 对照，不在本地伪造训练结果。  
-> 数据：`D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl`（7,084 条；train 5,675 / development 909 / frozen_test 500，含公开 NLI 人工标签与中文维基 `llm_verified` 样本）。  
+> 目的：在 Colab GPU 上跑 Verifier 与 Aligner 的 T1/T2/T3 对照，不在本地伪造训练结果。  
+> 数据：`D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl`（14,575 条；verifier 7,084 / aligner 7,491；含公开 NLI 人工标签、中文维基 `llm_verified` 与 CMRC/SQuAD2 规则标签）。  
 > 脚本：`core/benchmarks/km_train.py`、`km_eval.py`、`km_dataset.py`。
 
 ## 一、训练前检查
@@ -24,7 +24,7 @@
 
 ### 2. 上传数据
 
-把 `km_v0_1.jsonl` 上传到 `/content/km_v0_1.jsonl`（约 4.1 MB），或挂载 Drive：
+把 `km_v0_1.jsonl` 上传到 `/content/km_v0_1.jsonl`（约 14.8 MB），或挂载 Drive：
 
 ```python
 from google.colab import drive
@@ -77,6 +77,29 @@ python -m benchmarks.km_train --task verifier --mode full \
 
 显存不足时降 `--batch 4 --grad-accum 8`；保持有效 batch 32。
 
+### 6.1 Aligner（五分类，独立 Encoder）
+
+Aligner 没有 frozen_test，先在 development 上对照；人工 Gold 补齐后再做冻结验收。
+
+```bash
+python -m benchmarks.km_train --task aligner --mode lora \
+  --train /content/km_v0_1.jsonl --dev /content/km_v0_1.jsonl \
+  --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
+  --output /content/km_a2 --epochs 3 --batch 8 --grad-accum 4 \
+  --lr 2e-4 --max-length 384 --seed 20261201
+python -m benchmarks.km_train --task aligner --mode full \
+  --train /content/km_v0_1.jsonl --dev /content/km_v0_1.jsonl \
+  --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
+  --output /content/km_a3 --epochs 3 --batch 8 --grad-accum 4 \
+  --lr 2e-5 --max-length 384 --seed 20261201 --export-onnx
+python -m benchmarks.km_eval --task aligner \
+  --data /content/km_v0_1.jsonl --split development \
+  --model /content/km_a3 --json /content/a3_dev.json
+```
+
+注意：`partial_support` 仅 30 条、`constraint_mismatch` 184 条，五类严重不均衡，
+混淆矩阵必须逐类报告，不能用总体 Accuracy 代替。
+
 ### 7. 训练后评测
 
 ```bash
@@ -104,7 +127,8 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
 
 ## 五、当前限制
 
-- 首批 5,000 条主要是英文 MultiNLI/SNLI；中文仅 44 条诊断；
-- 无 Aligner 数据，Aligner 训练未开始；
-- frozen_test 是 SNLI 原始标签，不是 SourceLoom 专项人工 Gold；
+- 数据：verifier 7,084（英文 NLI 5,000 human + 中文维基 2,040 llm + 44 诊断），
+  aligner 7,491（CMRC2018/SQuAD2 规则标签，partial/mismatch 偏少）；
+- aligner 无 frozen_test，最终验收仍缺人工 Gold；
+- verifier frozen_test 是 SNLI 原始标签，不是 SourceLoom 专项人工 Gold；
 - 若 Colab 不可用，保留本说明与数据，由用户运行；不伪造结果。
