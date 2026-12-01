@@ -1,6 +1,6 @@
-"""知识蒸馏：mDeBERTa verifier（teacher）→ MiniLM 107M（student）。
+"""知识蒸馏：mDeBERTa（teacher）→ MiniLM 107M（student），支持 verifier/aligner。
 
-- 只读 km_dataset schema 的 verifier 数据；
+- 只读 km_dataset schema 的数据；
 - teacher 软标签缓存到 JSONL，训练时不加载 teacher，节省显存；
 - student 全参数训练，损失 = (1-alpha)·CE + alpha·T²·KL；
 - 输出 metrics.json、模型与 tokenizer；不伪造结果。
@@ -60,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
                         default="MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli")
     parser.add_argument("--train", required=True)
     parser.add_argument("--dev", required=True)
-    parser.add_argument("--task", choices=("verifier",), default="verifier")
+    parser.add_argument("--task", choices=("verifier", "aligner"),
+                        default="verifier")
     parser.add_argument("--output", required=True)
     parser.add_argument("--epochs", type=float, default=1)
     parser.add_argument("--batch", type=int, default=4)
@@ -77,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--local-files-only", action="store_true")
     parser.add_argument("--teacher-cache",
                         default="D:/ShiyuanData/evals/km_v0_1/teacher_probs.jsonl")
+    parser.add_argument("--teacher-batch", type=int, default=8,
+                        help="teacher 打软标签的批大小，显存紧张时调小")
     args = parser.parse_args(argv)
 
     import torch
@@ -108,7 +111,8 @@ def main(argv: list[str] | None = None) -> int:
         probs = _teacher_probs(
             args.teacher, teacher_tokenizer, train_records + dev_records,
             task=args.task, max_length=args.max_length, cache=args.cache,
-            local_files_only=args.local_files_only)
+            local_files_only=args.local_files_only,
+            batch_size=args.teacher_batch)
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         cache_path.write_text("\n".join(
             json.dumps({"id": key, "probs": value}, ensure_ascii=False)

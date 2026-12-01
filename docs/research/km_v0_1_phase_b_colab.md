@@ -34,6 +34,10 @@ drive.mount('/content/drive')
 DATA = "/content/drive/MyDrive/SourceLoom/km_v0_1.jsonl"
 ```
 
+复现 T2-p 还需上传 `aligner_qa.jsonl`（约 11 MB，规则生成的 CMRC2018/SQuAD2
+aligner 记录），路径示例 `/content/drive/MyDrive/SourceLoom/aligner_qa.jsonl`。
+两份文件都不含用户私人数据。
+
 ### 3. T0 基线（训练前必须跑）
 
 ```bash
@@ -66,6 +70,36 @@ python -m benchmarks.km_train --task verifier --mode lora \
 ```
 
 LoRA 需要先 `merge_and_unload` 再导出 ONNX；脚本会跳过 LoRA 的直接导出。
+
+### 5.1 T2-p：等量逐字/近复制对照（研究基线）
+
+本地 T2 在独立 claim 上召回偏低（95% 精度下 0.238）。T2-p 从 aligner 的
+`direct_support` train 记录构造同句逐字正例，并为含数字的句子生成“改一个数字”的
+contradicted 对照，保证等量（本地 644/644）。增强只进 train，dev/frozen 不变。
+
+```bash
+# 需要额外上传 aligner_qa.jsonl（约 11 MB，CMRC2018/SQuAD2 规则数据）
+python -m benchmarks.km_build_verbatim \
+  --aligner /content/aligner_qa.jsonl --base /content/km_v0_1.jsonl \
+  --limit-zh 1000 --limit-en 400 --paired-contradicted --require-pair \
+  --out /content/verbatim_paired.jsonl \
+  --merged-out /content/km_v0_1_verbpair.jsonl
+python -m benchmarks.km_train --task verifier --mode lora \
+  --train /content/km_v0_1_verbpair.jsonl --dev /content/km_v0_1_verbpair.jsonl \
+  --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
+  --output /content/km_t2p --epochs 3 --batch 8 --grad-accum 4 \
+  --lr 2e-4 --max-length 384 --seed 20261201 --save-steps 100 --merge-lora
+python -m benchmarks.km_eval --data /content/km_v0_1_verbpair.jsonl \
+  --split development --model /content/km_t2p/merged --json /content/t2p_dev.json
+python -m benchmarks.km_precision_eval --data /content/km_v0_1_verbpair.jsonl \
+  --model /content/km_t2p/merged --splits development,frozen_test \
+  --json /content/precision_t2p.json --report /content/precision_t2p.md
+```
+
+本地结果（研究基线，非生产）：dev 0.9153/0.6735、frozen 0.814/0.6078；
+独立 claim 0.5 阈值 P 0.7407/R 0.9524；dev 阈值迁移 frozen P 0.9424（仍 <0.95），
+dev 目标提到 0.97 后 frozen P 0.9667、R 0.6667。T2-p 只替代 T2 作为后续对照起点，
+不改变“未达门禁”的结论。
 
 ### 6. T3 全参数（主线）
 
@@ -103,8 +137,34 @@ python -m benchmarks.km_eval --task aligner \
 `query_constraints.align_atom`），不把长证据拼进模型输入；本地 v1 拼接证据后被截断，
 dev 只有 0.5681 / 0.2304，已改为纯 query–atom 并用 `--class-weights` 重训。
 
-注意：`partial_support` 仅 30 条、`constraint_mismatch` 184 条，五类严重不均衡，
+注意：`partial_support` 仅 30 条、`constraint_mismatch` 182 条，五类严重不均衡，
 混淆矩阵必须逐类报告，不能用总体 Accuracy 代替。
+
+### 6.2 MiniLM 蒸馏（verifier / aligner）
+
+teacher 用已训好的 mDeBERTa（本地 T2/T2-p/aligner v3），student 为
+`MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli`（107M）。teacher 软标签缓存到
+JSONL，训练时只加载 student。
+
+```bash
+# verifier：teacher 可换成 T2-p
+python -m benchmarks.km_distill --task verifier \
+  --teacher /content/km_t2p/merged --train /content/km_v0_1_verbpair.jsonl \
+  --dev /content/km_v0_1_verbpair.jsonl \
+  --output /content/km_minilm_verifier --epochs 1 --batch 4 --grad-accum 8 \
+  --lr 2e-5 --max-length 192 --teacher-cache /content/teacher_probs.jsonl
+
+# aligner：5 类，query–claim 输入
+python -m benchmarks.km_distill --task aligner \
+  --teacher /content/km_a3 --train /content/km_v0_1.jsonl \
+  --dev /content/km_v0_1.jsonl \
+  --output /content/km_minilm_aligner --epochs 2 --batch 4 --grad-accum 8 \
+  --lr 2e-5 --max-length 192 \
+  --teacher-cache /content/teacher_probs_aligner.jsonl
+```
+
+注意：`km_distill` 目前只支持 CE + KL 蒸馏，不包含 hidden-state 对齐；若 student
+仍明显低于 teacher，应优先检查蒸馏轮数/学习率，而不是直接上 QAT。
 
 ### 7. 训练后评测
 
@@ -124,6 +184,8 @@ python -m benchmarks.km_eval \
 - 模型、数据 SHA256、超参数、种子、设备、步数、耗时；
 - T0/T1/T2/T3 的 dev 与 frozen 指标、混淆矩阵；
 - 失败案例与阈值校准（只在 dev 调）；
+- 跨 split 40 字 shingle 泄漏检查（`km_leak_check`），以及剔除重叠后的复核；
+- 95% 精度门禁：`km_precision_eval` 的 PR 扫描、dev→frozen 阈值迁移与精度余量；
 - ONNX 体积、CPU P50/P95、RSS；INT8 必须单独验证，不能沿用 v0.7 结论。
 
 ## 四、本地 smoke test（已完成）
@@ -140,6 +202,13 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
   需补样本并在 Colab 重训；
 - 数据：verifier 7,084（英文 NLI 5,000 human + 中文维基 2,040 llm + 44 诊断），
   aligner 7,489（CMRC2018/SQuAD2 规则标签，partial/mismatch 偏少）；
+- T2-p 等量逐字/近复制对照已训练（1,288 条增强，644/644）：dev 0.9153/0.6735、
+  frozen 0.814/0.6078，独立 claim 0.5 阈值 P 0.7407/R 0.9524；采纳为后续研究基线，
+  仍不是生产模型；
+- MiniLM 蒸馏（verifier，teacher=T2）：dev 0.8174/0.5766、frozen 0.622/0.4437；
+  aligner 蒸馏单独训练与记录，不复用 verifier 指标；
+- ONNX 复核：动态 INT8 可生成（102.5 MB）但 Acc 0.5133、静态 QDQ 0.35，
+  确认量化的瓶颈是权重量化误差而不是内存；
 - aligner 无 frozen_test，最终验收仍缺人工 Gold；
 - verifier frozen_test 是 SNLI 原始标签，不是 SourceLoom 专项人工 Gold；
 - 若 Colab 不可用，保留本说明与数据，由用户运行；不伪造结果。

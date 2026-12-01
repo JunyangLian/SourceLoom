@@ -206,10 +206,10 @@ verifier 与 aligner 各一份：
 - 2026-12-01 复核状态：两份 CSV 均未填写，`reviewer_label` 全空；
   `shiyuan.embedded.status()` 为 `not_configured`、`production_ready=False`。
 
-### 3.5 域外测试集许可证审计（本轮未采用）
+### 3.5 域外测试集许可证审计
 
-为补 `out_of_domain_test` 检查了常见公开 NLI/事实核验集，因许可证或条款不满足
-“可商用 + 可追溯”全部排除：
+为补 `out_of_domain_test` 检查了常见公开 NLI/事实核验集。多数因许可证或条款不满足
+“可商用 + 可追溯”而排除，**HANS 例外**：
 
 | 数据集 | 领域 | 许可证 | 结论 |
 | --- | --- | --- | --- |
@@ -217,14 +217,35 @@ verifier 与 aligner 各一份：
 | SciFact | 科学事实核验 | CC BY-NC 2.0 | 非商用，不采用 |
 | ANLI | 对抗 NLI | CC BY-NC 4.0 | 非商用，不采用 |
 | ContractNLI | 合同 | CC BY-NC-SA 4.0 | 非商用，不采用 |
-| HANS | 句法启发式诊断 | unknown | 不采用 |
+| HANS | 句法启发式对抗 NLI | **MIT**（仓库 README 声明） | **采用作 out_of_domain_test** |
 
-结论：`out_of_domain_test` 仍为 0；在找到明确允许商用的域外语料前，不用 NC 数据集
-充数，也不把 MultiNLI 的 mismatched 子集冒充域外。
+HANS 导入（`core/benchmarks/km_import_hans.py`）：
 
-数据来源计划：
+- 源文件 `heuristics_evaluation_set.jsonl`（30,000 条，entailment / non-entailment
+  各 15,000，3 种启发式 × 各 5,000）；
+- 按（标签, 启发式）每组抽 100 条，共 600 条，确定性（pairID 的 sha1 排序）；
+- 映射：entailment→supported，non-entailment→insufficient；标签由数据集作者按模板
+  人工构造，记为 `human_verified`，`annotator=hans_authors`，`license=MIT`；
+- 合并后数据 `km_v0_1_ood.jsonl`（15,159 条），`km_dataset --check` 通过；
+  与 train 的 40 字 shingle 重叠为 **0**（`km_leak_check_ood_v0_1.md`）；
+- 局限：HANS 只有二分类，non-entailment 不等价于“中立”，因此**只报告
+  `supported` 为正类的二分类 Precision / Recall**，不把三分类指标当结论；
+  它也不是 SourceLoom 专项人工 Gold。
 
-- 公开且许可允许的真实文档（CC BY / CC0 / Apache-2.0 等）；
+实测（`supported` 正类，二分类）：
+
+| 模型 | 0.5 阈值 P / R | 95% 精度下最高召回（in-sample） | 该阈值 |
+| --- | ---: | ---: | ---: |
+| T0 零样本 mDeBERTa | 0.6534 / 0.9867 | 0.0800 | 0.9971 |
+| T2-p 微调 | 0.6485 / 0.9900 | 0.3433 | 0.9978 |
+
+两者在 0.5 阈值都有约 35% 假阳性（把句法相似但不支持的句子判成 supported）；
+T2-p 在 95% 精度区间仅比 T0 好一些，同样不可用于生产。报告：
+`km_ood_hans_v0_1.md`、`km_precision_t0_ood_v0_1.md`、`km_precision_t2p_ood_v0_1.md`。
+
+其余数据来源计划不变：
+
+- 公开且许可允许的真实文档（CC BY / CC0 / Apache-2.0 / MIT 等）；
 - 公开 NLI / 事实核验 / 信息抽取 / 排序数据（逐项核对训练与商用条款）；
 - SourceLoom 真实失败案例的**模式**（不训练用户私人文件）；
 - 确定性困难负样本与外部模型辅助标注（`llm_verified`，不冒充人工）；
@@ -264,15 +285,16 @@ frozen_test 无重叠，最终验收不受影响。后续重建数据时应先�
 | 轻量候选实测 | 完成（1 个） | `docs/benchmarks/km_candidate_v0_1.md` |
 | 数据 schema/切分/清单 | 完成 | `core/benchmarks/km_dataset.py`、`docs/benchmarks/km_data_v0_1.md` |
 | 跨 split 文本重叠 | 完成（dev 14 行，影响 <0.0012；frozen 0） | 3.6、`km_leak_check.py` |
+| 域外测试集 | 完成（HANS 600 条，MIT，与 train 0 重叠；模型未通过） | 3.5、`km_import_hans.py`、`km_ood_hans_v0_1.md` |
 | 44 条降级开发诊断 | 完成 | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl` |
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
-| 200–400 专项人工 Gold | 部分完成（已导出 300 条盲审 CSV，待人工标注） | `human_gold_review.csv`、3.4 |
-| Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0） | `km_import_qa_aligner.py`、3.3 |
+| 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
+| Aligner 数据 | 部分完成（7,489 条，4 类可用，rule_verified；partial 30、uncertain 0；250 条盲审已备） | `km_import_qa_aligner.py`、3.3、3.4 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 未运行（4GB 显存不足，Colab 尚未执行） | 5.1、`km_t1/t2/a2c` 报告 |
-| MiniLM 蒸馏 | 完成（dev 0.8174 / frozen 0.622，仍低于 T0） | 5.3、`km_distill.py` |
-| ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均崩溃；FP16 CPU 不可用 | 5.2、5.4 |
+| MiniLM 蒸馏 | verifier 完成（dev 0.8174 / frozen 0.622，仍低于 T0）；aligner 失败（Macro-F1 0.3403，稀有类归零） | 5.3、5.17、`km_distill.py` |
+| ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均可生成但精度崩溃（0.51/0.53/0.35）；FP16 CPU 不可用 | 5.2、5.4 |
 | 困难负样本 | 首轮失败（dev 0.9010，insufficient F1 下降） | 5.5、`km_mine_hard_negatives.py` |
 
 ### 4.1 Phase B–F 状态（2026-12-01）
@@ -751,6 +773,26 @@ T2-v 的问题是一次性加了 1,400 条 supported，先验偏向正类。本�
   `km_v0_1_verbpair.jsonl`（只进 train）。
 - 报告：`km_t2p_frozen_v0_1.md`、`km_t2p_controlled_v0_1.md`。
 
+### 5.17 Aligner 蒸馏（失败）
+
+`km_distill` 扩展为 verifier/aligner 通用：teacher = aligner v3（mDeBERTa），
+student = MiniLM 107M，5 类，query–claim 输入；train 6,003 / dev 1,476，
+2 epoch，batch 2 × grad-accum 16，lr 2e-5，max_length 192，T=2.0，alpha=0.7，
+GPU fp16，耗时 1,178 s。
+
+| 模型 | dev Acc | dev Macro-F1 | mismatch F1 | partial F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Teacher（aligner v3） | 0.8439 | 0.4710 | 0.6557 | 0.0 |
+| 多任务 MiniLM | 0.8277 | 0.4534 | - | - |
+| **MiniLM 蒸馏** | 0.8388 | **0.3403** | **0.0** | **0.0** |
+
+- Accuracy 接近 teacher，但 Macro-F1 掉 0.13：6 条 partial 与 30 条 mismatch
+  全部被判成 direct/related，稀有类 F1 归零；
+- 原因是数据不平衡（train mismatch 152 / partial 24，dev 30 / 6）叠加当前
+  蒸馏只有 CE + KL，没有类别加权或过采样；
+- 该 student 不进入 ONNX/量化流程；下一步先做类别加权/过采样蒸馏再评估；
+- 报告：`km_minilm_aligner_distill_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -792,8 +834,10 @@ T0 能保住 0.967 精度，但召回仅 0.672；同源 zhwiki 在 0.5 阈值 P 
 claim 只有 P 0.7727（95% 精度下召回 0.238）；单向逐字增强（T2-v）未采用，等量
 “逐字/近复制”对照（T2-p）把独立召回提到 0.429，dev 持平、frozen 略升，采纳为研究基线；
 aligner v3 在 4 类上可用（0.8439 / 0.4710，mismatch F1 0.6557），partial 仍为 0；
-MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；ONNX fp32 408 MB，
-INT8 全部崩溃；困难负样本两轮（随机段落、最大重叠）teacher 误判率仅 2.5% / 3.0%，
+MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；aligner 蒸馏
+Macro-F1 只有 0.3403（稀有类归零）；ONNX fp32 408 MB，INT8 全部崩溃；域外 HANS
+（MIT，600 条）上 T0 与 T2-p 的 0.5 阈值精度都只有约 0.65；困难负样本两轮（随机段落、
+最大重叠）teacher 误判率仅 2.5% / 3.0%，
 首轮重训使 dev 降到 0.9010、insufficient F1 反而下降，第二轮不再重训。
 Phase C 的 LTR 在多数类顺序上有提升，但把 constraint_mismatch 排到 related 之后，
 总体 pairwise 0.9208 低于 aligner v3 的 0.9305；多任务消融中共享编码器同时优于两个
@@ -802,10 +846,11 @@ Phase C 的 LTR 在多数类顺序上有提升，但把 constraint_mismatch 排�
 “年份移除”同分布增强（v5）均失败（partial F1 仍为 0，mismatch 下降），已回退；Phase E 的
 Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对零样本 0.8868），
 复核代价 54.7% 且旗标准确率 0.28，不建议接入。
-**人工 Gold、aligner 冻结测试集、out_of_domain_test 和轻量部署仍未达标**。
+**人工 Gold、aligner 冻结测试集与轻量部署仍未达标；域外测试集已建（HANS 600），
+但模型未通过。**
 下一步：完成 300 条 verifier 与 250 条 aligner 盲审标注、人工抽检 aligner 标签、补
-partial/uncertain/域外样本，用约束冲突构造真正的困难负例，先解决数值/表格型证据的输入
-表示，并在 Colab 跑 T3、QAT 与蒸馏复训。
+partial/uncertain 样本，先解决数值/表格型证据与句法启发式回退，并在 Colab 跑 T3、
+QAT 与蒸馏复训。
 
 ## 八、生产门禁决策（Phase F）
 
@@ -817,7 +862,7 @@ partial/uncertain/域外样本，用约束冲突构造真正的困难负例，�
 | 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签 | 未验证 |
 | 95% 精度的召回 | 保留可接受召回 | T2-p：中文独立 claim 0.429、frozen 0.724；dev 阈值迁移后 frozen 精度 0.942（<0.95）；dev 目标提到 0.97 后 frozen 0.9667，但召回降至 0.667 | 不满足 |
 | 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
-| 域外泛化 | out_of_domain_test 非空 | 因许可证全部排除，仍为 0 | 未验证 |
+| 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；T0 0.5 P 0.653、T2-p 0.649，95% 精度召回 0.080 / 0.343 | 不满足 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
 | 真实语料泛化 | 不明显回退 | Gold Atom 测试集 T2 0.6038 vs 零样本 0.8868 | 不满足 |
 | 部署体积 | ≤ 300 MB | MiniLM ONNX fp32 408 MB；INT8 静态 102.6 MB 但 Acc 0.35 | 不满足（精度） |
