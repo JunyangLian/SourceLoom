@@ -141,7 +141,7 @@ reason=missing_files:LICENSE;quality_status:experimental;precision_below_0.95;no
 
 | 项目 | 结果 |
 | --- | --- |
-| 后端测试 | **415 passed / 3 deselected（共 418，含 KM Phase A 新增测试）** |
+| 后端测试 | **418 passed / 3 deselected（共 421，含 KM Phase A 新增测试）** |
 | 前端测试 | 本次未复测；v0.6 基线为 17 passed |
 | 工作区 | 清洁；核心功能提交 `1403a0d` 已推送 |
 | 评测数据 | `D:/ShiyuanData/evals/`（含用户资料，不提交 Git） |

@@ -217,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="KM v0.1 数据治理")
     parser.add_argument("--build-seed", default="")
     parser.add_argument("--check", default="")
+    parser.add_argument("--combine", nargs="+", default=[])
     parser.add_argument("--export-review", default="")
     parser.add_argument("--split", default="development")
     parser.add_argument("--out", default="")
@@ -224,13 +225,25 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.build_seed:
         manifest = build_seed(Path(args.build_seed))
+    elif args.combine:
+        records = []
+        for source in args.combine:
+            records.extend(load(Path(source)))
+        if not args.out:
+            print("--combine 需要 --out", file=sys.stderr)
+            return 2
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(
+            "\n".join(json.dumps(record, ensure_ascii=False)
+                      for record in records) + "\n", encoding="utf-8")
+        manifest = check(records)
     elif args.check:
         manifest = check(load(Path(args.check)))
     else:
-        print("需要 --build-seed 或 --check", file=sys.stderr)
+        print("需要 --build-seed、--combine 或 --check", file=sys.stderr)
         return 2
     if args.export_review:
-        records = load(Path(args.check or args.build_seed))
+        records = load(Path(args.check or args.out or args.build_seed))
         print(json.dumps(export_review(records, args.split,
                                        Path(args.export_review)),
                          ensure_ascii=False, indent=2))

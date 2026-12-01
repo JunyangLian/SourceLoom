@@ -71,21 +71,37 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
 已执行：
 
 - 44 条独立 claim 导入为 **development 诊断集**（`rule_verified`，21 supported / 23 contradicted）；
+- 公开数据首批：MultiNLI 4,000 train + 500 dev（CC BY 3.0），SNLI 500 frozen test（CC BY-SA 4.0），
+  标签来自原始人工标注，记为 `human_verified`；
+- 合并后 **5,044 条**：train 4,000 / development 544 / frozen_test 500；
 - 文档级切分检查：doc/family 泄漏 0；
 - 冻结测试强制 `human_verified`；增强样本只允许进 train；
 - 生成人工复核 CSV（不含模型标签）。
 
-当前缺口（Phase A 未达标）：
+当前缺口（Phase A 未完全达标）：
 
 | 项目 | 现状 | 目标 |
 | --- | ---: | ---: |
-| train | 0 | ≈5,000 起 |
-| development | 44 | 数百 |
-| frozen_test | 0 | 200–400 human_verified |
+| train | 4,000（英文 MultiNLI） | ≈5,000 起 |
+| development | 544（500 英文 + 44 中文诊断） | 数百 |
+| frozen_test | 500（英文 SNLI） | 200–400 human_verified |
 | out_of_domain_test | 0 | 单独领域 |
-| human_verified | 0 | 200–400 |
+| human_verified | 5,000（原始数据人工标签） | 200–400 SourceLoom 专项人工 Gold |
 | aligner 数据 | 0 | 与 verifier 同量级 |
-| 来源/许可证 | 1 类（AI 合成） | 公开授权 + 真实文档 + 失败案例 |
+| 中文/领域数据 | 仅 44 条诊断 | 真实中文/科研/金融/合同/技术文档 |
+
+说明：frozen_test 的 500 条是 SNLI 原始人工标签，不是 SourceLoom 专项人工复核；
+不能替代最终 200–400 条领域人工 Gold。
+
+### 3.1 T0 基线（mDeBERTa，原生 3 类 NLI 头）
+
+| 集合 | Accuracy | Macro-F1 | 备注 |
+| --- | ---: | ---: | --- |
+| frozen_test（SNLI 500） | 0.818 | 0.6114 | 3 类；ambiguous 未出现 |
+| development（544） | 0.8493 | 0.6356 | MultiNLI 0.868；中文诊断 0.6364 |
+
+报告：`docs/benchmarks/km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md`。
+注意：第一次评测误把 3 类头覆盖成随机 4 类，Acc 0.328 已作废，重新按原生标签映射后得到上表。
 
 数据来源计划：
 
@@ -104,10 +120,12 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
 | 轻量候选实测 | 完成（1 个） | `docs/benchmarks/km_candidate_v0_1.md` |
 | 数据 schema/切分/清单 | 完成 | `core/benchmarks/km_dataset.py`、`docs/benchmarks/km_data_v0_1.md` |
 | 44 条降级开发诊断 | 完成 | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl` |
-| 5,000 条训练数据 | 未完成 | 需公开语料与标注流水线 |
-| 200–400 人工 Gold | 未完成 | 需人工复核，外部模型不能替代 |
+| 首批训练数据 | 完成（4,000 train + 5,000 human-labeled 英文） | `docs/benchmarks/km_data_v0_1.md` |
+| 中文/领域训练数据 | 未完成 | 仅 44 条中文诊断 |
+| 200–400 专项人工 Gold | 未完成 | SNLI 原始标签不能替代 |
 | Aligner 数据 | 未完成 | 需真实查询/候选排序样本 |
-| Colab 全参数训练 | 未开始 | 数据达标后再运行，不伪造结果 |
+| T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
+| Colab 全参数训练 | 入口已交付，未运行 | `core/benchmarks/km_train.py`；数据可上 Colab |
 
 ## 五、Phase B 计划（数据达标后执行）
 
