@@ -125,7 +125,7 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
 | 200–400 专项人工 Gold | 未完成 | SNLI 原始标签不能替代 |
 | Aligner 数据 | 未完成 | 需真实查询/候选排序样本 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
-| Colab 全参数训练 | 入口已交付，未运行 | `core/benchmarks/km_train.py`；数据可上 Colab |
+| Colab 全参数训练 | 入口已交付；2 步 smoke 通过，正式训练未运行 | `km_train.py`、`km_v0_1_phase_b_colab.md` |
 
 ## 五、Phase B 计划（数据达标后执行）
 
@@ -136,6 +136,14 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
 5. 只在开发集调阈值；frozen_test 只做最终验收；
 6. 记录参数、数据版本、超参数、种子、设备、步数与耗时；
 7. 交付可直接在 Colab 运行的脚本/Notebook；无法运行时如实标注。
+
+Phase B 入口已交付：
+
+- `core/benchmarks/km_train.py`：T1 冻结 / T2 LoRA / T3 全参数，输出 metrics、checkpoint、可选 ONNX；
+- `core/benchmarks/km_eval.py`：T0 与训练后统一评测，自动映射原生 3 类/微调 4 类头；
+- `docs/research/km_v0_1_phase_b_colab.md`：Colab 环境、数据、T0–T3 命令与记录要求；
+- 本地 smoke：16 train / 8 dev、CPU、冻结 Encoder、2 步跑通；**smoke 指标不作为训练效果**。
+- 正式 T3 全参数训练尚未运行（本地 GPU 被 GRPO 占用；等待 Colab 或空闲 GPU）。
 
 ## 六、风险
 

@@ -153,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-length", type=int, default=384)
     parser.add_argument("--max-steps", type=int, default=-1)
     parser.add_argument("--seed", type=int, default=20261201)
+    parser.add_argument("--cache", default="")
+    parser.add_argument("--local-files-only", action="store_true")
     parser.add_argument("--export-onnx", action="store_true")
     args = parser.parse_args(argv)
 
@@ -171,9 +173,13 @@ def main(argv: list[str] | None = None) -> int:
         print("开发集为空", file=sys.stderr)
         return 2
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model)
+    load_kwargs = {"local_files_only": args.local_files_only}
+    if args.cache:
+        load_kwargs["cache_dir"] = args.cache
+    tokenizer = AutoTokenizer.from_pretrained(args.model, **load_kwargs)
     model = AutoModelForSequenceClassification.from_pretrained(
-        args.model, num_labels=len(order), ignore_mismatched_sizes=True)
+        args.model, num_labels=len(order), ignore_mismatched_sizes=True,
+        **load_kwargs)
     if args.mode == "freeze":
         _freeze_encoder(model)
     elif args.mode == "lora":
