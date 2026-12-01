@@ -52,8 +52,9 @@ def select_records(path: Path, task: str,
 def _texts(record: dict, task: str) -> tuple[str, str]:
     if task == "verifier":
         return record["premise"], record["claim"]
+    # 候选知识放在证据前面：截断时优先保留 query+claim，避免把标签信号截掉。
     return record.get("query") or "", (
-        record["premise"] + "\n[候选知识] " + record["claim"])
+        record["claim"] + "\n[证据] " + record["premise"])
 
 
 def _metrics(labels: list[int], preds: list[int],

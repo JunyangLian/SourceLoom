@@ -48,7 +48,11 @@ def test_texts_and_metrics():
     verifier = _record()
     assert km_train._texts(verifier, "verifier") == ("原文 70 个。", "共 70 个。")
     aligner = _record(task="aligner", query="问题", label="direct_support")
-    assert km_train._texts(aligner, "aligner")[0] == "问题"
+    text_a, text_b = km_train._texts(aligner, "aligner")
+    assert text_a == "问题"
+    # 候选知识必须在证据之前，截断时才不会丢标签信号
+    assert text_b.startswith(aligner["claim"])
+    assert "[证据]" in text_b
     metrics = km_train._metrics([0, 1, 1, 0], [0, 1, 0, 0],
                                 ["supported", "contradicted"])
     assert metrics["accuracy"] == 0.75
