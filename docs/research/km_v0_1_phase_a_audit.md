@@ -79,7 +79,8 @@ premise, claim, query, label, provenance, annotator, augmented, parent_id
   `rule_verified`），见 3.3；
 - 合并后 **14,573 条**：verifier 7,084（train 5,675 / dev 909 / frozen 500）、
   aligner 7,489（train 6,003 / dev 1,486）；
-- 文档级切分检查：doc/family 泄漏 0；
+- 文档级切分检查：doc/family 泄漏 0；文本级 40 字 shingle 检查发现 dev 14 行跨来源重叠
+  （影响 <0.0012，见 3.6），frozen 0；
 - 冻结测试强制 `human_verified`；增强样本只允许进 train；
 - 生成人工复核 CSV（不含模型标签）。
 
@@ -219,6 +220,31 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - 确定性困难负样本与外部模型辅助标注（`llm_verified`，不冒充人工）；
 - 200–400 条人工 Gold 冻结测试。
 
+### 3.6 跨 split 文本重叠审计（新增）
+
+`km_dataset.check` 只比较 doc_id / family_id，发现不了“不同来源但文本相同”的泄漏。
+新增 `core/benchmarks/km_leak_check.py`：把 premise / claim / query 归一化后取 40 字
+shingle 的 8 字节哈希，用 train 建池，逐条检查 development / frozen_test。
+
+| split | 重叠行 | verifier | aligner | 主要来源 |
+| --- | ---: | ---: | ---: | --- |
+| development | 14 / 2,395 | 4 | 10 | cmrc2018×5、squad_v2×5、multi_nli×2、zhwiki_deepseek×2 |
+| frozen_test | 0 / 500 | 0 | 0 | - |
+
+其中 `zhwiki_270_p26_710/711` 各共享 31 个 shingle，`cmrc2018_development_0039_direct`
+共享 46 个，属于实质重复段落，不是偶然短语。
+
+影响复核（剔除 14 行后重评，CPU）：
+
+| 模型 | dev（原） | dev（剔除重叠） | Δ |
+| --- | ---: | ---: | ---: |
+| T2 verifier | 0.9153 / 0.6741（909） | 0.9149 / 0.6739（905） | -0.0004 / -0.0002 |
+| Aligner v3 | 0.8439 / 0.4710（1,486） | 0.8428 / 0.4705（1,476） | -0.0011 / -0.0005 |
+
+结论：文本级泄漏真实存在，但对 dev 指标影响 <0.0012，不改变任何已有结论；
+frozen_test 无重叠，最终验收不受影响。后续重建数据时应先跑 `km_leak_check`
+并用 `--drop-out` 清理；当前保留原数据并在报告中标注，不追溯重跑全部历史 dev 结果。
+
 ## 四、Phase A 任务状态
 
 | 任务 | 状态 | 证据 |
@@ -227,6 +253,7 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | 基础模型 config/许可证审计 | 完成 | `docs/benchmarks/km_model_probe_v0_1.md` |
 | 轻量候选实测 | 完成（1 个） | `docs/benchmarks/km_candidate_v0_1.md` |
 | 数据 schema/切分/清单 | 完成 | `core/benchmarks/km_dataset.py`、`docs/benchmarks/km_data_v0_1.md` |
+| 跨 split 文本重叠 | 完成（dev 14 行，影响 <0.0012；frozen 0） | 3.6、`km_leak_check.py` |
 | 44 条降级开发诊断 | 完成 | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl` |
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |

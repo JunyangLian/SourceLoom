@@ -18,4 +18,5 @@
 - 44 条独立集仅作为 development 诊断，不是最终盲测集；
 - frozen_test / out_of_domain_test 必须 human_verified，模型复核不能替代；
 - frozen_test 的 500 条是 SNLI 原始人工标签，不是 SourceLoom 专项人工 Gold；
-- 增强样本只能进入 train，且必须在文档切分之后生成。
+- 增强样本只能进入 train，且必须在文档切分之后生成；
+- 文档/家族泄漏按 id 统计；跨来源文本重叠需另行运行 `benchmarks.km_leak_check`。
