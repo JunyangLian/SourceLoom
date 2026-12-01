@@ -370,16 +370,20 @@ train 5,675 / dev 909，1 epoch，batch 4，grad-accum 8，lr 2e-5，max_length 
 | per_channel=False + reduce_range | 102.4 | 0.5400 | 0.4060 |
 | 仅量化 MatMul | 377.6 | 0.5233 | 0.3593 |
 | QInt8 | 102.4 | 0.4467 | 0.3028 |
+| INT8 静态 QDQ（64 条校准） | 102.6 | 0.3500 | 0.2185 |
 
 结论：
 
 - fp32 ONNX 与 torch 完全一致，CPU P50 47.9 ms，比 mDeBERTa fp32（268 ms）快 5.6 倍，
   但体积 408 MB，仍高于 300 MB 目标；
-- 所有 INT8 配置都把 Acc 从 0.8533 打到 0.45–0.54，属于系统性崩溃
+- 所有 INT8 配置都把 Acc 从 0.8533 打到 0.35–0.54，属于系统性崩溃
   （mDeBERTa 也复现），不是单模型问题；当前 ORT 1.23.2 + onnx 1.20.1 环境下的
-  动态量化不可直接用于交付；
+  量化不可直接用于交付；
+- 静态 QDQ 能把体积压到 102.6 MB（达到 ≤300 MB 目标）、P50 29.3 ms，但 Acc 只有 0.35、
+  与 torch 一致率 0.3033，说明体积目标可达而精度不可接受；
 - 需要 QAT 或固定/降级 onnxruntime 版本后重测，不能宣称 INT8 可用；
-- 报告：`docs/benchmarks/km_minilm_onnx_v0_1.md`。
+- 报告：`docs/benchmarks/km_minilm_onnx_v0_1.md`、
+  `docs/benchmarks/km_minilm_onnx_static_v0_1.md`。
 
 ### 5.5 困难负样本挖掘（Phase C，失败实验）
 
@@ -545,3 +549,25 @@ T2 的数值/表格回退（0.6038 对零样本 0.8868），复核代价 54.7% �
 下一步：完成 300 条盲审标注、人工抽检 aligner 标签、补 partial/uncertain/域外样本，
 用约束冲突构造真正的困难负例，先解决数值/表格型证据的输入表示，并在 Colab 跑 T3、
 QAT 与蒸馏复训。
+
+## 八、生产门禁决策（Phase F）
+
+**结论：v0.1 不进入生产，也不以 Advisory 方式接入。** `core/shiyuan/embedded.py`
+的门禁保持默认拒绝，模型不可被加载；软件继续只使用确定性能力。
+
+| 门禁项 | 要求 | 当前证据 | 结论 |
+| --- | --- | --- | --- |
+| 人工 Gold 精度 | Precision ≥ 0.95 | 300 条盲审未回收；所有 dev 指标都是 rule/llm 标签 | 未验证 |
+| 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项）；aligner 0 条 | 不满足 |
+| 域外泛化 | out_of_domain_test 非空 | 因许可证全部排除，仍为 0 | 未验证 |
+| in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
+| 真实语料泛化 | 不明显回退 | Gold Atom 测试集 T2 0.6038 vs 零样本 0.8868 | 不满足 |
+| 部署体积 | ≤ 300 MB | MiniLM ONNX fp32 408 MB；INT8 静态 102.6 MB 但 Acc 0.35 | 不满足（精度） |
+| 量化可用 | INT8 可用 | 动态/选择性/静态 INT8 全部崩溃（Acc 0.35–0.54） | 不满足 |
+| 软件收益 | Advisory 净收益为正 | 复核率 54.7%，旗标准确率 0.2759 | 不满足 |
+| 排序收益 | 优于 aligner 期望分数 | pairwise 0.9208 < 0.9305，mismatch 顺序更差 | 不满足 |
+
+后续只有同时满足以下条件才重新评估：回收并冻结 300 条人工 Gold；补 aligner 人工冻结集与
+可商用域外测试集；真实语料（尤其数值/表格型）不再明显回退；端侧模型 ≤300 MB 且量化
+可用；软件级 A/B 实验显示净收益为正。在此之前，不得把任何 KM 模型写入 manifest 的
+production 状态，也不得用 dev 指标对外宣称质量达标。

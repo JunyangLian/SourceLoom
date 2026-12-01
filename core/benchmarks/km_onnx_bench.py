@@ -4,6 +4,7 @@
 - FP32 ONNX 导出；
 - FP16 转换（CPU EP 通常不支持，失败要如实记录）；
 - INT8 动态量化（全量、选择性排除 embedding/classifier）；
+- INT8 静态 QDQ 量化（用 dev 样本校准，验证动态量化失败是否可绕开）；
 - 每档测体积、冷启动、单对 P50/P95、RSS、与 PyTorch 一致率、dev 准确率。
 
 不伪造结果；任何一步失败都写进报告。
@@ -142,6 +143,41 @@ def _int8(source: Path, target: Path, selective: bool) -> dict:
         return {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
+def _int8_static(source: Path, target: Path, tokenizer, records, task: str,
+                 max_length: int, limit: int = 64) -> dict:
+    import numpy as np
+    from onnxruntime.quantization import (CalibrationDataReader, QuantFormat,
+                                          QuantType, quantize_static)
+
+    class Reader(CalibrationDataReader):
+        def __init__(self, feeds):
+            self.feeds = iter(feeds)
+
+        def get_next(self):
+            return next(self.feeds, None)
+
+    feeds = []
+    samples = _sample(records, limit)
+    for start in range(0, len(samples), 8):
+        encoded = _encode(tokenizer, samples[start:start + 8], task,
+                          max_length)
+        input_ids = encoded["input_ids"].numpy().astype("int64")
+        feeds.append({
+            "input_ids": input_ids,
+            "attention_mask": encoded["attention_mask"].numpy().astype("int64"),
+            "token_type_ids": np.zeros_like(input_ids),
+        })
+    try:
+        quantize_static(
+            str(source), str(target), Reader(feeds),
+            quant_format=QuantFormat.QDQ, per_channel=True,
+            activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8)
+        return {"path": str(target), "bytes": target.stat().st_size,
+                "calibration": len(samples)}
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
 def _bench_ort(path: Path, tokenizer, records, task, max_length,
                reference, repeats=30) -> dict:
     import numpy as np
@@ -256,6 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     int8 = _int8(Path(fp32["path"]), output / "model_int8.onnx", selective=False)
     int8_sel = _int8(Path(fp32["path"]), output / "model_int8_selective.onnx",
                      selective=True)
+    int8_static = _int8_static(Path(fp32["path"]),
+                               output / "model_int8_static.onnx", tokenizer,
+                               records, args.task, args.max_length)
 
     torch_bytes = sum(
         path.stat().st_size for path in Path(args.model).rglob("*")
@@ -268,7 +307,8 @@ def main(argv: list[str] | None = None) -> int:
         "rss_mb": torch_rss,
     }}
     for name, info in (("fp32", fp32), ("fp16", fp16),
-                       ("int8", int8), ("int8_selective", int8_sel)):
+                       ("int8", int8), ("int8_selective", int8_sel),
+                       ("int8_static", int8_static)):
         if info.get("status") == "failed":
             variants[name] = info
             continue
