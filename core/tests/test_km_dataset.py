@@ -65,3 +65,17 @@ def test_export_review_hides_model_label(tmp_path):
     assert "label" not in rows[0]
     assert rows[0]["reviewer_label"] == ""
     assert "supported" in rows[0]["allowed_labels"]
+
+
+def test_export_review_stratified_sample_is_deterministic(tmp_path):
+    labels = ["supported"] * 4 + ["contradicted"] * 4 + ["insufficient"] * 4
+    records = [_record(id=f"a{index:02d}", label=label)
+               for index, label in enumerate(labels)]
+    first = tmp_path / "first.csv"
+    second = tmp_path / "second.csv"
+    summary = km_dataset.export_review(records, "train", first, sample=6)
+    km_dataset.export_review(records, "train", second, sample=6)
+    assert summary["rows"] == 6
+    assert first.read_bytes() == second.read_bytes()
+    with first.open(encoding="utf-8-sig", newline="") as handle:
+        assert len(list(csv.DictReader(handle))) == 6

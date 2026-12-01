@@ -152,8 +152,33 @@ def build_seed(out: Path) -> dict:
     return check(records)
 
 
-def export_review(records: list[dict], split: str, out: Path) -> dict:
-    rows = [record for record in records if record.get("split") == split]
+def _stratified_sample(rows: list[dict], sample: int) -> list[dict]:
+    """按（标签, 来源）轮转抽样，兼顾标签与来源覆盖，结果确定。"""
+    groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for record in sorted(
+            rows, key=lambda item: hashlib.sha1(
+                str(item.get("id")).encode("utf-8")).hexdigest()):
+        key = (str(record.get("label")), str(record.get("source")))
+        groups[key].append(record)
+    picked: list[dict] = []
+    while len(picked) < sample:
+        progressed = False
+        for key in sorted(groups):
+            queue = groups[key]
+            if queue and len(picked) < sample:
+                picked.append(queue.pop(0))
+                progressed = True
+        if not progressed:
+            break
+    return sorted(picked, key=lambda item: str(item.get("id")))
+
+
+def export_review(records: list[dict], split: str, out: Path,
+                  sample: int = 0, task: str = "") -> dict:
+    rows = [record for record in records if record.get("split") == split
+            and (not task or record.get("task") == task)]
+    if 0 < sample < len(rows):
+        rows = _stratified_sample(rows, sample)
     out.parent.mkdir(parents=True, exist_ok=True)
     fields = ("id", "task", "language", "domain", "source", "premise",
               "query", "claim", "allowed_labels", "reviewer_label",
@@ -234,6 +259,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--combine", nargs="+", default=[])
     parser.add_argument("--export-review", default="")
     parser.add_argument("--split", default="development")
+    parser.add_argument("--sample", type=int, default=0,
+                        help="人工复核抽样条数；0 表示导出整个 split")
+    parser.add_argument("--task", choices=("verifier", "aligner"),
+                        default=None, help="只导出指定任务")
     parser.add_argument("--out", default="")
     parser.add_argument("--report", default="")
     args = parser.parse_args(argv)
@@ -259,7 +288,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.export_review:
         records = load(Path(args.check or args.out or args.build_seed))
         print(json.dumps(export_review(records, args.split,
-                                       Path(args.export_review)),
+                                       Path(args.export_review),
+                                       sample=args.sample,
+                                       task=args.task or ""),
                          ensure_ascii=False, indent=2))
     if args.report:
         _report(Path(args.report), manifest)

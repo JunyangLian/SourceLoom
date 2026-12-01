@@ -156,6 +156,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cache", default="")
     parser.add_argument("--local-files-only", action="store_true")
     parser.add_argument("--export-onnx", action="store_true")
+    parser.add_argument("--fp32", action="store_true",
+                        help="GPU 上用 fp32 训练（DeBERTa-v3 在 fp16 下可能不稳定）")
+    parser.add_argument("--merge-lora", action="store_true",
+                        help="LoRA 训练后合并为完整模型，便于 km_eval/ONNX")
+    parser.add_argument("--save-steps", type=int, default=0,
+                        help="按步保存/评测；0 表示按 epoch")
+    parser.add_argument("--resume", action="store_true",
+                        help="从 output/checkpoints 最新检查点继续")
     args = parser.parse_args(argv)
 
     import torch
@@ -215,15 +223,17 @@ def main(argv: list[str] | None = None) -> int:
         learning_rate=args.lr,
         num_train_epochs=args.epochs,
         max_steps=args.max_steps,
-        evaluation_strategy="epoch",
-        save_strategy="epoch",
-        load_best_model_at_end=True,
+        evaluation_strategy="steps" if args.save_steps else "epoch",
+        eval_steps=args.save_steps or None,
+        save_strategy="steps" if args.save_steps else "epoch",
+        save_steps=args.save_steps or 500,
+        load_best_model_at_end=not args.save_steps,
         metric_for_best_model="macro_f1",
         greater_is_better=True,
         logging_steps=20,
         save_total_limit=2,
         seed=args.seed,
-        fp16=torch.cuda.is_available(),
+        fp16=torch.cuda.is_available() and not args.fp32,
         report_to=[],
     )
     trainer = Trainer(model=model, args=training_args,
@@ -231,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
                       eval_dataset=Dataset(dev_records),
                       tokenizer=tokenizer, compute_metrics=compute_metrics)
     started = time.perf_counter()
-    trainer.train()
+    trainer.train(resume_from_checkpoint=True if args.resume else None)
     metrics = trainer.evaluate()
     duration = round(time.perf_counter() - started, 1)
     trainer.save_model(str(output))
@@ -244,17 +254,36 @@ def main(argv: list[str] | None = None) -> int:
         "epochs": args.epochs, "batch": args.batch,
         "grad_accum": args.grad_accum, "lr": args.lr,
         "max_length": args.max_length, "max_steps": args.max_steps,
+        "fp32": args.fp32, "save_steps": args.save_steps,
+        "resumed": args.resume,
         "duration_seconds": duration,
         "device": "cuda" if torch.cuda.is_available() else "cpu",
         "torch": torch.__version__,
         "metrics": metrics,
     }
+    if args.mode == "lora" and args.merge_lora:
+        from peft import PeftModel
+
+        del trainer
+        torch.cuda.empty_cache()
+        base = AutoModelForSequenceClassification.from_pretrained(
+            args.model, num_labels=len(order), ignore_mismatched_sizes=True,
+            **load_kwargs)
+        merged = PeftModel.from_pretrained(base, str(output))
+        merged = merged.merge_and_unload()
+        merged_dir = output / "merged"
+        merged.save_pretrained(str(merged_dir))
+        tokenizer.save_pretrained(str(merged_dir))
+        result["merged"] = str(merged_dir)
+        trainer_model = merged
+    else:
+        trainer_model = trainer.model
     if args.export_onnx:
-        if args.mode == "lora":
+        if args.mode == "lora" and not args.merge_lora:
             result["onnx"] = {"status": "skipped",
                               "reason": "先 merge_and_unload 再导出"}
         else:
-            result["onnx"] = _export_onnx(trainer.model, tokenizer,
+            result["onnx"] = _export_onnx(trainer_model, tokenizer,
                                           output, args.max_length)
     (output / "metrics.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")

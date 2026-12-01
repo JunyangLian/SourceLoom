@@ -174,6 +174,16 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - partial/mismatch 只覆盖数字与年份答案，实体类冲突尚未覆盖，五类不均衡；
 - 规则标签只保证“答案是否出现”，不保证语义对齐，需人工抽检后再决定是否扩大规模。
 
+### 3.4 人工冻结测试集准备（待人工标注）
+
+已用 `km_dataset --export-review --sample 300 --task verifier` 导出盲审 CSV：
+`D:/ShiyuanData/evals/km_v0_1/human_gold_review.csv`。
+
+- 抽样：development 中按（标签, 来源）轮转，300 条；
+- 覆盖：multi_nli 154 / zhwiki_deepseek 102 / controlled 44；中文 146 / 英文 154；
+- CSV 不含模型标签，只给 `allowed_labels`；复核后填写 `reviewer_label` 与 `reviewer_note`；
+- 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold。
+
 数据来源计划：
 
 - 公开且许可允许的真实文档（CC BY / CC0 / Apache-2.0 等）；
@@ -193,7 +203,7 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 | 44 条降级开发诊断 | 完成 | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl` |
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,751 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
-| 200–400 专项人工 Gold | 未完成 | SNLI 原始标签不能替代 |
+| 200–400 专项人工 Gold | 部分完成（已导出 300 条盲审 CSV，待人工标注） | `human_gold_review.csv`、3.4 |
 | Aligner 数据 | 部分完成（7,491 条，4 类，rule_verified） | `km_import_qa_aligner.py`、3.3 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | Colab 全参数训练 | 入口已交付；2 步 smoke 通过，正式训练未运行 | `km_train.py`、`km_v0_1_phase_b_colab.md` |

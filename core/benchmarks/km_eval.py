@@ -110,9 +110,10 @@ def run(path: Path, split: str, model_name: str, *, task: str = "verifier",
     }
 
 
-def _report(path: Path, result: dict) -> None:
+def _report(path: Path, result: dict, title: str = "") -> None:
+    heading = title or f"SourceLoom-KM 评测（{result['split']}）"
     lines = [
-        "# SourceLoom-KM 评测（T0 基线）",
+        f"# {heading}",
         "",
         f"- 模型：`{result['model']}`；split：`{result['split']}`；"
         f"样本 {result['rows']}；耗时 {result['duration_seconds']} s；",
@@ -156,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cache", default="D:/ShiyuanData/models")
     parser.add_argument("--json", default="")
     parser.add_argument("--report", default="")
+    parser.add_argument("--title", default="")
     args = parser.parse_args(argv)
     result = run(Path(args.data), args.split, args.model, task=args.task,
                  batch_size=args.batch, max_length=args.max_length,
@@ -166,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         target.write_text(json.dumps(result, ensure_ascii=False, indent=2),
                           encoding="utf-8")
     if args.report:
-        _report(Path(args.report), result)
+        _report(Path(args.report), result, title=args.title)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
