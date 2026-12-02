@@ -1,9 +1,16 @@
 # SourceLoom-KM v0.1 Phase B：Colab 全参数训练说明
 
 > 目的：在 Colab GPU 上跑 Verifier 与 Aligner 的 T1/T2/T3 对照，不在本地伪造训练结果。  
-> 数据：`D:/ShiyuanData/evals/km_v0_1/km_v0_1.jsonl`（14,573 条；verifier 7,084 / aligner 7,489；含公开 NLI 人工标签、中文维基 `llm_verified` 与 CMRC/SQuAD2 规则标签）。  
+> 数据：`km_v0_1_verbpair.jsonl`（15,861 条，T2-p/ins2/T3 主线用）与
+> `km_v0_1.jsonl`（14,573 条；verifier 7,084 / aligner 7,489；含公开 NLI 人工标签、
+> 中文维基 `llm_verified` 与 CMRC/SQuAD2 规则标签）。  
 > 脚本：`core/benchmarks/km_train.py`、`km_eval.py`、`km_dataset.py`。  
 > 可直接在 Colab 打开的入口：`docs/research/km_v0_1_colab_runbook.ipynb`（**尚未执行**）。
+>
+> **2026-12-02 执行顺序（用户决策）**：先完成本地 300 verifier + 250 aligner 人工
+> 标注并按 `docs/benchmarks/km_review_packets_v0_1.md` 导入 Gold，再上 Colab；
+> 本地不再跑训练。Notebook 已同步 ins2、T3(384)、Aligner T3(128)、Gold 评测与
+> 词嵌入 FP16 的现成命令。
 
 ## 一、训练前检查
 

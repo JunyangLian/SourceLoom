@@ -38,6 +38,64 @@
 | verifier | ambiguous, contradicted, insufficient, supported |
 | aligner | constraint_mismatch, direct_support, partial_support, related_only, uncertain |
 
+## 人工标注操作步骤（2026-12-02 起）
+
+### 文件与优先顺序
+
+| 顺序 | 文件 | 行数 | 任务 | 用途 |
+| ---: | --- | ---: | --- | --- |
+| 1 | `frozen_label_adjudication.csv` | 6 | verifier | 裁决 SNLI 冻结集剩余高置信假阳性，决定 95% 精度/Wilson 是否需重算 |
+| 2 | `hotpot_rule_review.csv` | 60 | aligner | 确认“单跳 supporting fact = partial”规则是否成立 |
+| 3 | `human_gold_review_aligner.csv` | 250 | aligner | aligner 人工冻结集（含全部 6 条 partial 与 30 条 mismatch） |
+| 4 | `human_gold_review.csv` | 300 | verifier | verifier 人工冻结集 |
+
+前两个是“规则/标签裁决”包，不直接作为冻结集；后两个才是 200–400 条专项人工
+Gold 的来源。
+
+### 填写规则
+
+- 用 Excel / LibreOffice 打开，UTF-8；**不要增删行、不要改 id 或顺序**；
+- 只填 `reviewer_id`、`reviewer_label`、`reviewer_note` 三列；
+- `reviewer_label` 必须从该行 `allowed_labels` 中选，字符串完全一致（含下划线）；
+  - verifier：`supported` / `contradicted` / `insufficient` / `ambiguous`；
+  - aligner：`direct_support` / `partial_support` / `related_only` /
+    `constraint_mismatch` / `uncertain`；
+- 判断顺序：原文是否直接回答/蕴含 → 是否明确冲突 → 是否只满足部分约束 →
+  否则 related/insufficient；确实无法判定才用 ambiguous/uncertain，并在 note 说明；
+- 不要参考 DeepSeek 预审结果或任何模型输出；包内不含原始标签；
+- 建议两遍：第一遍全量，第二遍只复核 note 非空与稀有类
+  （mismatch / partial / uncertain）。
+
+### 回收与校验（本地 CPU，不需要 GPU）
+
+```bash
+# 1) 两个主包：结构、盲化、与 train 重叠审计（预期 ok=true, exit=0）
+python -m benchmarks.km_dataset \
+  --check D:/ShiyuanData/evals/km_v0_1/km_v0_1_clean.jsonl \
+  --check-review D:/ShiyuanData/evals/km_v0_1/human_gold_review.csv \
+                 D:/ShiyuanData/evals/km_v0_1/human_gold_review_aligner.csv \
+  --review-report D:/ShiyuanData/evals/km_v0_1/review_check_main.md
+
+# 2) 导入为 frozen_test + human_verified（verifier / aligner 分开）
+python -m benchmarks.km_dataset \
+  --check D:/ShiyuanData/evals/km_v0_1/km_v0_1_clean.jsonl \
+  --import-review <filled.csv> \
+  --review-out D:/ShiyuanData/evals/km_v0_1/km_gold_<task>.jsonl \
+  --split frozen_test
+```
+
+- 导入只接受合法标签；空标签/未知 id 会计入 skipped，**主包必须 skipped=0**；
+- 6 条裁决包本身就是 frozen_test：`--check-review` 会报 `not_development:6`，
+  这是预期；只要 `unknown_ids`/`duplicate_ids` 为 0 即可，导入后**不要直接覆盖
+  原 frozen**，先看裁决结果，再决定是否更新那 6 条并重算 Wilson；
+- Hotpot 包是诊断包：其中 `hotpot_5a83a7e15542992ef85e2347` 已不在当前 Hotpot
+  数据文件中（历史导出），对 `hotpot_packet_union.jsonl` 检查会报 1 条 unknown；
+  它只用于判断 partial 规则，不进入 Gold，导入时 skipped=1 可接受；
+- 导入后用 `km_eval --data <gold.jsonl> --split frozen_test` 与
+  `km_precision_eval` 重跑门禁；Gold 文件与 dev 用
+  `km_dataset --combine <dev.jsonl> <gold.jsonl> --out <combined.jsonl>` 合并后
+  才能做 dev→frozen 阈值迁移。
+
 ## 说明
 
 - 隐藏标签分布只用于审计抽样覆盖，不能展示给标注者；
