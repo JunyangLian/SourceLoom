@@ -75,3 +75,18 @@ def test_texts_and_metrics():
     assert metrics["accuracy"] == 0.75
     assert len(metrics["confusion"]) == 2
     assert set(metrics["labels"]) == {"supported", "contradicted"}
+
+
+def test_metrics_report_macro_with_and_without_empty_classes():
+    metrics = km_train._metrics([0, 1], [0, 1],
+                                ["supported", "contradicted", "ambiguous"])
+    assert metrics["macro_f1"] == pytest.approx(0.6667, abs=1e-4)
+    assert metrics["macro_f1_present"] == 1.0
+
+
+def test_length_bucket_sampler_covers_all_indices():
+    sampler = km_train.LengthBucketSampler([10, 100, 11, 101, 12, 102],
+                                           mega_batch=2, seed=7)
+    indices = list(sampler)
+    assert sorted(indices) == list(range(6))
+    assert len(indices) == len(sampler) == 6

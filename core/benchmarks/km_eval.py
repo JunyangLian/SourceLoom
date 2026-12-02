@@ -127,18 +127,20 @@ def _report(path: Path, result: dict, title: str = "") -> None:
         "",
         "## 总体",
         "",
-        "| Accuracy | Macro-F1 |",
-        "| ---: | ---: |",
-        f"| {result['overall']['accuracy']} | {result['overall']['macro_f1']} |",
+        "| Accuracy | Macro-F1（固定类） | Macro-F1（有样本类） |",
+        "| ---: | ---: | ---: |",
+        f"| {result['overall']['accuracy']} | {result['overall']['macro_f1']} | "
+        f"{result['overall'].get('macro_f1_present', '-')} |",
         "",
         "## 按领域",
         "",
-        "| 领域 | Accuracy | Macro-F1 |",
-        "| --- | ---: | ---: |",
+        "| 领域 | Accuracy | Macro-F1（固定类） | Macro-F1（有样本类） |",
+        "| --- | ---: | ---: | ---: |",
     ]
     for domain, metrics in result["domains"].items():
         lines.append(f"| {domain} | {metrics['accuracy']} | "
-                     f"{metrics['macro_f1']} |")
+                     f"{metrics['macro_f1']} | "
+                     f"{metrics.get('macro_f1_present', '-')} |")
     lines.extend(["", "## 混淆矩阵", ""])
     for domain, metrics in result["domains"].items():
         lines.append(f"**{domain}**（标签顺序：{metrics['labels']}）")

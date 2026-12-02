@@ -23,6 +23,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
+import torch
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -96,9 +98,13 @@ def _metrics(labels: list[int], preds: list[int],
         per_class.append({"label": order[index], "precision": round(precision, 4),
                           "recall": round(recall, 4), "f1": round(f1, 4)})
         f1_scores.append(f1)
+    present = [index for index in range(size) if sum(confusion[index]) > 0]
+    macro_present = (sum(f1_scores[index] for index in present) / len(present)
+                     if present else 0.0)
     return {
         "accuracy": round(correct / len(labels), 4) if labels else None,
         "macro_f1": round(sum(f1_scores) / size, 4),
+        "macro_f1_present": round(macro_present, 4),
         "per_class": per_class,
         "confusion": confusion,
         "labels": order,
@@ -130,28 +136,67 @@ def _lora(model, *, r: int = 8, alpha: int = 16):
     return get_peft_model(model, config)
 
 
+class LengthBucketSampler(torch.utils.data.Sampler):
+    """按 token 长度分桶的采样器；只在单卡训练使用。
+
+    先把样本按长度排序，切成 mega-batch 后打乱 mega-batch 顺序，再在每个
+    mega-batch 内打乱。这样同一 batch 内长度接近，减少 padding。
+    """
+
+    def __init__(self, lengths: list[int], mega_batch: int, seed: int = 0):
+        import torch
+
+        self.lengths = torch.tensor(lengths, dtype=torch.long)
+        self.mega_batch = max(1, mega_batch)
+        self.seed = seed
+        self.calls = 0
+
+    def __iter__(self):
+        import torch
+
+        generator = torch.Generator()
+        generator.manual_seed(self.seed + self.calls)
+        self.calls += 1
+        order = torch.argsort(self.lengths)
+        chunks = [order[start:start + self.mega_batch]
+                  for start in range(0, len(order), self.mega_batch)]
+        for index in torch.randperm(len(chunks), generator=generator).tolist():
+            chunk = chunks[index]
+            yield from chunk[torch.randperm(len(chunk),
+                                            generator=generator)].tolist()
+
+    def __len__(self) -> int:
+        return len(self.lengths)
+
+
 def _export_onnx(model, tokenizer, output: Path, max_length: int) -> dict:
     import torch
 
     sample = tokenizer("示例原文。", "示例陈述。", truncation=True,
                        max_length=32, return_tensors="pt")
+    device = next(model.parameters()).device
+    sample = {key: value.to(device) for key, value in sample.items()}
     target = output / "model.onnx"
-    torch.onnx.export(
-        model,
-        (sample["input_ids"], sample["attention_mask"],
-         sample.get("token_type_ids", torch.zeros_like(sample["input_ids"]))),
-        str(target),
-        input_names=["input_ids", "attention_mask", "token_type_ids"],
-        output_names=["logits"],
-        dynamic_axes={
+    kwargs = {
+        "input_names": ["input_ids", "attention_mask", "token_type_ids"],
+        "output_names": ["logits"],
+        "dynamic_axes": {
             "input_ids": {0: "batch", 1: "sequence"},
             "attention_mask": {0: "batch", 1: "sequence"},
             "token_type_ids": {0: "batch", 1: "sequence"},
             "logits": {0: "batch"},
         },
-        opset_version=17,
-        do_constant_folding=True,
-    )
+        "opset_version": 17,
+        "do_constant_folding": True,
+    }
+    inputs = (sample["input_ids"], sample["attention_mask"],
+              sample.get("token_type_ids",
+                         torch.zeros_like(sample["input_ids"])))
+    try:
+        # torch>=2.5 的 dynamo 导出需要 onnxscript；旧式导出更稳定
+        torch.onnx.export(model, inputs, str(target), dynamo=False, **kwargs)
+    except TypeError:
+        torch.onnx.export(model, inputs, str(target), **kwargs)
     return {"path": str(target), "bytes": target.stat().st_size}
 
 
@@ -198,6 +243,11 @@ def main(argv: list[str] | None = None) -> int:
                                            "adamw_bnb_8bit"),
                         default="adamw_torch",
                         help="优化器；4GB 显存可用 adafactor")
+    parser.add_argument("--logging-steps", type=int, default=20)
+    parser.add_argument("--dataloader-workers", type=int, default=2)
+    parser.add_argument("--length-bucket", action="store_true",
+                        help="单卡按长度分桶采样，减少 padding（不要与 DDP 同用）")
+    parser.add_argument("--max-grad-norm", type=float, default=1.0)
     args = parser.parse_args(argv)
 
     import torch
@@ -218,10 +268,11 @@ def main(argv: list[str] | None = None) -> int:
     load_kwargs = {"local_files_only": args.local_files_only}
     if args.cache:
         load_kwargs["cache_dir"] = args.cache
+    model_kwargs = {**load_kwargs, "torch_dtype": torch.float32}
     tokenizer = AutoTokenizer.from_pretrained(args.model, **load_kwargs)
     model = AutoModelForSequenceClassification.from_pretrained(
         args.model, num_labels=len(order), ignore_mismatched_sizes=True,
-        **load_kwargs)
+        **model_kwargs)
     if args.mode == "freeze":
         _freeze_encoder(model)
     elif args.mode == "lora":
@@ -230,8 +281,16 @@ def main(argv: list[str] | None = None) -> int:
     output.mkdir(parents=True, exist_ok=True)
 
     class Dataset(torch.utils.data.Dataset):
-        def __init__(self, records):
+        def __init__(self, records, with_lengths: bool = False):
             self.records = records
+            self.lengths = None
+            if with_lengths:
+                self.lengths = []
+                for record in records:
+                    text_a, text_b = _texts(record, args.task)
+                    self.lengths.append(len(tokenizer(
+                        text_a, text_b, truncation=True,
+                        max_length=args.max_length)["input_ids"]))
 
         def __len__(self):
             return len(self.records)
@@ -261,15 +320,17 @@ def main(argv: list[str] | None = None) -> int:
         eval_steps=args.save_steps or None,
         save_strategy="steps" if args.save_steps else "epoch",
         save_steps=args.save_steps or 500,
-        load_best_model_at_end=not args.save_steps,
+        load_best_model_at_end=True,
         metric_for_best_model="macro_f1",
         greater_is_better=True,
-        logging_steps=20,
+        logging_steps=args.logging_steps,
         save_total_limit=2,
         seed=args.seed,
         fp16=torch.cuda.is_available() and not args.fp32,
         gradient_checkpointing=args.gradient_checkpointing,
         optim=args.optim,
+        max_grad_norm=args.max_grad_norm,
+        dataloader_num_workers=args.dataloader_workers,
         report_to=[],
     )
     weights = None
@@ -291,11 +352,25 @@ def main(argv: list[str] | None = None) -> int:
             num_samples=len(values), replacement=True,
             generator=torch.Generator().manual_seed(args.seed))
 
+    if args.length_bucket and sampler is not None:
+        raise ValueError("--length-bucket 与 --sampler-boost 不能同时使用")
+    if args.length_bucket and torch.distributed.is_initialized():
+        raise ValueError("--length-bucket 只支持单卡")
+    train_dataset = Dataset(train_records, with_lengths=args.length_bucket)
+    dev_dataset = Dataset(dev_records)
+    length_sampler = None
+    if args.length_bucket:
+        length_sampler = LengthBucketSampler(
+            train_dataset.lengths, mega_batch=args.batch * 50,
+            seed=args.seed)
+
     class KmTrainer(Trainer):
-        def __init__(self, *args, loss_weights=None, train_sampler=None, **kwargs):
+        def __init__(self, *args, loss_weights=None, train_sampler=None,
+                     length_sampler=None, **kwargs):
             super().__init__(*args, **kwargs)
             self.loss_weights = loss_weights
             self.train_sampler = train_sampler
+            self.length_sampler = length_sampler
 
         def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
             if self.loss_weights is None:
@@ -310,23 +385,25 @@ def main(argv: list[str] | None = None) -> int:
             return (loss, outputs) if return_outputs else loss
 
         def _get_train_sampler(self):
+            if self.length_sampler is not None:
+                return self.length_sampler
             if self.train_sampler is not None:
                 return self.train_sampler
             return super()._get_train_sampler()
 
     trainer = KmTrainer(model=model, args=training_args,
-                        train_dataset=Dataset(train_records),
-                        eval_dataset=Dataset(dev_records),
+                        train_dataset=train_dataset,
+                        eval_dataset=dev_dataset,
                         tokenizer=tokenizer, compute_metrics=compute_metrics,
-                        loss_weights=weights, train_sampler=sampler)
+                        loss_weights=weights, train_sampler=sampler,
+                        length_sampler=length_sampler)
     started = time.perf_counter()
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     trainer.train(resume_from_checkpoint=True if args.resume else None)
     metrics = trainer.evaluate()
     duration = round(time.perf_counter() - started, 1)
-    trainer.save_model(str(output))
-    tokenizer.save_pretrained(str(output))
+    is_main = trainer.is_world_process_zero()
 
     result = {
         "task": args.task, "mode": args.mode, "model": args.model,
@@ -335,12 +412,18 @@ def main(argv: list[str] | None = None) -> int:
         "epochs": args.epochs, "batch": args.batch,
         "grad_accum": args.grad_accum, "lr": args.lr,
         "max_length": args.max_length, "max_steps": args.max_steps,
-        "fp32": args.fp32, "save_steps": args.save_steps,
+        "fp32": args.fp32, "load_dtype": "float32",
+        "save_steps": args.save_steps,
         "resumed": args.resume,
+        "world_size": trainer.args.world_size,
         "class_weights": None if weights is None else weights.tolist(),
         "weight_cap": args.weight_cap,
         "sampler_boost": {"label": args.sampler_boost_label,
                           "factor": args.sampler_boost_factor},
+        "length_bucket": args.length_bucket,
+        "logging_steps": args.logging_steps,
+        "dataloader_workers": args.dataloader_workers,
+        "max_grad_norm": args.max_grad_norm,
         "duration_seconds": duration,
         "gradient_checkpointing": args.gradient_checkpointing,
         "optim": args.optim,
@@ -348,35 +431,61 @@ def main(argv: list[str] | None = None) -> int:
                            if torch.cuda.is_available() else None),
         "device": "cuda" if torch.cuda.is_available() else "cpu",
         "torch": torch.__version__,
+        "best_checkpoint": trainer.state.best_model_checkpoint,
+        "global_step": trainer.state.global_step,
         "metrics": metrics,
+        "onnx": {"status": "skipped" if not args.export_onnx else "pending"},
     }
-    if args.mode == "lora" and args.merge_lora:
-        from peft import PeftModel
 
-        del trainer
-        torch.cuda.empty_cache()
-        base = AutoModelForSequenceClassification.from_pretrained(
-            args.model, num_labels=len(order), ignore_mismatched_sizes=True,
-            **load_kwargs)
-        merged = PeftModel.from_pretrained(base, str(output))
-        merged = merged.merge_and_unload()
-        merged_dir = output / "merged"
-        merged.save_pretrained(str(merged_dir))
-        tokenizer.save_pretrained(str(merged_dir))
-        result["merged"] = str(merged_dir)
-        trainer_model = merged
-    else:
-        trainer_model = trainer.model
-    if args.export_onnx:
+    if is_main:
+        trainer.save_model(str(output))
+        tokenizer.save_pretrained(str(output))
+        (output / "trainer_log.json").write_text(
+            json.dumps(trainer.state.log_history, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+        # 先落盘训练指标；ONNX 失败不能触发重复训练
+        (output / "metrics.json").write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    trainer_model = trainer.model
+    if args.mode == "lora" and args.merge_lora:
+        if is_main:
+            from peft import PeftModel
+
+            del trainer
+            torch.cuda.empty_cache()
+            base = AutoModelForSequenceClassification.from_pretrained(
+                args.model, num_labels=len(order),
+                ignore_mismatched_sizes=True, **model_kwargs)
+            merged = PeftModel.from_pretrained(base, str(output))
+            merged = merged.merge_and_unload()
+            merged_dir = output / "merged"
+            merged.save_pretrained(str(merged_dir))
+            tokenizer.save_pretrained(str(merged_dir))
+            result["merged"] = str(merged_dir)
+            trainer_model = merged
+            (output / "metrics.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+
+    if args.export_onnx and is_main:
         if args.mode == "lora" and not args.merge_lora:
             result["onnx"] = {"status": "skipped",
                               "reason": "先 merge_and_unload 再导出"}
         else:
-            result["onnx"] = _export_onnx(trainer_model, tokenizer,
-                                          output, args.max_length)
-    (output / "metrics.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+            try:
+                result["onnx"] = _export_onnx(trainer_model, tokenizer,
+                                              output, args.max_length)
+            except Exception as exc:  # noqa: BLE001
+                result["onnx"] = {"status": "failed",
+                                  "error": f"{type(exc).__name__}: {exc}"[:300]}
+                print(f"ONNX 导出失败（训练已完成，不重训）: {exc}",
+                      file=sys.stderr)
+        (output / "metrics.json").write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if is_main:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 

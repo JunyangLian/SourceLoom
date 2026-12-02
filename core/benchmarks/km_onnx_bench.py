@@ -90,22 +90,26 @@ def _export(model, tokenizer, output: Path, max_length: int) -> dict:
     target = output / "model_fp32.onnx"
     sample = tokenizer("示例原文。", "示例陈述。", truncation=True,
                        max_length=32, return_tensors="pt")
-    torch.onnx.export(
-        model,
-        (sample["input_ids"], sample["attention_mask"],
-         sample.get("token_type_ids", torch.zeros_like(sample["input_ids"]))),
-        str(target),
-        input_names=["input_ids", "attention_mask", "token_type_ids"],
-        output_names=["logits"],
-        dynamic_axes={
+    device = next(model.parameters()).device
+    sample = {key: value.to(device) for key, value in sample.items()}
+    inputs = (sample["input_ids"], sample["attention_mask"],
+              sample.get("token_type_ids", torch.zeros_like(sample["input_ids"])))
+    kwargs = {
+        "input_names": ["input_ids", "attention_mask", "token_type_ids"],
+        "output_names": ["logits"],
+        "dynamic_axes": {
             "input_ids": {0: "batch", 1: "sequence"},
             "attention_mask": {0: "batch", 1: "sequence"},
             "token_type_ids": {0: "batch", 1: "sequence"},
             "logits": {0: "batch"},
         },
-        opset_version=17,
-        do_constant_folding=True,
-    )
+        "opset_version": 17,
+        "do_constant_folding": True,
+    }
+    try:
+        torch.onnx.export(model, inputs, str(target), dynamo=False, **kwargs)
+    except TypeError:
+        torch.onnx.export(model, inputs, str(target), **kwargs)
     return {"path": str(target), "bytes": target.stat().st_size}
 
 
