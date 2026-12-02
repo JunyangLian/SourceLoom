@@ -54,6 +54,14 @@ def test_class_weights_and_cap():
     assert km_train.class_weights(counts, ["a", "b", "c"])[2] == pytest.approx(10 / 3)
 
 
+def test_sampling_weights_boost_one_label():
+    labels = ["a"] * 8 + ["b"] * 2
+    assert km_train.sampling_weights(labels) == [1.0] * 10
+    values = km_train.sampling_weights(labels, boost_label="b", factor=3.0)
+    assert values[:8] == [1.0] * 8
+    assert values[8:] == [3.0, 3.0]
+
+
 def test_texts_and_metrics():
     verifier = _record()
     assert km_train._texts(verifier, "verifier") == ("原文 70 个。", "共 70 个。")

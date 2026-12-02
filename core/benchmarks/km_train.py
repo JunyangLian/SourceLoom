@@ -68,6 +68,14 @@ def class_weights(counts: Counter, labels: list[str],
     return values
 
 
+def sampling_weights(labels: list[str], boost_label: str = "",
+                     factor: float = 1.0) -> list[float]:
+    """自然频率采样权重；对 boost_label 乘 factor，用于提高稀有类出现频率。"""
+    if not boost_label or factor <= 1.0:
+        return [1.0 for _ in labels]
+    return [factor if label == boost_label else 1.0 for label in labels]
+
+
 def _metrics(labels: list[int], preds: list[int],
              order: list[str]) -> dict:
     size = len(order)
@@ -180,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="按训练集逆频率加权损失，缓解类别不均衡")
     parser.add_argument("--weight-cap", type=float, default=0.0,
                         help="类别权重上限；0 表示不截断（建议 20–50 抑制单例类别）")
+    parser.add_argument("--sampler-boost-label", default="",
+                        help="提高该标签的采样频率（如 constraint_mismatch）")
+    parser.add_argument("--sampler-boost-factor", type=float, default=1.0,
+                        help="采样频率倍数；<=1 表示不启用")
     parser.add_argument("--gradient-checkpointing", action="store_true",
                         help="梯度检查点，降低显存（慢一些）")
     parser.add_argument("--optim", choices=("adamw_torch", "adafactor",
@@ -266,21 +278,47 @@ def main(argv: list[str] | None = None) -> int:
         weights = torch.tensor(
             class_weights(counts, order, cap=args.weight_cap),
             dtype=torch.float32)
+    sampler = None
+    if args.sampler_boost_label and args.sampler_boost_factor > 1.0:
+        from torch.utils.data import WeightedRandomSampler
 
-    class WeightedTrainer(Trainer):
+        values = sampling_weights(
+            [record["label"] for record in train_records],
+            boost_label=args.sampler_boost_label,
+            factor=args.sampler_boost_factor)
+        sampler = WeightedRandomSampler(
+            torch.tensor(values, dtype=torch.double),
+            num_samples=len(values), replacement=True,
+            generator=torch.Generator().manual_seed(args.seed))
+
+    class KmTrainer(Trainer):
+        def __init__(self, *args, loss_weights=None, train_sampler=None, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.loss_weights = loss_weights
+            self.train_sampler = train_sampler
+
         def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
-            labels = inputs.pop("labels")
-            outputs = model(**inputs)
-            loss = torch.nn.functional.cross_entropy(
-                outputs.logits.float(), labels,
-                weight=weights.to(outputs.logits.device))
+            if self.loss_weights is None:
+                outputs = model(**inputs)
+                loss = outputs.loss
+            else:
+                labels = inputs.pop("labels")
+                outputs = model(**inputs)
+                loss = torch.nn.functional.cross_entropy(
+                    outputs.logits.float(), labels,
+                    weight=self.loss_weights.to(outputs.logits.device))
             return (loss, outputs) if return_outputs else loss
 
-    trainer_cls = WeightedTrainer if weights is not None else Trainer
-    trainer = trainer_cls(model=model, args=training_args,
-                          train_dataset=Dataset(train_records),
-                          eval_dataset=Dataset(dev_records),
-                          tokenizer=tokenizer, compute_metrics=compute_metrics)
+        def _get_train_sampler(self):
+            if self.train_sampler is not None:
+                return self.train_sampler
+            return super()._get_train_sampler()
+
+    trainer = KmTrainer(model=model, args=training_args,
+                        train_dataset=Dataset(train_records),
+                        eval_dataset=Dataset(dev_records),
+                        tokenizer=tokenizer, compute_metrics=compute_metrics,
+                        loss_weights=weights, train_sampler=sampler)
     started = time.perf_counter()
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
@@ -301,6 +339,8 @@ def main(argv: list[str] | None = None) -> int:
         "resumed": args.resume,
         "class_weights": None if weights is None else weights.tolist(),
         "weight_cap": args.weight_cap,
+        "sampler_boost": {"label": args.sampler_boost_label,
+                          "factor": args.sampler_boost_factor},
         "duration_seconds": duration,
         "gradient_checkpointing": args.gradient_checkpointing,
         "optim": args.optim,

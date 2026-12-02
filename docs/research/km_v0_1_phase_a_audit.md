@@ -184,7 +184,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
   在人工 Gold 前这些 partial 标签不可用于训练或验收；
 - mismatch 本身是双峰的：9 次 aligner 训练中 5 次 F1 0.64–0.69、4 次 0–0.065；
   去掉 partial（v6）、截断类别权重（v7）和 2 epoch（v8）都没有消除双峰
-  （§5.20–§5.22）。mismatch 需要更多样本或新的损失/采样，不能靠删/留 partial 解决。
+  （§5.20–§5.22）。mismatch 需要更多样本或新的采样方式，不能靠删/留 partial 解决；
+- boost 2 + 类别权重（§5.23）在 3/3 seed 上都学到 mismatch（F1 0.568–0.676），
+  是研究稳定化配方；但精度仅 0.42–0.57，仍不能作为生产指标。
 
 ### 3.4 人工冻结测试集准备（待人工标注）
 
@@ -372,7 +374,7 @@ comparison 1,487）构造“部分支持”：
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
-| Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 8 条实为 direct；mismatch 双峰：9 次训练 5 次 F1 0.64–0.69、4 次 0–0.065；去 partial、weight-cap、2 epoch 均未消除；uncertain 0；250 条盲审已备；Hotpot 4,767 条 partial 诊断负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19–5.21 |
+| Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 8 条实为 direct；mismatch 双峰：9 次训练 5 次 F1 0.64–0.69、4 次 0–0.065；boost 2 + 类别权重 3/3 seed 学到 mismatch 0.568–0.676，作为研究稳定化配方；uncertain 0；250 条盲审已备；Hotpot 4,767 条 partial 诊断负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19–5.23 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 内存可行（3.62GB）但约 13 s/step、25 h/epoch，本地未跑完 | 5.1、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
@@ -1094,8 +1096,9 @@ insufficient 1.501 / ambiguous 1,740.75），1 epoch、耗时 2,018 s。
 - 因此当前 aligner 只能作为**研究基线**：direct/related 可参考，mismatch 必须报告
   多 seed 分布（0 / 0.66 / 0.69），partial 指标不可用；
 - 已试 `--weight-cap 20`：3 个 seed 里仍有 1 个 mismatch 接近崩溃（0.0645），
-  cap 不是修复（§5.21），2 epoch 也没修复（§5.22）；剩余方向是增加年份/数值冲突
-  hard negatives、focal / 类别均衡采样或 seed 集成；在这些完成前不进入生产；
+  cap 不是修复（§5.21），2 epoch 也没修复（§5.22）；boost 2 采样已消除崩溃
+  （§5.23），但 mismatch 精度仍只有 0.42–0.57，需要更多 hard negatives/人工 Gold
+  提升精度；在这些完成前不进入生产；
 - 这也修正了 §5.1 的“mismatch 0.656–0.677”说法：那只是两次未崩溃的 seed；
 - 指标：`km_a2np_metrics.json`、`km_a2np_s2_metrics.json`、
   `km_a2c_s2_metrics.json`、`km_a2c_s3_metrics.json`；
@@ -1126,9 +1129,9 @@ insufficient 1.501 / ambiguous 1,740.75），1 epoch、耗时 2,018 s。
 - cap 不是有效修复：它既没有稳定 mismatch，也没有稳定提升 Acc/Macro（v7 seed2
   Acc 0.8096 低于 v3 seed2 0.8367）。极端权重不是主因；
 - 结论：不把 `--weight-cap` 作为默认配方；保留该参数供后续实验。2 epoch 也已试过
-  （§5.22），mismatch 仍为 0；要解决双峰，下一步应增加年份/数值冲突 hard negatives、
-  改用 focal / 类别均衡采样，或使用 seed 集成；在这些完成前，aligner 的 mismatch
-  只能报告多 seed 分布，不能报单次 F1；
+  （§5.22），mismatch 仍为 0；boost 2 采样（§5.23）已消除双峰（3/3 seed），
+  但精度仍只有 0.42–0.57；下一步应增加年份/数值冲突 hard negatives 或人工 Gold
+  提升精度；在这些完成前，aligner 的 mismatch 只能报告多 seed 分布，不能报单次 F1；
 - 代码：`core/benchmarks/km_train.py` 的 `class_weights` 与 `--weight-cap`，
   测试 `tests/test_km_train.py::test_class_weights_and_cap`；
 - 指标：`km_a2cap_s1_metrics.json`、`km_a2cap_s2_metrics.json`、
@@ -1146,12 +1149,48 @@ insufficient 1.501 / ambiguous 1,740.75），1 epoch、耗时 2,018 s。
 - 多跑一个 epoch 把 direct / related 各提高约 3–4 个点，但 mismatch 仍完全不预测；
 - 说明 mismatch 不是“训练不够”，继续加 epoch 只会强化 direct/related 的主导地位；
   Macro-F1 反而因 mismatch/partial/uncertain 全 0 而下降；
-- 结合 §5.20/§5.21：partial 移除、权重截断、2 epoch 都未消除双峰。要解决 mismatch
-  必须从数据/损失入手（更多年份/数值冲突 hard negatives、focal/类别均衡采样、或独立
-  mismatch 头），而不是继续调 epoch；
+- 结合 §5.20/§5.21：partial 移除、权重截断、2 epoch 都未消除双峰；boost 2 采样
+  可以消除崩溃（§5.23），但精度仍只有 0.42–0.57。要提升精度必须从数据入手
+  （更多年份/数值冲突 hard negatives、人工 Gold 或独立 mismatch 头），而不是继续
+  调 epoch；
 - 因此 v3 1 epoch 仍作为 direct/related 的研究基线；mismatch 指标必须报多 seed
   分布（0–0.69），不能报单次结果；
 - 指标：`km_a2e2_metrics.json`。
+
+### 5.23 Mismatch 稀有类采样加权：3/3 seed 不再崩溃
+
+类别权重只改变“抽到 mismatch 时”的损失权重，但 batch 2 下多数 step 根本抽不到
+mismatch（152/6,003 ≈ 2.5%）。新增 `--sampler-boost-label` /
+`--sampler-boost-factor`：用 `WeightedRandomSampler` 提高指定标签的采样频率，
+其余样本保持自然频率。纯函数 `sampling_weights(labels, boost_label, factor)`。
+
+| 配置 | seed | Acc | Macro-F1 | mismatch P | mismatch R | mismatch F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| v3 基线 | 1 | 0.8439 | 0.4710 | 0.6452 | 0.6667 | 0.6557 |
+| v3 基线 | 2 | 0.8367 | 0.4722 | 0.6286 | 0.7333 | 0.6769 |
+| v3 基线 | 3 | 0.8367 | 0.3387 | 0.0000 | 0.0000 | 0.0000 |
+| boost 5 + 类别权重 | 1 | 0.7649 | 0.4286 | 0.4500 | 0.9000 | 0.6000 |
+| boost 5 + 类别权重 | 2 | 0.7940 | 0.4382 | 0.4355 | 0.9000 | 0.5870 |
+| boost 5（无类别权重） | 1 | 0.7913 | 0.4349 | 0.4219 | 0.9000 | 0.5745 |
+| boost 5（无类别权重） | 2 | 0.7412 | 0.4161 | 0.4308 | 0.9333 | 0.5895 |
+| **boost 2 + 类别权重** | 1 | 0.8327 | 0.4510 | 0.4154 | 0.9000 | 0.5684 |
+| **boost 2 + 类别权重** | 2 | 0.8191 | 0.4649 | 0.5682 | 0.8333 | 0.6757 |
+| **boost 2 + 类别权重** | 3 | 0.8266 | 0.4494 | 0.4386 | 0.8333 | 0.5747 |
+
+- boost 5 的 4 次（含/不含类别权重）全部学到 mismatch，boost 2 的 3 次也全部学到；
+  这是目前唯一消除了“0 / 0.66”双峰的干预；
+- boost 5 过度预测 mismatch（P 0.42–0.45，R 0.90–0.93），direct/related 被压到
+  0.72–0.81，Acc 掉 4–9 个点；去掉类别权重并没有解决过预测，说明主因是采样频率；
+- **boost 2 + 类别权重**是目前的折中点：3 个 seed 的 mismatch F1 为
+  0.568 / 0.676 / 0.575（均值 0.606，方差远小于 v3 的 0 / 0.656 / 0.677），
+  Acc 0.819–0.833，仅比 v3 低约 1 个点；代价是 mismatch 精度仍只有 0.42–0.57；
+- 结论：把 boost 2 + 类别权重作为 aligner 的**研究稳定化配方**（不是生产配方）；
+  仍需 3+ seed、更多 mismatch dev（当前仅 30 条）和人工 Gold 才能确认；
+  boost 5 只用于证明频率不足是崩溃主因，不采纳；
+- 代码：`km_train.sampling_weights`、`--sampler-boost-label`、
+  `--sampler-boost-factor`；测试 `test_km_train.py::test_sampling_weights_boost_one_label`；
+- 指标：`km_a2boost_s1/s2_metrics.json`、`km_a2boost5nw_s1/s2_metrics.json`、
+  `km_a2boost2_s1/s2/s3_metrics.json`。
 
 ## 六、风险
 
@@ -1200,7 +1239,9 @@ LLM 抽检发现 30 条 rule partial 中 8 条实为 direct（一致率 0.667）
 0.65，说明 partial 指标首先受标签噪声污染，不能归因于模型能力；去掉 partial 的
 v6 也是 0 / 0.6944，weight-cap 20 的 v7 仍有 0.0645 崩溃，2 epoch 的 v8 仍为 0；
 9 次训练 5 次正常、4 次崩溃，证明 mismatch 双峰不是 partial、极端权重或轮数造成的，
-而是 152 条 mismatch 样本下的训练不稳定；
+而是 152 条 mismatch 样本下的训练不稳定；boost 2 + 类别权重在 3/3 seed 上都学到
+mismatch（F1 0.568–0.676，均值 0.606），把双峰变成可复现区间，但精度仍只有
+0.42–0.57，不能作为生产指标；
 用 HotpotQA 构造的 4,767 条干净 partial 在 v3 上全部判错，混入训练后 canonical dev
 降到 0.7988/0.3282（全量）或 0.8076/0.3285（500 条），mismatch F1 均归零；
 旧 qid 切分下的 0.7093/0.2901、0.8069/0.4526 含 145 条 dev 文本泄漏，已作废；
