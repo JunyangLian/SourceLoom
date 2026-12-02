@@ -1472,6 +1472,55 @@ related→direct 3、related→uncertain 2、direct→partial 3、direct→relat
   原始逐条结果在
   `D:/ShiyuanData/evals/km_v0_1/packet_{verifier,aligner,adjudication,hotpot}_llm_audit.jsonl`。
 
+### 5.30 SNLI 冻结集的 LLM 预审（500 条，标签噪声估计）
+
+冻结集是 95% 精度门禁的唯一 500 条参照，必须知道它本身的标签质量。用同一 DeepSeek
+Flash 流程对全部 500 条 blind 复核（只发 premise + claim），结果 `llm_verified`：
+
+| 隐藏标签 | 抽样 | 一致 | 一致率 |
+| --- | ---: | ---: | ---: |
+| supported | 174 | 151 | 0.8678 |
+| contradicted | 164 | 97 | **0.5915** |
+| insufficient | 162 | 154 | 0.9506 |
+
+未返回 2 条（`000225`、`000342`）；总体一致率 0.804。主要混淆：
+
+| 规则 → LLM | 数量 |
+| --- | ---: |
+| contradicted → insufficient | **67** |
+| supported → insufficient | 21 |
+| supported → ambiguous | 2 |
+| insufficient → supported | 4 |
+| insufficient → contradicted | 2 |
+
+抽样看 contradicted→insufficient 的前几条：
+
+| id | premise → claim | 问题 |
+| --- | --- | --- |
+| 000005 | 笑着的绿头巾女人 → “The woman has been shot.” | 原文完全没提枪击，不是“矛盾”而是“不足以判断” |
+| 000008 | 老人拿包裹在广告前摆姿势 → “A man walks by an ad.” | 原文未说走过，属不充分 |
+| 000014 | 路虎驶过河流 → “A sedan is stuck in the middle of a river.” | 车型/状态均未出现，属不充分 |
+| 000015 | 男子在舞台弹电吉他 → “A man playing banjo on the floor.” | 乐器/地点不同，但原文未排除，属不充分 |
+
+这正是 SNLI 的 contradiction 与 SourceLoom `contradicted` 的定义差异：SNLI 把
+“not entailed”也记为 contradiction，而 SourceLoom 要求“与原文明确冲突”。
+后果：
+
+- 4 类 verifier 在 SNLI 上学习 contradicted/insufficient 边界时，会看到大量
+  “不充分”被标成“矛盾”的样本，这与真实业务的标签定义不一致；
+- 但 95% 精度门禁以 `supported` 为正类，主要受 supported 侧标签影响；
+  supported 的一致率 0.8678，21/174 被判 insufficient，说明仍有约 12% 的
+  参照正例可争议；
+- 用 LLM 参照做敏感性检查（**不是 Gold**）：T3 在 dev 0.97 的 123 条接受中，
+  金标精度 0.9593，但按 LLM 参照只有 0.9106（7 条金标 supported 被 LLM 判
+  insufficient）；ins2 seed1 的 107 条接受中，金标 0.9813、LLM 参照 0.9346。
+  标签不确定性足以把点估计拉低 2–5 个点；
+- Wilson 95% 区间只覆盖抽样误差，不覆盖标签误差；因此现有 0.953–0.981 的
+  点估计不能证明“真实精度 ≥0.95”，人工 Gold 仍是必要条件；
+- LLM 参照偏保守（67 条 contradicted→insufficient），不能用来改写冻结标签；
+  报告 `docs/benchmarks/km_frozen_llm_audit_v0_1.md`，逐条结果
+  `D:/ShiyuanData/evals/km_v0_1/frozen_llm_audit.jsonl`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -1507,7 +1556,9 @@ related→direct 3、related→uncertain 2、direct→partial 3、direct→relat
 
 Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 5,675），aligner 7,489 条
 （train 6,003 / dev 1,486），中文覆盖 6,798 条；本地 T1/T2 verifier 已完成，dev 提升到
-0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的；
+0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的
+（SNLI 的 contradiction 把“not entailed”也算矛盾，与 SourceLoom 定义不一致：
+LLM 预审一致率仅 0.804、contradicted 仅 0.592，§5.30）；
 全量 T3（128 长度、1 epoch、19.2 分钟）frozen 0.8220 / Macro-F1 0.6145，dev 0.97 迁移
 P 0.9593 / R 0.6782（Wilson 0.9084），没有超过 T2-p/ins2，192+ 长度仍需 Colab；
 95% 精度门禁下，T2 在 frozen 的 in-sample 召回只有 0.684，dev 阈值迁移后精度跌到 0.931；
@@ -1567,7 +1618,7 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 | --- | --- | --- | --- |
 | 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签；LLM 预审一致率仅 0.8633 / 0.908（`llm_verified`，非 Gold，§5.29） | 未验证 |
 | 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255（§5.28） | 点估计部分满足、统计未证明 |
-| 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
+| 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项，LLM 预审一致率仅 0.804、contradicted 0.592，§5.30），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；0.5 阈值 P：T0 0.653、T2-p 0.649、T3 0.643；95% 精度召回 0.080 / 0.343 / 0.003（T3 在 128 长度下塌缩为 supported） | 不满足 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
 | 真实语料泛化 | 不明显回退 | Gold Atom 53 对：T2 0.6038 / R 0.087（把同句判 contradicted），零样本 0.8868；T2-p 与 ins2 均为 Acc 1.0 / R 1.0，说明逐字对照修复了该回退，但测试对由规则变异构造、无独立陈述正例、非人工 Gold | 部分满足（证据弱） |
