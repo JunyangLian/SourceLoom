@@ -222,7 +222,10 @@ verifier 与 aligner 各一份：
   0.8633（supported 0.8374 / contradicted 0.8571 / insufficient 0.9412），
   aligner 包 250 条 0.908（direct 0.963 / related 0.8208 / mismatch 1.0 /
   partial 1.0），分歧条目与解释见 §5.29；人工回收时应优先复核这些条目，
-  但预审结果不能写入 `reviewer_label`，也不能替代人工 Gold。
+  但预审结果不能写入 `reviewer_label`，也不能替代人工 Gold；
+- 6 条冻结标签裁决包的 LLM 预审：4 条维持 insufficient，`000360/000362`
+  （“little people” vs “children”）被判 supported，与模型犯同一个过度蕴含错误，
+  因此这两条只能由人工裁决（§5.29）。
 
 ### 3.5 域外测试集许可证审计
 
@@ -1448,6 +1451,16 @@ related→direct 3、related→uncertain 2、direct→partial 3、direct→relat
 **30 条 mismatch 与 6 条 partial 全部一致**，说明包内 mismatch 标签本身是可读的；
 此前 mismatch 训练双峰更可能是采样/优化不稳定，而不是这 30 条标签噪声。
 
+另外两个小包：
+
+- **冻结标签裁决包（6 条）**：4 条 insufficient 一致；`000360/000362`
+  （“little people” vs “children”）被 LLM 判为 supported，与微调模型犯的是同一个
+  过度蕴含错误。说明 LLM 无法裁决这两条，必须人工；也解释了为什么不能用 LLM
+  预审去“修正”冻结标签。
+- **Hotpot 规则核验包（60 条中 59 条可在 Hotpot 数据中匹配）**：单跳 supporting fact
+  的 partial 规则一致率 0.8305（49/59），7 条被判 related、2 条 direct、1 条 mismatch；
+  规则方向大致成立但不精确，与 §3.7 的“partial 构念不一致导致负迁移”结论一致。
+
 结论与限制：
 
 - 一致率不是准确率，LLM 复核偏保守（把 supported/contradicted 降为 insufficient）；
@@ -1455,9 +1468,9 @@ related→direct 3、related→uncertain 2、direct→partial 3、direct→relat
 - verifier 包若直接用机器预审转冻结集，会有约 13.7% 分歧；aligner 约 9.2%，
   集中在 related；因此**不能**用 LLM 预审替代人工 Gold；
 - 人工回收时应优先复核上述分歧条目；包内隐藏标签分布、盲化格式不变；
-- 报告：`docs/benchmarks/km_packet_verifier_llm_audit_v0_1.md`、
-  `km_packet_aligner_llm_audit_v0_1.md`；原始逐条结果在
-  `D:/ShiyuanData/evals/km_v0_1/packet_{verifier,aligner}_llm_audit.jsonl`。
+- 报告：`docs/benchmarks/km_packet_{verifier,aligner,adjudication,hotpot}_llm_audit_v0_1.md`；
+  原始逐条结果在
+  `D:/ShiyuanData/evals/km_v0_1/packet_{verifier,aligner,adjudication,hotpot}_llm_audit.jsonl`。
 
 ## 六、风险
 

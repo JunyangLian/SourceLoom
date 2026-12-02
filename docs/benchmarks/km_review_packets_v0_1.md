@@ -67,9 +67,12 @@
 | --- | ---: | ---: | --- |
 | verifier | 300 | 0.8633 | supported→insufficient 20、contradicted→insufficient 17、insufficient→supported 2 |
 | aligner | 250 | 0.908 | related→mismatch 8（squad_v2）、related→partial 6、related→direct 3、related→uncertain 2；30 条 mismatch 与 6 条 partial 全部一致 |
+| 冻结标签裁决 | 6 | 0.6667 | 4 条 insufficient 一致；000360/000362 被判 supported，与模型同错（LLM 无法裁决） |
+| Hotpot 规则核验 | 59 | 0.8305 | partial→related 7、direct 2、mismatch 1（规则不精确） |
 
-- 预审结果保存在 `D:/ShiyuanData/evals/km_v0_1/packet_{verifier,aligner}_llm_audit.jsonl`，
-  报告见 `km_packet_verifier_llm_audit_v0_1.md`、`km_packet_aligner_llm_audit_v0_1.md`；
+- 预审结果保存在 `D:/ShiyuanData/evals/km_v0_1/packet_{verifier,aligner,adjudication,hotpot}_llm_audit.jsonl`，
+  报告见 `km_packet_verifier_llm_audit_v0_1.md`、`km_packet_aligner_llm_audit_v0_1.md`、
+  `km_packet_adjudication_llm_audit_v0_1.md`、`km_packet_hotpot_llm_audit_v0_1.md`；
 - 一致率不是准确率，LLM 对“是否强到可判支持/反驳”偏保守；分歧条目才是人工应优先
   裁决的对象；
 - **不得**把预审结果写入 `reviewer_label` 或转成 frozen_test；人工 Gold 仍是唯一门禁。
