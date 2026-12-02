@@ -1243,11 +1243,35 @@ Wilson 95% 置信区间。脚本 `core/benchmarks/km_ensemble_eval.py`。
   仍 <0.95；0.97 时 0.9811 / 0.5977，下界 0.9338；
 - 原因：frozen 只有 500 条，接受约 120 条；即使 100/100 全对，Wilson 下界也只有
   0.963。要让下界过 0.95，需要约 120 条接受且 0 错，或更大的冻结集；
+- 剩余的错不是标签噪声，而是高置信的过度蕴含（§5.26），无法靠阈值剔除；
 - 结论：max 集成是当前最好的“点估计过线”方案，但**没有统计证明**；不能把 0.9531
   当作生产达标。后续所有门禁必须同时报告 Wilson 下界；人工冻结集若只有 200–400 条，
   也需要保证接受样本数足够；
 - 代码：`km_ensemble_eval.py`、`tests/test_km_ensemble_eval.py`；报告
   `docs/benchmarks/km_ensemble_gate_v0_1.md`。
+
+### 5.26 95% 门禁剩余的假阳性：过度蕴含
+
+把 T0 在阈值 0.9561、max 集成在 0.9683 的 frozen 假阳性逐条导出，全部是 SNLI 的
+`insufficient`（neutral）被高置信判成 supported：
+
+| id | premise | claim | T0 / T2-p | 问题 |
+| --- | --- | --- | ---: | --- |
+| 000123 | An old woman watches a man look down at some balls | An elderly female is stalking a male | 0.958 / 0.985 | “stalking” 原文未出现 |
+| 000215 | This child is on the library steps | The child is on the steps inside the library | 0.959 / 0.985 | “inside” 原文未出现 |
+| 000308 | Group of people wearing black shirts riding in an open top vehicle | Froends ride in an open top vehicle together | 0.949 / 0.972 | “friends” 原文未出现 |
+| 000351 | People are on an escalator waiting ... | The people are going up on the escalator | 0.913 / 0.976 | 方向未说明 |
+| 000360 | A birthday party for many little people to enjoy | Children enjoying a birthday party | 0.994 / 0.998 | “little people” 是否等于 children 有歧义 |
+| 000362 | A birthday party for many little people to enjoy | Children at a birthday party | 0.993 / 0.998 | 同上 |
+
+- 这些不是标签噪声，而是模型**过度蕴含**：claim 补了原文没有的细节（stalking /
+  inside / friends / 方向），或把歧义表述当成等价；
+- 两个 0.99 的 case（000360/000362）无法靠提高阈值剔除：dev 目标 0.98 时 frozen
+  接受数直接为 0，说明真阳性也在同一区间，阈值无法分离；
+- 这也解释了 Wilson 下界为什么过不了 0.95：剩下的错误是高置信的语义错误，不是
+  阈值校准问题；
+- 要缩小这个缺口，需要“欠指定/过度概括”型 hard negatives（人工或高质量生成），
+  而不是继续调阈值或加同分布样本；当前 95% 门禁仍不满足。
 
 ## 六、风险
 
@@ -1335,7 +1359,7 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 | 门禁项 | 要求 | 当前证据 | 结论 |
 | --- | --- | --- | --- |
 | 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签 | 未验证 |
-| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，但 Wilson 下界仅 0.9015；dev 0.96 时 0.9828 / 0.6552、下界 0.9393 | 不满足（未统计证明） |
+| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，但 Wilson 下界仅 0.9015；dev 0.96 时 0.9828 / 0.6552、下界 0.9393；剩余假阳性均为过度蕴含（§5.26），阈值无法剔除 | 不满足（未统计证明） |
 | 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；T0 0.5 P 0.653、T2-p 0.649，95% 精度召回 0.080 / 0.343 | 不满足 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
