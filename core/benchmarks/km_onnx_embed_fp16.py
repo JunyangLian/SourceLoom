@@ -132,11 +132,10 @@ def _report(path: Path, result: dict) -> None:
 
 
 def run(model_dir: str, data: Path, *, split: str, task: str, limit: int,
-        max_length: int, output: Path) -> dict:
+        max_length: int, output: Path,
+        cache: str = "D:/ShiyuanData/models") -> dict:
     import onnx
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
-
-    cache = "D:/ShiyuanData/models"
     records = [record for record in km_dataset.load(data)
                if record.get("split") == split and record.get("task") == task]
     records = km_onnx_bench._sample(records, limit)
@@ -199,11 +198,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True)
     parser.add_argument("--json", default="")
     parser.add_argument("--report", default="")
+    parser.add_argument("--cache", default="D:/ShiyuanData/models",
+                        help="HF cache 目录；Kaggle/Colab 上改成可写路径")
     args = parser.parse_args(argv)
 
     result = run(args.model, Path(args.data), split=args.split,
                  task=args.task, limit=args.limit,
-                 max_length=args.max_length, output=Path(args.output))
+                 max_length=args.max_length, output=Path(args.output),
+                 cache=args.cache)
     if args.json:
         path = Path(args.json)
         path.parent.mkdir(parents=True, exist_ok=True)

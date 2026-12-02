@@ -6,6 +6,8 @@
 > 中文维基 `llm_verified` 与 CMRC/SQuAD2 规则标签）。  
 > 脚本：`core/benchmarks/km_train.py`、`km_eval.py`、`km_dataset.py`。  
 > 可直接在 Colab 打开的入口：`docs/research/km_v0_1_colab_runbook.ipynb`（**尚未执行**）。
+> Kaggle T4 ×2 入口：`docs/research/km_v0_1_kaggle_runbook.ipynb`（单卡优先；
+> 自动定位 `/kaggle/input/` 私有 Dataset、校验 SHA256、分阶段 checkpoint/续训/日志）。
 >
 > **2026-12-02 执行顺序（用户决策）**：人工 Gold 已回收（300 verifier / 250 aligner，
 > `km_gold_verifier.jsonl`、`km_gold_aligner.jsonl`，`human_verified`），可直接上传

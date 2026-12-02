@@ -253,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
                         default="D:/ShiyuanData/models/km_t2_onnx")
     parser.add_argument("--json", default="D:/ShiyuanData/evals/km_v0_1/t2_onnx.json")
     parser.add_argument("--report", default="")
+    parser.add_argument("--cache", default="D:/ShiyuanData/models",
+                        help="HF cache 目录；Kaggle/Colab 上改成可写路径")
     args = parser.parse_args(argv)
 
     import torch
@@ -265,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     if not records:
         print("没有可评测数据", file=sys.stderr)
         return 2
-    cache = "D:/ShiyuanData/models"
+    cache = args.cache
     tokenizer = AutoTokenizer.from_pretrained(
         args.model, cache_dir=cache, local_files_only=True)
     model = AutoModelForSequenceClassification.from_pretrained(
