@@ -37,6 +37,16 @@ def test_payload_truncates_and_keeps_id():
     assert payload["claim"] == "b" * 50
 
 
+def test_load_ids_supports_csv_and_plain_lines(tmp_path):
+    csv_path = tmp_path / "packet.csv"
+    csv_path.write_text("id,task,language\nA1,verifier,zh\nA2,aligner,en\n",
+                        encoding="utf-8")
+    plain_path = tmp_path / "ids.txt"
+    plain_path.write_text("B1\nB2\n", encoding="utf-8")
+    assert audit.load_ids(csv_path) == {"A1", "A2"}
+    assert audit.load_ids(plain_path) == {"B1", "B2"}
+
+
 def test_summarize_counts_confusion_and_missing():
     rows = [
         {"id": "1", "gold": "partial_support", "llm": "partial_support"},

@@ -217,7 +217,12 @@ verifier 与 aligner 各一份：
   只接受合法标签，写入 `human_verified`，空标签/未知 id 计入 skipped；
 - 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold；
 - 2026-12-02 复核状态：三份 CSV 均未填写，`reviewer_label` 全空；
-  `shiyuan.embedded.status()` 为 `not_configured`、`production_ready=False`。
+  `shiyuan.embedded.status()` 为 `not_configured`、`production_ready=False`；
+- 2026-12-02 LLM 预审（`llm_verified`，非 Gold）：verifier 包 300 条一致率
+  0.8633（supported 0.8374 / contradicted 0.8571 / insufficient 0.9412），
+  aligner 包 250 条 0.908（direct 0.963 / related 0.8208 / mismatch 1.0 /
+  partial 1.0），分歧条目与解释见 §5.29；人工回收时应优先复核这些条目，
+  但预审结果不能写入 `reviewer_label`，也不能替代人工 Gold。
 
 ### 3.5 域外测试集许可证审计
 
@@ -1397,6 +1402,63 @@ dev 0.97 阈值下 frozen 的 5 个假阳性（全部 SNLI，均为 `insufficien
   报告 `docs/benchmarks/km_t3_full128_{frozen,precision,ensemble,advisory,ood}_v0_1.md`、
   `km_t3_full128_precision_ood_v0_1.md`。
 
+### 5.29 人工盲审包的 LLM 预审（300 + 250，非 Gold）
+
+在人工回收前，用 DeepSeek Flash 对已导出的盲审包做独立预审：只发送 premise + claim
+（verifier）或 query + claim（aligner），不发送隐藏标签；结果为 `llm_verified`，
+**不能转为 frozen_test，也不改任何门禁**。目的只是估计包内标签噪声、给人工标注
+排出重点复核条目。
+
+Verifier 包（300 条，总体一致率 **0.8633**）：
+
+| 隐藏标签 | 抽样 | 一致 | 一致率 |
+| --- | ---: | ---: | ---: |
+| supported | 123 | 103 | 0.8374 |
+| contradicted | 126 | 108 | 0.8571 |
+| insufficient | 51 | 48 | 0.9412 |
+
+| 来源 | 条数 | 一致 | 一致率 |
+| --- | ---: | ---: | ---: |
+| multi_nli | 154 | 129 | 0.838 |
+| zhwiki_deepseek | 102 | 92 | 0.902 |
+| independent_claims_v0_7 | 44 | 38 | 0.864 |
+
+主要分歧：supported→insufficient 20（multi_nli 12、zhwiki 8）、
+contradicted→insufficient 17（multi_nli 10、独立 claim 6、zhwiki 1）、
+insufficient→supported 2、contradicted→supported 1、insufficient→ambiguous 1。
+44 条独立 claim 中 6 条 contradicted 被 LLM 判为 insufficient，与此前抽检
+（23 条中 5 条）方向一致，进一步说明“只改一个事实”的负例标签过强。
+
+Aligner 包（250 条，总体一致率 **0.908**）：
+
+| 隐藏标签 | 抽样 | 一致 | 一致率 |
+| --- | ---: | ---: | ---: |
+| direct_support | 108 | 104 | 0.963 |
+| related_only | 106 | 87 | 0.8208 |
+| constraint_mismatch | 30 | 30 | 1.0 |
+| partial_support | 6 | 6 | 1.0 |
+
+| 来源 | 条数 | 一致 | 一致率 |
+| --- | ---: | ---: | ---: |
+| cmrc2018 | 138 | 130 | 0.942 |
+| squad_v2 | 112 | 97 | 0.866 |
+
+主要分歧：related_only→constraint_mismatch 8（全部 squad_v2）、related→partial 6、
+related→direct 3、related→uncertain 2、direct→partial 3、direct→related 1。
+**30 条 mismatch 与 6 条 partial 全部一致**，说明包内 mismatch 标签本身是可读的；
+此前 mismatch 训练双峰更可能是采样/优化不稳定，而不是这 30 条标签噪声。
+
+结论与限制：
+
+- 一致率不是准确率，LLM 复核偏保守（把 supported/contradicted 降为 insufficient）；
+  但分歧集中在“是否强到可判支持/反驳”，恰好是人工最需要裁决的部分；
+- verifier 包若直接用机器预审转冻结集，会有约 13.7% 分歧；aligner 约 9.2%，
+  集中在 related；因此**不能**用 LLM 预审替代人工 Gold；
+- 人工回收时应优先复核上述分歧条目；包内隐藏标签分布、盲化格式不变；
+- 报告：`docs/benchmarks/km_packet_verifier_llm_audit_v0_1.md`、
+  `km_packet_aligner_llm_audit_v0_1.md`；原始逐条结果在
+  `D:/ShiyuanData/evals/km_v0_1/packet_{verifier,aligner}_llm_audit.jsonl`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -1490,7 +1552,7 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 
 | 门禁项 | 要求 | 当前证据 | 结论 |
 | --- | --- | --- | --- |
-| 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签 | 未验证 |
+| 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签；LLM 预审一致率仅 0.8633 / 0.908（`llm_verified`，非 Gold，§5.29） | 未验证 |
 | 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255（§5.28） | 点估计部分满足、统计未证明 |
 | 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；0.5 阈值 P：T0 0.653、T2-p 0.649、T3 0.643；95% 精度召回 0.080 / 0.343 / 0.003（T3 在 128 长度下塌缩为 supported） | 不满足 |

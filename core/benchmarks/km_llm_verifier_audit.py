@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 
 from benchmarks import km_dataset  # noqa: E402
 from benchmarks.km_llm_aligner_audit import (  # noqa: E402
-    _report, review_all, sample_by_label, summarize)
+    _report, load_ids, review_all, sample_by_label, summarize)
 
 PROMPT = """你是严格的证据核验员。给定“原文”和“陈述”，判断陈述与原文的关系：
 - supported：原文直接蕴含陈述；同义改写、合理的上下位表述可判支持；
@@ -53,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="premise/claim 截断长度")
     parser.add_argument("--report-only", action="store_true",
                         help="只读取已有 --out，重新生成汇总与报告")
+    parser.add_argument("--ids-file", default="",
+                        help="只复核该文件列出的 id（复核 CSV 首列或逐行 id）")
+    parser.add_argument("--title", default="Verifier 规则标签 LLM 抽检")
     args = parser.parse_args(argv)
 
     if args.report_only:
@@ -67,14 +70,19 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         records = [record for record in km_dataset.load(Path(args.data))
                    if record.get("task") == args.task
-                   and (not args.provenance
+                   and (args.ids_file or not args.provenance
                         or record.get("provenance") == args.provenance)]
         limits = {"supported": args.supported,
                   "contradicted": args.contradicted,
                   "insufficient": args.insufficient,
                   "ambiguous": args.ambiguous}
-        sample = sample_by_label(records, limits, seed=args.seed,
-                                 labels=LABELS)
+        if args.ids_file:
+            wanted = load_ids(Path(args.ids_file))
+            sample = [record for record in records
+                      if record["id"] in wanted]
+        else:
+            sample = sample_by_label(records, limits, seed=args.seed,
+                                     labels=LABELS)
         results, errors = review_all(
             sample, base_url=args.base_url, api_key=api_key, model=args.model,
             batch_size=args.batch, workers=args.workers,
@@ -102,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.report:
         _report(Path(args.report), rows, summary, args.model,
-                title="Verifier 规则标签 LLM 抽检", labels=LABELS,
+                title=args.title, labels=LABELS,
                 focus_label=None, fields_hint="premise + claim",
                 text_fields=("premise", "claim"))
     print(json.dumps(summary, ensure_ascii=False, indent=2))

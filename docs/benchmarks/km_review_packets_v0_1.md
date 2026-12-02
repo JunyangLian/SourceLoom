@@ -58,6 +58,22 @@
 - 这 6 条 partial 与 60 条 Hotpot 规则样本的标注结果，将用于决定 partial 标签是否
   保留；在回收前，aligner 的 partial 指标不作为质量结论。
 
+## LLM 预审（2026-12-02，`llm_verified`，非 Gold）
+
+在人工填写前，用 DeepSeek Flash 对两个主包做了盲化预审（只发 premise/query + claim，
+不发隐藏标签），用于估计包内标签噪声并为人工排出重点复核条目：
+
+| 包 | 条数 | 总体一致率 | 主要分歧 |
+| --- | ---: | ---: | --- |
+| verifier | 300 | 0.8633 | supported→insufficient 20、contradicted→insufficient 17、insufficient→supported 2 |
+| aligner | 250 | 0.908 | related→mismatch 8（squad_v2）、related→partial 6、related→direct 3、related→uncertain 2；30 条 mismatch 与 6 条 partial 全部一致 |
+
+- 预审结果保存在 `D:/ShiyuanData/evals/km_v0_1/packet_{verifier,aligner}_llm_audit.jsonl`，
+  报告见 `km_packet_verifier_llm_audit_v0_1.md`、`km_packet_aligner_llm_audit_v0_1.md`；
+- 一致率不是准确率，LLM 对“是否强到可判支持/反驳”偏保守；分歧条目才是人工应优先
+  裁决的对象；
+- **不得**把预审结果写入 `reviewer_label` 或转成 frozen_test；人工 Gold 仍是唯一门禁。
+
 ## frozen_label_adjudication.csv（6 条）
 
 - 用途：裁决 T0/ins2 在 SNLI 冻结集上仅剩的 6 个高置信假阳性（如

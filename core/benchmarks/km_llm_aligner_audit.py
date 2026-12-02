@@ -12,6 +12,7 @@ DeepSeek Flash 的 reasoning tokens 计入 max_tokens：实测 6 条一批会把
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import random
 import sys
@@ -39,6 +40,18 @@ PROMPT = """你是 SourceLoom 知识对齐标注员。给定“查询”和“�
 """
 LABELS = ("direct_support", "partial_support", "related_only",
           "constraint_mismatch", "uncertain")
+
+
+def load_ids(path: Path) -> set[str]:
+    """读取待复核 id：支持复核 CSV（首列 id）或逐行 id。"""
+    text = path.read_text(encoding="utf-8-sig")
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return set()
+    if lines[0].lower().startswith("id,"):
+        return {str(row["id"]).strip() for row in csv.DictReader(lines)
+                if row.get("id")}
+    return {line.split(",")[0].strip() for line in lines}
 
 
 def sample_by_label(records: list[dict], limits: dict[str, int], *,
@@ -267,6 +280,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=20261202)
     parser.add_argument("--report-only", action="store_true",
                         help="只读取已有 --out，重新生成汇总与报告，不再调用模型")
+    parser.add_argument("--ids-file", default="",
+                        help="只复核该文件列出的 id（复核 CSV 首列或逐行 id）")
+    parser.add_argument("--title", default="Aligner 规则标签 LLM 抽检")
     args = parser.parse_args(argv)
 
     if args.report_only:
@@ -285,7 +301,12 @@ def main(argv: list[str] | None = None) -> int:
                   "constraint_mismatch": args.mismatch,
                   "related_only": args.related,
                   "direct_support": args.direct}
-        sample = sample_by_label(records, limits, seed=args.seed)
+        if args.ids_file:
+            wanted = load_ids(Path(args.ids_file))
+            sample = [record for record in records
+                      if record["id"] in wanted]
+        else:
+            sample = sample_by_label(records, limits, seed=args.seed)
         results, errors = review_all(sample, base_url=args.base_url,
                                      api_key=api_key, model=args.model,
                                      batch_size=args.batch,
@@ -309,7 +330,8 @@ def main(argv: list[str] | None = None) -> int:
         summary = summarize(rows)
 
     if args.report:
-        _report(Path(args.report), rows, summary, args.model)
+        _report(Path(args.report), rows, summary, args.model,
+                title=args.title)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 
