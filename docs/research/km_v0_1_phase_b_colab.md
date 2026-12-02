@@ -200,6 +200,34 @@ related>mismatch 0.7692 / 0.5769。整体优于原 LTR，但 mismatch 排序方�
 不能稳定超过 aligner v3 的 0.7692，暂不采纳为生产重排器；
 `balance` 模式会压低多数对，不要使用。仍缺人工 Gold 与 aligner 冻结集。
 
+### 6.4 ins2：Insufficient 2× 采样（当前最佳点估计配方）
+
+T2-p 的 frozen 阈值迁移精度是 0.9424 / 0.9459，过不了 0.95。把 insufficient 的采样
+频率提高 2 倍（不加类别权重），其余超参与 T2-p 相同：
+
+```bash
+python -m benchmarks.km_train --task verifier --mode lora \
+  --train /content/km_v0_1_verbpair.jsonl --dev /content/km_v0_1_verbpair.jsonl \
+  --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
+  --output /content/km_ins2 --epochs 1 --batch 1 --grad-accum 16 \
+  --lr 2e-4 --max-length 192 --seed 20261201 \
+  --sampler-boost-label insufficient --sampler-boost-factor 2 \
+  --fp32 --merge-lora
+```
+
+本地 3 seed 结果（dev 调阈值 → frozen）：
+
+| dev 目标 | seed1 | seed2 | seed3 | 说明 |
+| ---: | ---: | ---: | ---: | --- |
+| 0.95 | 0.9549 / 0.7299 | 0.9500 / 0.7644 | 0.9342 / 0.8161 | 2/3 过点估计 |
+| 0.97 | 0.9813 / 0.6034 | 0.9821 / 0.6322 | 0.9752 / 0.6782 | 3/3 过点估计 |
+
+- 推荐在 Colab 上按 **dev 0.97** 选阈值，再报告 frozen 的 P/R 与 Wilson 下界；
+- Wilson 下界目前只有 0.929–0.937，每个 seed 仍有 2–3 个高置信过度蕴含错误，
+  **不能宣称统计上达到 95%**；
+- 离线/无网环境合并 LoRA 时加 `--local-files-only`，并设置
+  `HF_HUB_OFFLINE=1`，否则 `PeftModel.from_pretrained` 会反复重试下载 base model。
+
 ### 7. 训练后评测
 
 ```bash
@@ -213,6 +241,35 @@ python -m benchmarks.km_eval \
 
 `km_eval` 会按模型 `id2label` 自动映射 3 类/4 类头。
 
+95% 精度门禁不能只看 `km_eval` 的 Accuracy。用 `km_precision_eval` 做 PR 扫描与
+dev→frozen 阈值迁移，并用 `--rows-out` 留下逐行 `label/prob/pred` 供失败案例复盘：
+
+```bash
+python -m benchmarks.km_precision_eval \
+  --data /content/km_v0_1_verbpair.jsonl --model /content/km_t3 \
+  --splits development,frozen_test \
+  --rows-out /content/t3_rows.jsonl \
+  --json /content/precision_t3.json --report /content/precision_t3.md
+```
+
+零样本 T0 也要生成一份同数据、同 split 的 `--rows-out`，才能做集成：
+
+```bash
+python -m benchmarks.km_precision_eval \
+  --data /content/km_v0_1_verbpair.jsonl \
+  --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
+  --splits development,frozen_test \
+  --rows-out /content/t0_rows.jsonl --json /content/precision_t0.json
+python -m benchmarks.km_ensemble_eval \
+  --t0-rows /content/t0_rows.jsonl --t2p-rows /content/t3_rows.jsonl \
+  --target 0.95 --json /content/ensemble.json --report /content/ensemble.md
+```
+
+`km_ensemble_eval` 在 development 上按策略（`t0/t2p/min/max/avg`）选阈值，
+再报告 frozen 的 P/R 与 Wilson 95% 下界。本地经验：`max` 的点估计能到
+0.9531/0.7011，但 Wilson 下界只有 0.9015，因此**点估计过线不等于统计证明**
+（见 `km_ensemble_gate_v0_1.md`）。
+
 ## 三、必须记录
 
 - 模型、数据 SHA256、超参数、种子、设备、步数、耗时；
@@ -220,6 +277,7 @@ python -m benchmarks.km_eval \
 - 失败案例与阈值校准（只在 dev 调）；
 - 跨 split 40 字 shingle 泄漏检查（`km_leak_check`），以及剔除重叠后的复核；
 - 95% 精度门禁：`km_precision_eval` 的 PR 扫描、dev→frozen 阈值迁移与精度余量；
+- **精度点估计 + Wilson 95% 下界同时报告**；下界未过 0.95 时不得写“达到 95%”；
 - ONNX 体积、CPU P50/P95、RSS；INT8 必须单独验证，不能沿用 v0.7 结论。
 
 ## 四、本地 smoke test（已完成）
@@ -232,16 +290,30 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
 - 本地已完成 verifier T1/T2（RTX 3050 Ti 4GB）：T1 dev 0.8812/0.6443、frozen 0.818/0.611；
   T2 dev 0.9153/0.6741、frozen 0.81/0.605；T3 内存可行（3.62 GB）但约 13 s/step、
   25 h/epoch，仍需 Colab；
-- 本地 aligner v3（query–claim + 年份冲突标签 + 类别加权）在 4 类上可用
-  （dev 0.8439/0.4710，mismatch F1 0.6557），partial 仍为 0、uncertain 未生成，
-  需补样本并在 Colab 重训；
+- **T3 pilot（1,999 条、1 epoch、LoRA vs 全参数）**：LoRA dev 0.8680 / frozen 0.8280，
+  全参数 dev 0.8537 / frozen 0.8160；同数据同步数下全参数没有收益，说明数据量
+  比训练模式更关键，Colab 上跑 T3 前应先扩数据；
+- T2-p 等量逐字/近复制对照（1,288 条增强，644/644）：dev 0.9153/0.6735、
+  frozen 0.814/0.6078，独立 claim 0.5 阈值 P 0.7407/R 0.9524；两 seed 的 dev→frozen
+  精度迁移只有 0.9424 / 0.9459，**未过 0.95**；
+- **ins2（insufficient 2× 采样）三 seed**：dev 0.95 时 frozen 0.9549/0.9500/0.9342
+  （2/3 过点估计），dev 0.97 时 0.9813/0.9821/0.9752（3/3 过点估计）；
+  Wilson 下界仅 0.929–0.937，仍有 2–3 个高置信过度蕴含错误，**不能宣称统计达标**；
+- 本地 aligner v3（query–claim + 年份冲突 + 类别加权）dev 0.8439/0.4710、
+  mismatch F1 0.6557，但 9 次训练里 4 次 mismatch F1 为 0–0.065，呈双峰；
+  去掉 partial（v6）、截断类别权重（v7）、2 epoch（v8）均未消除双峰；
+  boost 2 + 类别权重在 3/3 seed 上都学到 mismatch（F1 0.568–0.676），
+  但精度仅 0.42–0.57，是研究稳定化配方而非生产指标；
+- 困难负样本负迁移：HotpotQA 干净切分（train 3,764 / dev 1,003）与 131 条数值冲突
+  增强都让 mismatch 精度/总体 Acc 下降（数值冲突 P 0.36、Acc 0.749–0.789），
+  继续扩大规则变体不是解法，需要人工冲突样本或显式约束输入；
+- LTR（pairwise boost）两个 seed：pairwise 0.9402/0.9273、NDCG@3 0.9841/0.9824，
+  related>mismatch 仅 0.7692/0.5769，方差大，不采纳为生产重排器；
 - 数据：verifier 7,084（英文 NLI 5,000 human + 中文维基 2,040 llm + 44 诊断），
-  aligner 7,489（CMRC2018/SQuAD2 规则标签，partial/mismatch 偏少）；
-- T2-p 等量逐字/近复制对照已训练（1,288 条增强，644/644）：dev 0.9153/0.6735、
-  frozen 0.814/0.6078，独立 claim 0.5 阈值 P 0.7407/R 0.9524；采纳为后续研究基线，
-  仍不是生产模型；
+  aligner 7,489（CMRC2018/SQuAD2 规则标签，partial/mismatch 偏少）；LLM 抽检
+  30 条 rule partial 有 8 条实为 direct（一致率 0.667），partial 标签不可用于训练/验收；
 - MiniLM 蒸馏（verifier，teacher=T2）：dev 0.8174/0.5766、frozen 0.622/0.4437；
-  aligner 蒸馏单独训练与记录，不复用 verifier 指标；
+  aligner 蒸馏类别加权后 Macro-F1 0.4789，partial 仍为 0；
 - ONNX 复核：动态 INT8 可生成（102.5 MB）但 Acc 0.5133、静态 QDQ 0.35，
   确认量化的瓶颈是权重量化误差而不是内存；
 - aligner 无 frozen_test，最终验收仍缺人工 Gold；
