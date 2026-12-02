@@ -187,6 +187,8 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
   （§5.20–§5.22）。mismatch 需要更多样本或新的采样方式，不能靠删/留 partial 解决；
 - boost 2 + 类别权重（§5.23）在 3/3 seed 上都学到 mismatch（F1 0.568–0.676），
   是研究稳定化配方；但精度仅 0.42–0.57，仍不能作为生产指标；
+- 全参数 T3（§5.32）两个 seed 的 mismatch F1 为 **0.7714 / 0.8276**、无崩溃，
+  是目前最好的研究配方；但第三 seed 因显存分页中止，且仍缺人工冻结集；
 - 再叠加 131 条数值冲突 hard negatives 反而把精度压到 0.36、Acc 降到
   0.749–0.789（§5.24），说明继续扩大规则变体不是解法。
 
@@ -398,6 +400,7 @@ comparison 1,487）构造“部分支持”：
 | 阶段 | 状态 | 证据 |
 | --- | --- | --- |
 | B T3 全参数 | 本地全量 128 长度 1 epoch 完成（19.2 min，frozen 0.8220，dev 0.97 迁移 P 0.9593 / R 0.6782，Wilson 0.9084）；192 长度分页中止；384/多 epoch 与 QAT 仍需 Colab | 5.28、`km_v0_1_phase_b_colab.md` |
+| B Aligner T3 全参数 | 2 seed 完成（mismatch F1 0.7714 / 0.8276，无崩溃；partial/uncertain 仍 0）；第三 seed 因显存分页中止 | 5.32 |
 | C 困难负样本 | 失败（随机段落与最大重叠两轮，teacher 误判率 2.5% / 3.0%） | 5.5、5.11 |
 | C 排序学习 | 完成（boost 两 seed pairwise 0.9273/0.9402，mismatch 0.577/0.769，不稳定，不采纳） | 5.6 |
 | C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
@@ -1553,6 +1556,34 @@ INT8 全图量化崩溃后，换一个只压缩词嵌入表的路径：MiniLM 10
   `km_minilm_embedfp16_frozen_v0_1.md`；JSON 在
   `D:/ShiyuanData/evals/km_v0_1/minilm_embedfp16{,_frozen}.json`。
 
+### 5.32 Aligner T3 全参数：mismatch 不再双峰（2 seed，2026-12-02）
+
+配置：mDeBERTa 全参数，train 6,003 / dev 1,486，1 epoch、batch 2×8、lr 2e-5、
+max_length 128、fp16 + Adafactor + 梯度检查点 + 类别权重，
+seed 20261201 / 20261202，各约 11 分钟（660.7 s / 715.4 s）。
+
+| seed | dev Acc | Macro-F1 | direct F1 | related F1 | mismatch P / R / F1 | cmrc mismatch F1 | squad mismatch F1 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.8863 | 0.5106 | 0.8886 | 0.8930 | 0.6750 / 0.9000 / **0.7714** | 0.9200 | 0.4000 |
+| 2 | 0.8647 | 0.5124 | 0.8641 | 0.8703 | 0.8571 / 0.8000 / **0.8276** | 0.8571 | 0.6667 |
+
+对照 LoRA：v3 三个 seed 的 mismatch F1 为 0 / 0.6557 / 0.6769；boost 2 + 类别权重
+为 0.568–0.676（P 0.42–0.57）。全参数两 seed 的 mismatch F1 **0.7714 / 0.8276**，
+P 0.675 / 0.857，且 Acc（0.8647–0.8863）高于 LoRA v3 的 0.8439，**没有出现双峰**。
+
+- 第三个 seed（20261203）在 319/375 步因 GPU WDDM 分页中止：步时从 1.8 s 恶化到
+  108 s，未产出模型；这是本地 4 GB 卡的资源限制，不是训练代码错误；
+- partial 仍为 0（dev 只有 6 条），uncertain 未生成；无 aligner frozen_test，
+  dev 标签是 rule_verified，因此只能作为“研究稳定化”证据，不能进生产；
+- 两个 seed 的 mismatch 精度仍有差距（0.675 vs 0.857），squad_v2 子集只有 4 条
+  mismatch，域内数字波动大；需要第三 seed 或人工冻结集确认；
+- 解释：全参数更新让 encoder 真正适配 query–claim，LoRA 在 152 条 mismatch 上
+  优化不稳定；这与“数据量比训练模式更关键”的 verifier 结论不矛盾——aligner 的
+  瓶颈是稀有类优化，不是数据总量；
+- 报告：`docs/benchmarks/km_a3_full128_dev_v0_1.md`、
+  `km_a3_full128_s2_dev_v0_1.md`；JSON 在
+  `D:/ShiyuanData/evals/km_v0_1/a3_full128{,_s2}_dev.json`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -1613,7 +1644,8 @@ v6 也是 0 / 0.6944，weight-cap 20 的 v7 仍有 0.0645 崩溃，2 epoch 的 v
 9 次训练 5 次正常、4 次崩溃，证明 mismatch 双峰不是 partial、极端权重或轮数造成的，
 而是 152 条 mismatch 样本下的训练不稳定；boost 2 + 类别权重在 3/3 seed 上都学到
 mismatch（F1 0.568–0.676，均值 0.606），把双峰变成可复现区间，但精度仍只有
-0.42–0.57，不能作为生产指标；再叠加 131 条数值冲突 hard negatives 把精度压到
+0.42–0.57，不能作为生产指标；全参数 T3 两个 seed 把 mismatch F1 提到
+0.7714 / 0.8276（§5.32），但只有两 seed 且缺人工冻结集；再叠加 131 条数值冲突 hard negatives 把精度压到
 0.36（§5.24），该增强不采纳；
 用 HotpotQA 构造的 4,767 条干净 partial 在 v3 上全部判错，混入训练后 canonical dev
 降到 0.7988/0.3282（全量）或 0.8076/0.3285（500 条），mismatch F1 均归零；
