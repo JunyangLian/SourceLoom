@@ -4,7 +4,9 @@
 - 来源：二轮人工复核 CSV（`outputs/二轮复核/human_gold_review_aligner.csv`）；用户确认判定由本人完成，AI 仅协助整理 CSV；
 - 标注者记为 `user_attested_human`（未提供实名 `reviewer_id`）；
 - 标签分布：direct 100 / related 80 / **constraint_mismatch 53** / **partial 15** / **uncertain 2**；
-- 与原隐藏标签一致率 0.824；二轮相对一轮改动 3 条（direct→partial 2、partial→related 1）。
+- 与原隐藏标签一致率 0.824；二轮相对一轮改动 3 条（direct→partial 2、partial→related 1）；
+- **限制**：250 条来自 development 子集，行级从 dev 留出，但文档/家族与剩余 dev 重叠，
+  模型选择也在 dev 上做过；因此它是 **in-domain 人工复核集**，不是独立冻结集。
 
 ## 五分类指标（0.5 argmax）
 

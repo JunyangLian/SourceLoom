@@ -1604,17 +1604,20 @@ aligner 改 3 条。与原隐藏标签一致率：verifier 0.8567、aligner 0.82
 
 Verifier Gold（300；supported 106 / contradicted 99 / insufficient 89 / ambiguous 6）：
 
-| 模型 | Acc | Macro-F1 | supported P/R | dev 阈值→Gold P/R | Wilson 低 |
+| 模型 | Acc | Macro-F1 | supported P/R | dev 0.95→Gold P/R | Wilson 低 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| T0 | 0.7933 | 0.5973 | 0.7742 / 0.9057 | 0.8365 / 0.8208 | 0.7537 |
-| T2-p | **0.8100** | **0.6046** | 0.7769 / 0.9528 | 0.7917 / 0.8962 | 0.7105 |
-| ins2 | 0.8033 | 0.6027 | 0.7519 / 0.9434 | 0.8411 / 0.8491 | 0.7602 |
-| T3（128） | 0.8000 | 0.5991 | 0.7615 / 0.9340 | **0.8532 / 0.8774** | 0.7748 |
+| T0 | 0.7933 | 0.5973 | 0.7742 / 0.9057 | 0.8087 / 0.8774 | 0.7273 |
+| T2-p | **0.8100** | **0.6046** | 0.7769 / 0.9528 | 0.7840 / 0.9245 | 0.7040 |
+| ins2 | 0.8033 | 0.6027 | 0.7519 / 0.9434 | 0.7795 / 0.9340 | 0.6998 |
+| T3（128） | 0.8000 | 0.5991 | 0.7615 / 0.9340 | **0.8067 / 0.9057** | 0.7266 |
 
+- **阈值修正**：Gold 的 300 条来自 development，阈值改为在 dev 去掉 Gold 后的 609 条上
+  重选；dev 0.97 时 Gold P/R 为 T0 0.8365 / T2-p 0.7917 / ins2 0.7903 / T3 0.8120；
+- Gold 不是独立冻结集：文档/家族与剩余 dev 重叠，只能算 in-domain 人工复核集；
 - 300 条内选 95% 阈值时，最高召回只有 T3 0.566 / ins2 0.585（各 3 个假阳性）；
 - ambiguous 仍全部漏判；insufficient 召回 0.58–0.62 是主要短板；
 - controlled（44 条独立 claim）Accuracy 只有 0.66–0.73，wikipedia 仍有 0.89–0.92；
-- 结论：**人工 Gold 上的 95% 精度只有 0.79–0.85，远未达 0.95**；之前 SNLI frozen
+- 结论：**人工 Gold 上的 95% 精度只有 0.78–0.84，远未达 0.95**；之前 SNLI frozen
   的 0.95+ 不能外推。
 
 Aligner Gold（250；direct 100 / related 80 / mismatch 53 / partial 15 / uncertain 2）：
@@ -1723,8 +1726,9 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 “同句判 contradicted”的回退；但测试对是规则变异、无独立陈述正例、非人工 Gold，
 样本与标签等级不足，仍不接入。
 **人工 Gold 已回收（300 verifier / 250 aligner），但模型远未达标**：Verifier 在 Gold 上
-dev 阈值迁移的 95% 精度只有 0.79–0.85（Wilson 0.71–0.77），in-sample 最高召回
+dev 阈值迁移的 95% 精度只有 0.78–0.84（Wilson 0.70–0.75），in-sample 最高召回
 0.57–0.58；Aligner Gold 的 partial/uncertain 召回为 0，mismatch F1 0.62–0.71；
+Gold 来自 development 子集、与 dev 文档重叠，不是独立冻结集；
 轻量部署体积已到 225 MiB 但学生质量未达门禁；域外 HANS 仍未通过。
 下一步：在 Colab 用 384 长度重训 T3/ins2 与 aligner，补 partial/uncertain 人工样本；
 优先修复 insufficient 召回与数值/表格回退；QAT/INT8 仍无可用路径。
@@ -1736,9 +1740,9 @@ dev 阈值迁移的 95% 精度只有 0.79–0.85（Wilson 0.71–0.77），in-sa
 
 | 门禁项 | 要求 | 当前证据 | 结论 |
 | --- | --- | --- | --- |
-| 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 已回收并导入（`human_verified`，`annotator=user_attested_human`，§5.33）；Verifier Gold 的 dev 阈值迁移精度 0.79–0.85（Wilson 0.71–0.77），in-sample 95% 最高召回 0.57–0.58；Aligner Gold 的 partial/uncertain 召回 0 | 不满足 |
-| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255；独立 44 条 in-sample 95% 召回 0.5238（11/0，§5.28）；**人工 Gold 300 条上 dev 阈值迁移 P 仅 0.79–0.85，in-sample 95% 召回 T3 0.566 / ins2 0.585（各 3 FP）**（§5.33） | 不满足（人工 Gold） |
-| 冻结测试集 | 人工核验、≥200 条 | verifier 300 + aligner 250 专项人工 Gold 已建（§5.33）；SNLI 500 仍是非专项，LLM 预审一致率 0.804、contradicted 0.592（§5.30） | 满足（300/250） |
+| 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 已回收并导入（`human_verified`，`annotator=user_attested_human`，§5.33）；Verifier Gold 的 dev 阈值迁移精度 **0.78–0.84**（dev 去掉 Gold 重选阈值，Wilson 0.70–0.75），in-sample 95% 最高召回 0.57–0.58；Aligner Gold 的 partial/uncertain 召回 0 | 不满足 |
+| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255；独立 44 条 in-sample 95% 召回 0.5238（11/0，§5.28）；**人工 Gold 300 条上 dev 阈值迁移 P 仅 0.78–0.84，in-sample 95% 召回 T3 0.566 / ins2 0.585（各 3 FP）**（§5.33） | 不满足（人工 Gold） |
+| 冻结测试集 | 人工核验、≥200 条 | verifier 300 + aligner 250 专项人工 Gold 已建（§5.33）；但与 dev 同源（文档/家族重叠），不是独立留出；SNLI 500 仍是非专项 | 部分满足（非独立） |
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；0.5 阈值 P：T0 0.653、T2-p 0.649、T3 0.643；95% 精度召回 0.080 / 0.343 / 0.003（T3 在 128 长度下塌缩为 supported） | 不满足 |
 | in-domain 收益 | 优于 T0 | dev 上 T2 0.9153/0.6741 vs T0 0.818/0.6114；人工 Gold 上 T2-p 0.8100/0.6046 vs T0 0.7933/0.5973（增益仅 +0.017 Acc） | 部分满足（增益小） |
 | 真实语料泛化 | 不明显回退 | Gold Atom 53 对：T2 0.6038 / R 0.087（把同句判 contradicted），零样本 0.8868；T2-p 与 ins2 均为 Acc 1.0 / R 1.0，说明逐字对照修复了该回退，但测试对由规则变异构造、无独立陈述正例、非人工 Gold | 部分满足（证据弱） |

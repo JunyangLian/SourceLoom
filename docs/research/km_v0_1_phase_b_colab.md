@@ -12,6 +12,16 @@
 > Colab；本地不再跑训练。Notebook 已同步 ins2、T3(384)、Aligner T3(128)、Gold 评测与
 > 词嵌入 FP16 的现成命令。Gold 门禁结果（未达 0.95）见
 > `docs/benchmarks/km_gold_verifier_v0_1.md`、`km_gold_aligner_v0_1.md`。
+>
+> **Colab 硬件**：优先 **T4 16 GB**；CPU 只适合评测；**v5e-1 TPU 不适用**（本仓库是
+> PyTorch/Transformers + HF Trainer，没有 XLA 改造）。上传清单：
+> `SourceLoom.bundle`、`km_v0_1_verbpair.jsonl`、`km_v0_1_clean.jsonl`、
+> `km_gold_verifier.jsonl`、`km_gold_aligner.jsonl`、`SHA256SUMS.txt`
+> （已生成在 `D:/ShiyuanData/colab_upload/`）。
+>
+> **Gold 方法学**：300/250 来自 development 子集，行级留出但文档/家族与 dev 重叠，
+> 不是独立冻结集；Colab 调阈值前必须把同批 id 从 dev 剔除（Notebook 已加该步骤），
+> 否则会自污染。
 
 ## 一、训练前检查
 
