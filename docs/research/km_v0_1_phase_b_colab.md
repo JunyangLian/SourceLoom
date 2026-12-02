@@ -117,6 +117,33 @@ python -m benchmarks.km_train --task verifier --mode full \
 5 步跑通，但约 13 s/step（单 epoch 约 25 h），只适合验证可行性；
 正式 T3 仍需 Colab（16 GB 级 GPU）。
 
+2026-12-02 全量 T3 实测（train 6,963，435 步）：
+
+| 配置 | 结果 |
+| --- | --- |
+| 192 长度、fp16、batch 1×16 | 13 步后中止：显存逼近 4 GB 触发 WDDM 分页，步时 50–114 s，推算约 7 h/epoch |
+| **128 长度、fp16、batch 2×8** | **19.2 分钟跑完，峰值 3,629 MB**；dev Acc 0.9021 / Macro-F1 0.663，frozen 0.8220 / 0.6145 |
+
+128 长度命令（本地已验证，`--save-steps` 取大值可避免在剩余 4 GB 磁盘上写 checkpoint）：
+
+```bash
+python -m benchmarks.km_train --task verifier --mode full \
+  --train D:/ShiyuanData/evals/km_v0_1/km_v0_1_verbpair.jsonl \
+  --dev D:/ShiyuanData/evals/km_v0_1/km_v0_1_verbpair.jsonl \
+  --model MoritzLaurer/mDeBERTa-v3-base-mnli-xnli \
+  --cache D:/ShiyuanData/models --local-files-only \
+  --output D:/ShiyuanData/models/km_t3_full128_v0_1 \
+  --epochs 1 --batch 2 --grad-accum 8 --lr 2e-5 --max-length 128 \
+  --seed 20261201 --gradient-checkpointing --optim adafactor --save-steps 10000
+```
+
+全量 T3 在 dev 0.97 阈值迁移 frozen 为 P 0.9593 / R 0.6782（Wilson 0.9084），
+T0+T3 的 max 集成 0.9737 / 0.6379（Wilson 0.9255），仍低于统计门槛；
+1 epoch / 128 长度只是本地可行配置，不能替代 Colab 的 384 长度多 epoch 训练。
+评测该模型时 `km_eval` / `km_precision_eval` / `km_advisory_eval` 都要加
+`--max-length 128`，否则训练与评测的长度分布不一致。
+192 及以上长度仍应只在 Colab 跑。
+
 本地已补一个 **T3 pilot**（不是收敛结果）：从 `km_v0_1_verbpair.jsonl` 分层抽
 1,999 条 verifier train，dev/frozen 不变，LoRA 与全参数都跑 1 epoch、124 步。
 LoRA dev 0.8680 / frozen 0.8280，全参数 dev 0.8537 / frozen 0.8160；LoRA 在 dev
@@ -288,8 +315,11 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
 ## 五、当前限制
 
 - 本地已完成 verifier T1/T2（RTX 3050 Ti 4GB）：T1 dev 0.8812/0.6443、frozen 0.818/0.611；
-  T2 dev 0.9153/0.6741、frozen 0.81/0.605；T3 内存可行（3.62 GB）但约 13 s/step、
-  25 h/epoch，仍需 Colab；
+  T2 dev 0.9153/0.6741、frozen 0.81/0.605；
+- **全量 T3 全参数（128 长度、1 epoch、fp16）**：19.2 分钟、峰值 3,629 MB，
+  dev 0.9021 / 0.663、frozen 0.8220 / 0.6145；dev 0.97 迁移 frozen P 0.9593 / R 0.6782
+  （Wilson 0.9084），T0+T3 max 集成 0.9737 / 0.6379（Wilson 0.9255），仍未统计达标；
+  192 长度在 4 GB 上因 WDDM 分页中止（约 7 h/epoch），384/多 epoch 仍需 Colab；
 - **T3 pilot（1,999 条、1 epoch、LoRA vs 全参数）**：LoRA dev 0.8680 / frozen 0.8280，
   全参数 dev 0.8537 / frozen 0.8160；同数据同步数下全参数没有收益，说明数据量
   比训练模式更关键，Colab 上跑 T3 前应先扩数据；

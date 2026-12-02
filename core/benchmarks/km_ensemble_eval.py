@@ -91,7 +91,7 @@ def evaluate(rows: list[tuple[float, bool]], threshold: float) -> dict:
 
 
 def run(t0_rows: Path, t2p_rows: Path, *, target: float = 0.95,
-        report: Path | None = None) -> dict:
+        report: Path | None = None, label: str = "T2-p") -> dict:
     t0 = load_rows(t0_rows)
     t2p = load_rows(t2p_rows)
     strategies = [("t0", 1.0), ("t2p", 1.0), ("min", 1.0),
@@ -124,18 +124,20 @@ def run(t0_rows: Path, t2p_rows: Path, *, target: float = 0.95,
             continue
         margins.append({"target": margin_target, "dev": best,
                         "frozen": evaluate(max_frozen, best["threshold"])})
-    result = {"target": target, "strategies": rows, "max_margins": margins}
+    result = {"target": target, "label": label,
+              "strategies": rows, "max_margins": margins}
     if report:
         _report(report, result)
     return result
 
 
 def _report(path: Path, result: dict) -> None:
+    label = result.get("label", "T2-p")
     lines = [
-        "# T0 + T2-p 集成精度门禁",
+        f"# T0 + {label} 集成精度门禁",
         "",
         f"- dev 目标精度：{result['target']}；",
-        "- T0 = mDeBERTa 原生 3 类头；T2-p = 逐字/近复制对照 LoRA；",
+        f"- T0 = mDeBERTa 原生 3 类头；{label} = 第二个模型的逐行预测；",
         "- Wilson 区间是 95% 置信区间；`wilson_low >= 0.95` 才算统计上证明精度达标。",
         "",
         "## 各策略（dev 调阈值 → frozen）",
@@ -186,12 +188,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="T0 + T2-p 集成门禁分析")
     parser.add_argument("--t0-rows", required=True)
     parser.add_argument("--t2p-rows", required=True)
+    parser.add_argument("--t2p-label", default="T2-p",
+                        help="第二个模型在报告中的名称，例如 T3")
     parser.add_argument("--target", type=float, default=0.95)
     parser.add_argument("--report", default="")
     parser.add_argument("--json", default="")
     args = parser.parse_args(argv)
     result = run(Path(args.t0_rows), Path(args.t2p_rows),
-                 target=args.target,
+                 target=args.target, label=args.t2p_label,
                  report=Path(args.report) if args.report else None)
     if args.json:
         path = Path(args.json)

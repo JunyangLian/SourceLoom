@@ -378,7 +378,7 @@ comparison 1,487）构造“部分支持”：
 | 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
 | Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 8 条实为 direct；mismatch 双峰：9 次训练 5 次 F1 0.64–0.69、4 次 0–0.065；boost 2 + 类别权重 3/3 seed 学到 mismatch 0.568–0.676，作为研究稳定化配方；数值冲突 hard negatives 失败（精度降到 0.36）；uncertain 0；250 条盲审已备；Hotpot 4,767 条 partial 诊断负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19–5.23 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
-| T1/T2/T3 | T1/T2 本地完成；T3 内存可行（3.62GB）但约 13 s/step、25 h/epoch，本地未跑完 | 5.1、`km_t1/t2/a2c` 报告 |
+| T1/T2/T3 | T1/T2 本地完成；T3 全量 128 长度 1 epoch 完成（19.2 min，frozen 0.8220）；192+ 长度仍需 Colab | 5.1、5.28、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
 | ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均可生成但精度崩溃（0.51/0.53/0.35）；FP16 CPU 不可用 | 5.2、5.4 |
 | 困难负样本 | 首轮失败（dev 0.9010，insufficient F1 下降） | 5.5、`km_mine_hard_negatives.py` |
@@ -387,7 +387,7 @@ comparison 1,487）构造“部分支持”：
 
 | 阶段 | 状态 | 证据 |
 | --- | --- | --- |
-| B T3 全参数 | 内存可行（3.62GB）但时间不可行（13 s/step → 25 h/epoch）；Colab 仍需用户运行 | 5.1、`km_v0_1_phase_b_colab.md` |
+| B T3 全参数 | 本地全量 128 长度 1 epoch 完成（19.2 min，frozen 0.8220，dev 0.97 迁移 P 0.9593 / R 0.6782，Wilson 0.9084）；192 长度分页中止；384/多 epoch 与 QAT 仍需 Colab | 5.28、`km_v0_1_phase_b_colab.md` |
 | C 困难负样本 | 失败（随机段落与最大重叠两轮，teacher 误判率 2.5% / 3.0%） | 5.5、5.11 |
 | C 排序学习 | 完成（boost 两 seed pairwise 0.9273/0.9402，mismatch 0.577/0.769，不稳定，不采纳） | 5.6 |
 | C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
@@ -1324,6 +1324,59 @@ dev 目标提高到 0.97（保守阈值）：
   报告 `docs/benchmarks/km_ensemble_ins2_gate_v0_1.md`、
   `km_ensemble_ins2_s2_gate_v0_1.md`。
 
+### 5.28 全量 T3 全参数（本地 128 长度，2026-12-02）
+
+这是唯一真正跑完的**全量 T3**（不是子集 pilot）：train 6,963（`km_v0_1_verbpair.jsonl`）、
+dev 909、frozen 500；1 epoch、有效 batch 16（batch 2 × grad 8）、lr 2e-5、
+max_length **128**、fp16 + Adafactor + 梯度检查点、435 步、耗时 1,154.6 s（19.2 分钟）、
+峰值显存 3,629 MB、seed 20261201。模型 `D:/ShiyuanData/models/km_t3_full128_v0_1`。
+
+| 指标 | dev | frozen_test |
+| --- | ---: | ---: |
+| Accuracy | 0.9021 | 0.8220 |
+| Macro-F1（含空类 ambiguous） | 0.6630 | 0.6145 |
+| supported F1 | 0.9135 | 0.8851 |
+| contradicted F1 | 0.9322 | 0.8246 |
+| insufficient F1 | 0.8063 | 0.7484 |
+
+dev 调阈值 → frozen：
+
+| dev 目标 | dev 阈值 | frozen P / R | tp / fp | Wilson 低 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.95 | 0.9256 | 0.9371 / 0.7701 | 134 / 9 | 0.8847 |
+| 0.96 | 0.9497 | 0.9474 / 0.7241 | 126 / 7 | 0.8953 |
+| 0.97 | 0.9724 | **0.9593 / 0.6782** | 118 / 5 | 0.9084 |
+| 0.98 | 0.9804 | 0.9725 / 0.6092 | 106 / 3 | 0.9222 |
+
+T0 + T3 集成（`km_ensemble_eval`，dev 0.95）：
+
+| 策略 | frozen P / R | Wilson 低 | 接受数 |
+| --- | ---: | ---: | ---: |
+| max | **0.9737 / 0.6379** | 0.9255 | 114 |
+| t0 单独 | 0.9669 / 0.6724 | 0.9181 | 121 |
+| t3 单独 | 0.9371 / 0.7701 | 0.8847 | 143 |
+
+真实语料 Advisory（137 Gold Atom，53 对测试，max_length 128）：模型直接判断
+Acc 0.9623 / P 1.0 / R 0.913（21 / 23 正例，2 个漏判）；旗标 10、有效 8、误导 2，
+旗标准确率 0.8、复核率 0.1887；T2-p 在同一测试集是 R 1.0、旗标准确率 1.0、
+复核率 0.1509，T3 略差。说明 T2-p 的同句对照已修复“同句判 contradicted”的回退，
+T3 没有额外收益。
+
+结论：
+
+- 全量 T3 在 1 epoch / 128 长度下 dev 0.9021 / frozen 0.8220，与 T2-p（dev 0.9153 /
+  frozen 0.814）同一量级，**没有出现全参数应有的增益**，与 pilot 的“数据量比训练模式
+  更关键”一致；
+- dev 0.97 时 frozen 点估计 0.9593 过线，但 Wilson 下界只有 0.9084；T0+T3 max 集成
+  0.9737 / 0.6379 的 Wilson 也只有 0.9255，仍未统计证明；
+- 192 长度在 4 GB 卡上不可行：内存贴合上限触发 WDDM 分页，13 步后步时恶化到
+  50–114 s（推算约 7 h/epoch），已中止；384 长度 / 多 epoch 的正式 T3 仍需 Colab；
+- 该结果受 128 截断、1 epoch、fp16/Adafactor 限制，不是收敛结果，只作为“本地能做到
+  什么程度”的可复现证据；
+- 产物：`D:/ShiyuanData/models/km_t3_full128_v0_1/metrics.json`、
+  `D:/ShiyuanData/evals/km_v0_1/{km_t3full128_frozen,precision_t3full128,ensemble_t3full128,advisory_t3full128}.json`；
+  报告 `docs/benchmarks/km_t3_full128_{frozen,precision,ensemble,advisory}_v0_1.md`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -1360,6 +1413,8 @@ dev 目标提高到 0.97（保守阈值）：
 Phase A 已建立可审计的数据与模型入口：verifier 7,084 条（train 5,675），aligner 7,489 条
 （train 6,003 / dev 1,486），中文覆盖 6,798 条；本地 T1/T2 verifier 已完成，dev 提升到
 0.9153 / 0.6741，但 SNLI frozen_test 没有提升（0.81 / 0.605），说明收益是 in-domain 的；
+全量 T3（128 长度、1 epoch、19.2 分钟）frozen 0.8220 / Macro-F1 0.6145，dev 0.97 迁移
+P 0.9593 / R 0.6782（Wilson 0.9084），没有超过 T2-p/ins2，192+ 长度仍需 Colab；
 95% 精度门禁下，T2 在 frozen 的 in-sample 召回只有 0.684，dev 阈值迁移后精度跌到 0.931；
 T0 能保住 0.967 精度，但召回仅 0.672；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，
 但 Wilson 下界只有 0.9015；insufficient 2× 采样的 ins2 三个 seed 为
@@ -1398,8 +1453,10 @@ Phase C 的 LTR 原版把 constraint_mismatch 排到 related 之后（pairwise 0
 但 verifier 提升很小，仍低于 mDeBERTa；扩展 partial 数值规则的两次复训、以及
 “年份移除”同分布增强（v5）均失败（partial F1 仍为 0，mismatch 下降），已回退；Phase E 的
 Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对零样本 0.8868），
-复核代价 54.7% 且旗标准确率 0.28，不建议接入；T2-p 在同一 53 对小样本上门禁后
-全部判对（复核率 9.1%），但样本与标签等级不足，仍不接入。
+复核代价 54.7% 且旗标准确率 0.28，不建议接入；T2-p 在同一 53 对小样本上未加门禁
+即为 Acc 1.0 / R 1.0（T2 只有 0.087），门禁后复核率 9.1%，说明逐字/近复制对照修复了
+“同句判 contradicted”的回退；但测试对是规则变异、无独立陈述正例、非人工 Gold，
+样本与标签等级不足，仍不接入。
 **人工 Gold、aligner 冻结测试集与轻量部署仍未达标；域外测试集已建（HANS 600），
 但模型未通过。**
 下一步：完成 300 条 verifier 与 250 条 aligner 盲审标注；优先重标 partial（LLM 抽检
@@ -1414,11 +1471,11 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 | 门禁项 | 要求 | 当前证据 | 结论 |
 | --- | --- | --- | --- |
 | 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签 | 未验证 |
-| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27） | 点估计部分满足、统计未证明 |
+| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255（§5.28） | 点估计部分满足、统计未证明 |
 | 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；T0 0.5 P 0.653、T2-p 0.649，95% 精度召回 0.080 / 0.343 | 不满足 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
-| 真实语料泛化 | 不明显回退 | Gold Atom 测试集 T2 0.6038 vs 零样本 0.8868 | 不满足 |
+| 真实语料泛化 | 不明显回退 | Gold Atom 53 对：T2 0.6038 / R 0.087（把同句判 contradicted），零样本 0.8868；T2-p 与 ins2 均为 Acc 1.0 / R 1.0，说明逐字对照修复了该回退，但测试对由规则变异构造、无独立陈述正例、非人工 Gold | 部分满足（证据弱） |
 | 部署体积 | ≤ 300 MB | MiniLM ONNX fp32 408 MB；INT8 静态 102.6 MB 但 Acc 0.35 | 不满足（精度） |
 | 量化可用 | INT8 可用 | 动态/选择性/静态 INT8 全部崩溃（Acc 0.35–0.54） | 不满足 |
 | 软件收益 | Advisory 净收益为正 | T2：复核率 54.7%、旗标准确率 0.2759；T2-p：test 复核率 15.1%、旗标准确率 1.0（53 对、非人工 Gold）；ins2 在同一样本上仍为 15.1% / 1.0，无额外收益 | 部分满足（样本不足） |
