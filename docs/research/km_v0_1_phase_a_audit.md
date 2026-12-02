@@ -1372,6 +1372,11 @@ Acc 0.9623 / P 1.0 / R 0.913（21 / 23 正例，2 个漏判）；旗标 10、有
 复核率 0.1509，T3 略差。说明 T2-p 的同句对照已修复“同句判 contradicted”的回退，
 T3 没有额外收益。
 
+44 条独立 claim（development / controlled，T3 128）：0.5 阈值 P 0.7037 / R 0.9048；
+in-sample 95% 精度阈值 0.9907 时 11 TP / 0 FP、召回 **0.5238**（T2-p 两 seed 为
+0.429 / 0.238），是当前最好的独立召回；但阈值是在同一 44 条内选的，样本小且乐观，
+不能当泛化结论。
+
 dev 0.97 阈值下 frozen 的 5 个假阳性（全部 SNLI，均为 `insufficient` 被判 supported）：
 
 | id | premise → claim | 问题 |
@@ -1401,8 +1406,8 @@ dev 0.97 阈值下 frozen 的 5 个假阳性（全部 SNLI，均为 `insufficien
 - 该结果受 128 截断、1 epoch、fp16/Adafactor 限制，不是收敛结果，只作为“本地能做到
   什么程度”的可复现证据；
 - 产物：`D:/ShiyuanData/models/km_t3_full128_v0_1/metrics.json`、
-  `D:/ShiyuanData/evals/km_v0_1/{km_t3full128_frozen,precision_t3full128,ensemble_t3full128,advisory_t3full128,km_t3full128_ood,precision_t3full128_ood}.json`；
-  报告 `docs/benchmarks/km_t3_full128_{frozen,precision,ensemble,advisory,ood}_v0_1.md`、
+  `D:/ShiyuanData/evals/km_v0_1/{km_t3full128_frozen,precision_t3full128,precision_t3full128_independent,ensemble_t3full128,advisory_t3full128,km_t3full128_ood,precision_t3full128_ood}.json`；
+  报告 `docs/benchmarks/km_t3_full128_{frozen,precision,independent,ensemble,advisory,ood}_v0_1.md`、
   `km_t3_full128_precision_ood_v0_1.md`。
 
 ### 5.29 人工盲审包的 LLM 预审（300 + 250，非 Gold）
@@ -1648,7 +1653,7 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 | 门禁项 | 要求 | 当前证据 | 结论 |
 | --- | --- | --- | --- |
 | 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签；LLM 预审一致率仅 0.8633 / 0.908（`llm_verified`，非 Gold，§5.29） | 未验证 |
-| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255（§5.28） | 点估计部分满足、统计未证明 |
+| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255；独立 44 条 in-sample 95% 召回 0.5238（11/0，§5.28） | 点估计部分满足、统计未证明 |
 | 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项，LLM 预审一致率仅 0.804、contradicted 0.592，§5.30），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；0.5 阈值 P：T0 0.653、T2-p 0.649、T3 0.643；95% 精度召回 0.080 / 0.343 / 0.003（T3 在 128 长度下塌缩为 supported） | 不满足 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
