@@ -390,7 +390,7 @@ comparison 1,487）构造“部分支持”：
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 全量 128 长度 1 epoch 完成（19.2 min，frozen 0.8220）；192+ 长度仍需 Colab | 5.1、5.28、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
-| ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均可生成但精度崩溃（0.51/0.53/0.35）；FP16 CPU 不可用 | 5.2、5.4 |
+| ONNX / INT8 | fp32 可用；动态/选择性/静态 INT8 均可生成但精度崩溃（0.51/0.53/0.35）；整图 FP16 CPU 不可用；词嵌入 FP16 可把 MiniLM 压到 225 MiB 且预测不变 | 5.2、5.4、5.31 |
 | 困难负样本 | 首轮失败（dev 0.9010，insufficient F1 下降） | 5.5、`km_mine_hard_negatives.py` |
 
 ### 4.1 Phase B–F 状态（2026-12-01）
@@ -403,7 +403,7 @@ comparison 1,487）构造“部分支持”：
 | C 多任务消融 | 完成（两任务均优于单任务，verifier 增益小） | 5.8 |
 | C Aligner partial 扩展 | 失败（数值规则与年份移除增强三次复训，partial F1 仍为 0） | 5.9、5.10 |
 | C 逐字支持增强 | 单向混合（5.15）；T2-p dev/frozen 稳定，独立 95% 召回 0.429/0.238 不稳定 | 5.15、5.16 |
-| D ONNX/量化/CPU | fp32 完成；INT8 不可用；fp16 CPU 不支持 | 5.2、5.4 |
+| D ONNX/量化/CPU | fp32 完成；INT8 不可用；整图 fp16 CPU 不支持；词嵌入 FP16 达成 225 MiB 且预测一致（学生质量未达门禁） | 5.2、5.4、5.31 |
 | E Advisory 收益 | T2 失败（复核率 54.7%、旗标准确率 0.2759）；T2-p 小样本正收益（15.1% / 1.0，53 对） | 5.7 |
 | F 生产决策 | 完成：不进入生产 | 第八节 |
 
@@ -1521,6 +1521,33 @@ Flash 流程对全部 500 条 blind 复核（只发 premise + claim），结果 
   报告 `docs/benchmarks/km_frozen_llm_audit_v0_1.md`，逐条结果
   `D:/ShiyuanData/evals/km_v0_1/frozen_llm_audit.jsonl`。
 
+### 5.31 词嵌入 FP16：225 MiB 且与 fp32 预测完全一致（Phase D）
+
+INT8 全图量化崩溃后，换一个只压缩词嵌入表的路径：MiniLM 107M 的
+`roberta.embeddings.word_embeddings.weight` 是 250,002 × 384，fp32 占 384 MiB，
+而 transformer 只有约 11M 参数。把该 initializer 转 float16，并在 `Gather` 之后
+插入 `Cast(to=FLOAT)`，其余层保持 fp32（`core/benchmarks/km_onnx_embed_fp16.py`）。
+
+| 版本 | 体积 MiB | 冷启动 s | P50 / P95 ms | dev Acc / F1 | frozen Acc / F1 | 与 torch 一致率 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ONNX fp32 | 408.3 | 0.43 | 17.8 / 30.1 | 0.870 / 0.635 | 0.686 / 0.513 | 1.0 |
+| **嵌入 FP16** | **225.2** | **0.23** | 18.0 / 19.0 | **0.870 / 0.635** | **0.686 / 0.513** | **1.0** |
+
+- dev 300 与 frozen 500 上，嵌入 FP16 与 fp32 的预测逐条一致（consistency 1.0，
+  混淆矩阵相同）；延迟不变，冷启动从 0.43 s 降到 0.23 s；
+- **体积首次达到 ≤300 MiB 目标**，且没有 INT8 那种 0.35–0.54 的精度崩溃；
+- 但学生本身质量未变：frozen 0.686 / Macro-F1 0.513，95% 精度门禁仍不可用；
+  该结果只关闭“体积”这一项技术验证，不改变生产结论；
+- mDeBERTa 的词嵌入是 250k × 768（fp32 768 MiB），同样处理只能到约 730 MiB，
+  仍高于 300 MiB；质量基线无法靠这一招进入端侧；
+- 报告里的 RSS 是同一进程先后加载两个 session 的总量（约 846 / 812 MiB），
+  不是单模型 RSS，不能直接引用；
+- 复现：
+  `python -m benchmarks.km_onnx_embed_fp16 --model <minilm> --data <verbpair.jsonl> --split development --limit 300 --max-length 192 --output <dir> --json ... --report ...`；
+- 报告：`docs/benchmarks/km_minilm_embedfp16_dev_v0_1.md`、
+  `km_minilm_embedfp16_frozen_v0_1.md`；JSON 在
+  `D:/ShiyuanData/evals/km_v0_1/minilm_embedfp16{,_frozen}.json`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -1528,8 +1555,10 @@ Flash 流程对全部 500 条 blind 复核（只发 premise + claim），结果 
   说明难度低于真实业务；只能补中文覆盖，不能当作困难负样本或验收依据；
 - **许可证**：公开数据集需逐项核对商用条款，XNLI/OCNLI 等非商用数据不能直接进入产品训练；
 - **用户数据**：未经授权不得上传 Colab/外部模型/公共仓库；
-- **部署**：mDeBERTa ONNX fp32 1.06 GB / CPU RSS 246 MB；MiniLM 蒸馏 ONNX fp32 408 MB、
-  P50 48 ms；两者 INT8 均崩溃（0.51–0.66），FP16 在 CPU EP 不可用，需要 QAT 或换 ORT 版本；
+- **部署**：mDeBERTa ONNX fp32 1.06 GB / CPU RSS 246 MB；MiniLM 蒸馏 ONNX fp32 408 MiB、
+  P50 48 ms；两者 INT8 均崩溃（0.51–0.66），整图 FP16 在 CPU EP 不可用，需要 QAT 或换
+  ORT 版本；只把词嵌入转 FP16 可把 MiniLM 压到 225 MiB 且预测不变（§5.31），
+  但学生质量未达门禁，mDeBERTa 同法只能到约 730 MiB；
 - **人工 Gold**：DeepSeek 复核只是 `llm_verified`，不能替代人工测试集；
 - **Aligner 规则标签**：direct/related 由“答案是否出现在候选句”推导，mismatch/partial
   只覆盖数字与年份，存在捷径与类别不均衡，需人工抽检；
@@ -1587,8 +1616,10 @@ mismatch（F1 0.568–0.676，均值 0.606），把双峰变成可复现区间�
 Hotpot bridge 句与“部分满足查询约束”的 partial 构念不一致，未采纳；
 MiniLM 蒸馏到 0.8174 / 0.5766，仍低于 T0，且 frozen 下降到 0.622；改用 T2-p teacher +
 类别加权后 argmax 升到 0.8383 / 0.686，但 95% 精度门禁没有改善（独立 0.095、HANS 0.007）；
-aligner 蒸馏无加权 0.3403、类别加权 0.4789（partial 仍 0）；ONNX fp32 408 MB，
-INT8 全部崩溃；域外 HANS（MIT，600 条）上 T0 与 T2-p 的 0.5 阈值精度都只有约 0.65；
+aligner 蒸馏无加权 0.3403、类别加权 0.4789（partial 仍 0）；ONNX fp32 408 MiB，
+INT8 全部崩溃；只把词嵌入转 FP16 可压到 225 MiB 且 dev/frozen 预测与 fp32 完全一致
+（§5.31），但学生质量未达门禁；域外 HANS（MIT，600 条）上 T0 与 T2-p 的
+0.5 阈值精度都只有约 0.65；
 困难负样本两轮（随机段落、最大重叠）teacher 误判率仅 2.5% / 3.0%，
 首轮重训使 dev 降到 0.9010、insufficient F1 反而下降，第二轮不再重训。
 Phase C 的 LTR 原版把 constraint_mismatch 排到 related 之后（pairwise 0.9208 < 0.9305）；
@@ -1622,8 +1653,8 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；0.5 阈值 P：T0 0.653、T2-p 0.649、T3 0.643；95% 精度召回 0.080 / 0.343 / 0.003（T3 在 128 长度下塌缩为 supported） | 不满足 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
 | 真实语料泛化 | 不明显回退 | Gold Atom 53 对：T2 0.6038 / R 0.087（把同句判 contradicted），零样本 0.8868；T2-p 与 ins2 均为 Acc 1.0 / R 1.0，说明逐字对照修复了该回退，但测试对由规则变异构造、无独立陈述正例、非人工 Gold | 部分满足（证据弱） |
-| 部署体积 | ≤ 300 MB | MiniLM ONNX fp32 408 MB；INT8 静态 102.6 MB 但 Acc 0.35 | 不满足（精度） |
-| 量化可用 | INT8 可用 | 动态/选择性/静态 INT8 全部崩溃（Acc 0.35–0.54） | 不满足 |
+| 部署体积 | ≤ 300 MB | MiniLM ONNX fp32 408 MiB；INT8 静态 102.6 MiB 但 Acc 0.35；词嵌入 FP16 225 MiB，dev/frozen 与 fp32 预测一致率 1.0（§5.31） | 部分满足（轻量学生体积达标，学生质量未达门禁） |
+| 量化可用 | INT8 可用 | 动态/选择性/静态 INT8 全部崩溃（Acc 0.35–0.54）；词嵌入 FP16 不是量化，INT8 仍不可用 | 不满足 |
 | 软件收益 | Advisory 净收益为正 | T2：复核率 54.7%、旗标准确率 0.2759；T2-p：test 复核率 15.1%、旗标准确率 1.0（53 对、非人工 Gold）；ins2 在同一样本上仍为 15.1% / 1.0，无额外收益 | 部分满足（样本不足） |
 | 排序收益 | 优于 aligner 期望分数 | boost 两 seed：pairwise 0.9273/0.9402（基线 0.9305），mismatch 0.5769/0.7692（基线 0.7692） | 不满足（不稳定） |
 
