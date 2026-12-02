@@ -192,7 +192,7 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
 - 再叠加 131 条数值冲突 hard negatives 反而把精度压到 0.36、Acc 降到
   0.749–0.789（§5.24），说明继续扩大规则变体不是解法。
 
-### 3.4 人工冻结测试集准备（待人工标注）
+### 3.4 人工冻结测试集（已完成回收）
 
 盲审包已从 `km_v0_1_clean.jsonl`（已剔除 14 行跨 split 重叠）重新导出，
 verifier 与 aligner 各一份：
@@ -218,8 +218,18 @@ verifier 与 aligner 各一份：
   `python -m benchmarks.km_dataset --check <data.jsonl> --import-review <filled.csv> --review-out <gold.jsonl> --split frozen_test`；
   只接受合法标签，写入 `human_verified`，空标签/未知 id 计入 skipped；
 - 待人工完成后，才能转为 `frozen_test` + `human_verified`，在此之前不宣称有专项 Gold；
-- 2026-12-02 复核状态：三份 CSV 均未填写，`reviewer_label` 全空；
-  `shiyuan.embedded.status()` 为 `not_configured`、`production_ready=False`；
+- **2026-12-02 二轮人工复核已回收**：verifier 300 + aligner 250 全部填写并通过
+  `--check-review`（unknown/重复/与 train 重叠均为 0），已导入为
+  `km_gold_verifier.jsonl` / `km_gold_aligner.jsonl`（`frozen_test`、
+  `human_verified`、`annotator=user_attested_human`）；
+  - 用户确认：判定由本人完成，AI 仅协助整理 CSV；二轮相对一轮改动 8 / 3 条；
+  - `reviewer_id` 未提供，导入时用 `user_attested_human` 记录，追溯性弱于实名，
+    后续可替换为具体标注者；
+  - 6 条冻结裁决：人工全部判 insufficient（不改变原 frozen 标签；DeepSeek 对
+    `000360/000362` 判 supported，与模型同错）；
+  - Hotpot 规则包：49 partial / 11 related，规则一致率 0.817，仅诊断、不进 Gold；
+  - Gold 门禁结果见 §5.33：95% 精度只有 0.79–0.85，**未达门槛**；
+- `shiyuan.embedded.status()` 仍为 `not_configured`、`production_ready=False`；
 - 2026-12-02 LLM 预审（`llm_verified`，非 Gold）：verifier 包 300 条一致率
   0.8633（supported 0.8374 / contradicted 0.8571 / insufficient 0.9412），
   aligner 包 250 条 0.908（direct 0.963 / related 0.8208 / mismatch 1.0 /
@@ -387,7 +397,7 @@ comparison 1,487）构造“部分支持”：
 | 44 条降级开发诊断 | 完成（LLM 抽检 23 条 contradicted 中 5 条实为 insufficient，标签过强） | `D:/ShiyuanData/evals/km_v0_1/seed.jsonl`、5.14 |
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
-| 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
+| 200–400 专项人工 Gold | 完成（verifier 300 + aligner 250 已导入 `human_verified`；`reviewer_id` 记为 `user_attested_human`） | `km_gold_verifier.jsonl`、`km_gold_aligner.jsonl`、3.4、5.33 |
 | Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 8 条实为 direct；mismatch 双峰：9 次训练 5 次 F1 0.64–0.69、4 次 0–0.065；boost 2 + 类别权重 3/3 seed 学到 mismatch 0.568–0.676，作为研究稳定化配方；数值冲突 hard negatives 失败（精度降到 0.36）；uncertain 0；250 条盲审已备；Hotpot 4,767 条 partial 诊断负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19–5.23 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 全量 128 长度 1 epoch 完成（19.2 min，frozen 0.8220）；192+ 长度仍需 Colab | 5.1、5.28、`km_t1/t2/a2c` 报告 |
@@ -1584,6 +1594,47 @@ P 0.675 / 0.857，且 Acc（0.8647–0.8863）高于 LoRA v3 的 0.8439，**没�
   `km_a3_full128_s2_dev_v0_1.md`；JSON 在
   `D:/ShiyuanData/evals/km_v0_1/a3_full128{,_s2}_dev.json`。
 
+### 5.33 人工 Gold 回收与门禁复算（2026-12-02）
+
+二轮人工复核 CSV 已回收并导入：verifier 300、aligner 250，全部
+`frozen_test + human_verified`（`annotator=user_attested_human`）。用户确认判定
+由本人完成、AI 仅协助整理 CSV；`reviewer_id` 未提供，因此用
+`user_attested_human` 记录，追溯性弱于实名。二轮相对一轮：verifier 改 8 条、
+aligner 改 3 条。与原隐藏标签一致率：verifier 0.8567、aligner 0.824。
+
+Verifier Gold（300；supported 106 / contradicted 99 / insufficient 89 / ambiguous 6）：
+
+| 模型 | Acc | Macro-F1 | supported P/R | dev 阈值→Gold P/R | Wilson 低 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| T0 | 0.7933 | 0.5973 | 0.7742 / 0.9057 | 0.8365 / 0.8208 | 0.7537 |
+| T2-p | **0.8100** | **0.6046** | 0.7769 / 0.9528 | 0.7917 / 0.8962 | 0.7105 |
+| ins2 | 0.8033 | 0.6027 | 0.7519 / 0.9434 | 0.8411 / 0.8491 | 0.7602 |
+| T3（128） | 0.8000 | 0.5991 | 0.7615 / 0.9340 | **0.8532 / 0.8774** | 0.7748 |
+
+- 300 条内选 95% 阈值时，最高召回只有 T3 0.566 / ins2 0.585（各 3 个假阳性）；
+- ambiguous 仍全部漏判；insufficient 召回 0.58–0.62 是主要短板；
+- controlled（44 条独立 claim）Accuracy 只有 0.66–0.73，wikipedia 仍有 0.89–0.92；
+- 结论：**人工 Gold 上的 95% 精度只有 0.79–0.85，远未达 0.95**；之前 SNLI frozen
+  的 0.95+ 不能外推。
+
+Aligner Gold（250；direct 100 / related 80 / mismatch 53 / partial 15 / uncertain 2）：
+
+| seed | Acc | Macro-F1 | direct F1 | related F1 | mismatch P/R/F1 | partial R | uncertain R |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.7960 | 0.4807 | 0.8532 | 0.8444 | 0.9375 / 0.5660 / 0.7059 | 0 | 0 |
+| 2 | 0.7720 | 0.4568 | 0.8370 | 0.8315 | 0.9600 / 0.4528 / 0.6154 | 0 | 0 |
+
+- **partial / uncertain 召回均为 0**（15 + 2 条全部错判），五分类仍不可用；
+- mismatch 精度 0.94–0.96，但 Gold 上召回只有 0.45–0.57；dev 的 F1 0.77–0.83
+  偏乐观；
+- 冻结裁决 6 条人工全部维持 insufficient：不改变原 frozen 标签，也说明
+  `000360/000362` 的过度蕴含是真实模型错误；DeepSeek 在这两条与模型同错；
+- Hotpot 规则包 49 partial / 11 related（一致率 0.817），单跳 supporting fact
+  与 partial 定义仍不完全一致；
+- 报告：`docs/benchmarks/km_gold_verifier_v0_1.md`、`km_gold_aligner_v0_1.md`、
+  `km_gold_{t0,t2p,ins2,t3,a3_s1,a3_s2}_v0_1.md`；Gold 数据
+  `D:/ShiyuanData/evals/km_v0_1/km_gold_{verifier,aligner}.jsonl`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -1671,11 +1722,12 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 即为 Acc 1.0 / R 1.0（T2 只有 0.087），门禁后复核率 9.1%，说明逐字/近复制对照修复了
 “同句判 contradicted”的回退；但测试对是规则变异、无独立陈述正例、非人工 Gold，
 样本与标签等级不足，仍不接入。
-**人工 Gold、aligner 冻结测试集与轻量部署仍未达标；域外测试集已建（HANS 600），
-但模型未通过。**
-下一步：完成 300 条 verifier 与 250 条 aligner 盲审标注；优先重标 partial（LLM 抽检
-已有 8/30 条应为 direct），再补 partial/uncertain 样本；先解决数值/表格型证据与句法
-启发式回退，并在 Colab 跑 T3、QAT 与蒸馏复训。
+**人工 Gold 已回收（300 verifier / 250 aligner），但模型远未达标**：Verifier 在 Gold 上
+dev 阈值迁移的 95% 精度只有 0.79–0.85（Wilson 0.71–0.77），in-sample 最高召回
+0.57–0.58；Aligner Gold 的 partial/uncertain 召回为 0，mismatch F1 0.62–0.71；
+轻量部署体积已到 225 MiB 但学生质量未达门禁；域外 HANS 仍未通过。
+下一步：在 Colab 用 384 长度重训 T3/ins2 与 aligner，补 partial/uncertain 人工样本；
+优先修复 insufficient 召回与数值/表格回退；QAT/INT8 仍无可用路径。
 
 ## 八、生产门禁决策（Phase F）
 
@@ -1684,11 +1736,11 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 
 | 门禁项 | 要求 | 当前证据 | 结论 |
 | --- | --- | --- | --- |
-| 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签；LLM 预审一致率仅 0.8633 / 0.908（`llm_verified`，非 Gold，§5.29） | 未验证 |
-| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255；独立 44 条 in-sample 95% 召回 0.5238（11/0，§5.28） | 点估计部分满足、统计未证明 |
-| 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项，LLM 预审一致率仅 0.804、contradicted 0.592，§5.30），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
+| 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 已回收并导入（`human_verified`，`annotator=user_attested_human`，§5.33）；Verifier Gold 的 dev 阈值迁移精度 0.79–0.85（Wilson 0.71–0.77），in-sample 95% 最高召回 0.57–0.58；Aligner Gold 的 partial/uncertain 召回 0 | 不满足 |
+| 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255；独立 44 条 in-sample 95% 召回 0.5238（11/0，§5.28）；**人工 Gold 300 条上 dev 阈值迁移 P 仅 0.79–0.85，in-sample 95% 召回 T3 0.566 / ins2 0.585（各 3 FP）**（§5.33） | 不满足（人工 Gold） |
+| 冻结测试集 | 人工核验、≥200 条 | verifier 300 + aligner 250 专项人工 Gold 已建（§5.33）；SNLI 500 仍是非专项，LLM 预审一致率 0.804、contradicted 0.592（§5.30） | 满足（300/250） |
 | 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；0.5 阈值 P：T0 0.653、T2-p 0.649、T3 0.643；95% 精度召回 0.080 / 0.343 / 0.003（T3 在 128 长度下塌缩为 supported） | 不满足 |
-| in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
+| in-domain 收益 | 优于 T0 | dev 上 T2 0.9153/0.6741 vs T0 0.818/0.6114；人工 Gold 上 T2-p 0.8100/0.6046 vs T0 0.7933/0.5973（增益仅 +0.017 Acc） | 部分满足（增益小） |
 | 真实语料泛化 | 不明显回退 | Gold Atom 53 对：T2 0.6038 / R 0.087（把同句判 contradicted），零样本 0.8868；T2-p 与 ins2 均为 Acc 1.0 / R 1.0，说明逐字对照修复了该回退，但测试对由规则变异构造、无独立陈述正例、非人工 Gold | 部分满足（证据弱） |
 | 部署体积 | ≤ 300 MB | MiniLM ONNX fp32 408 MiB；INT8 静态 102.6 MiB 但 Acc 0.35；词嵌入 FP16 225 MiB，dev/frozen 与 fp32 预测一致率 1.0（§5.31） | 部分满足（轻量学生体积达标，学生质量未达门禁） |
 | 量化可用 | INT8 可用 | 动态/选择性/静态 INT8 全部崩溃（Acc 0.35–0.54）；词嵌入 FP16 不是量化，INT8 仍不可用 | 不满足 |

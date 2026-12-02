@@ -7,10 +7,11 @@
 > 脚本：`core/benchmarks/km_train.py`、`km_eval.py`、`km_dataset.py`。  
 > 可直接在 Colab 打开的入口：`docs/research/km_v0_1_colab_runbook.ipynb`（**尚未执行**）。
 >
-> **2026-12-02 执行顺序（用户决策）**：先完成本地 300 verifier + 250 aligner 人工
-> 标注并按 `docs/benchmarks/km_review_packets_v0_1.md` 导入 Gold，再上 Colab；
-> 本地不再跑训练。Notebook 已同步 ins2、T3(384)、Aligner T3(128)、Gold 评测与
-> 词嵌入 FP16 的现成命令。
+> **2026-12-02 执行顺序（用户决策）**：人工 Gold 已回收（300 verifier / 250 aligner，
+> `km_gold_verifier.jsonl`、`km_gold_aligner.jsonl`，`human_verified`），可直接上传
+> Colab；本地不再跑训练。Notebook 已同步 ins2、T3(384)、Aligner T3(128)、Gold 评测与
+> 词嵌入 FP16 的现成命令。Gold 门禁结果（未达 0.95）见
+> `docs/benchmarks/km_gold_verifier_v0_1.md`、`km_gold_aligner_v0_1.md`。
 
 ## 一、训练前检查
 
