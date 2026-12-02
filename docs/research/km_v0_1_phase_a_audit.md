@@ -1364,6 +1364,20 @@ Acc 0.9623 / P 1.0 / R 0.913（21 / 23 正例，2 个漏判）；旗标 10、有
 复核率 0.1509，T3 略差。说明 T2-p 的同句对照已修复“同句判 contradicted”的回退，
 T3 没有额外收益。
 
+dev 0.97 阈值下 frozen 的 5 个假阳性（全部 SNLI，均为 `insufficient` 被判 supported）：
+
+| id | premise → claim | 问题 |
+| --- | --- | --- |
+| 000123 | 老妇人看着男人低头看地上的球 → “An elderly female is stalking a male.” | 过度推断（“看”被推成“跟踪”），也接近标签歧义 |
+| 000308 | 一群穿黑衣坐敞篷车的人 → “Froends ride in an open top vehicle together.” | SNLI 原始标签噪声（语义一致却被标 neutral，claim 还有拼写错误） |
+| 000351 | 人们在扶梯上等待、看玻璃外 → “The people are going up on the escalator.” | 把“等待到达”过度推断为“向上” |
+| 000360 | 侏儒的生日聚会 → “Children enjoying a birthday party.” | 把 “little people” 过度等同为 children |
+| 000362 | 同上 → “Children at a birthday party.” | 同上 |
+
+5 条中 4 条是过度蕴含（000123/000351/000360/000362），1 条（000308）更像原始标签
+噪声；它们正好覆盖 `frozen_label_adjudication.csv` 的盲审样本。阈值无法把这类
+高置信错误与真正例分开，必须靠人工裁决或更细的标签规范。
+
 结论：
 
 - 全量 T3 在 1 epoch / 128 长度下 dev 0.9021 / frozen 0.8220，与 T2-p（dev 0.9153 /
