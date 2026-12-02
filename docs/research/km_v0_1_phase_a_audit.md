@@ -251,10 +251,12 @@ HANS 导入（`core/benchmarks/km_import_hans.py`）：
 | --- | ---: | ---: | ---: |
 | T0 零样本 mDeBERTa | 0.6534 / 0.9867 | 0.0800 | 0.9971 |
 | T2-p 微调 | 0.6485 / 0.9900 | 0.3433 | 0.9978 |
+| T3 全量（128 长度） | 0.6429 / 0.9900 | 0.0033 | 0.9913 |
 
-两者在 0.5 阈值都有约 35% 假阳性（把句法相似但不支持的句子判成 supported）；
-T2-p 在 95% 精度区间仅比 T0 好一些，同样不可用于生产。报告：
-`km_ood_hans_v0_1.md`、`km_precision_t0_ood_v0_1.md`、`km_precision_t2p_ood_v0_1.md`。
+三者在 0.5 阈值都有 35%–55% 假阳性（把句法相似但不支持的句子判成 supported）；
+T2-p 在 95% 精度区间仅比 T0 好一些，T3 在 128 长度下几乎完全塌缩为 supported，
+同样不可用于生产。报告：`km_ood_hans_v0_1.md`、`km_precision_t0_ood_v0_1.md`、
+`km_precision_t2p_ood_v0_1.md`。
 
 其余数据来源计划不变：
 
@@ -1371,11 +1373,15 @@ T3 没有额外收益。
   0.9737 / 0.6379 的 Wilson 也只有 0.9255，仍未统计证明；
 - 192 长度在 4 GB 卡上不可行：内存贴合上限触发 WDDM 分页，13 步后步时恶化到
   50–114 s（推算约 7 h/epoch），已中止；384 长度 / 多 epoch 的正式 T3 仍需 Colab；
+- 域外 HANS 600：0.5 阈值 P 0.6429 / R 0.99，95% 精度下召回仅 0.0033（1 TP / 0 FP），
+  128 长度下模型几乎完全预测 supported，比 T2-p（0.3433）更差；T3 的 in-domain
+  收益没有转化为域外能力；
 - 该结果受 128 截断、1 epoch、fp16/Adafactor 限制，不是收敛结果，只作为“本地能做到
   什么程度”的可复现证据；
 - 产物：`D:/ShiyuanData/models/km_t3_full128_v0_1/metrics.json`、
-  `D:/ShiyuanData/evals/km_v0_1/{km_t3full128_frozen,precision_t3full128,ensemble_t3full128,advisory_t3full128}.json`；
-  报告 `docs/benchmarks/km_t3_full128_{frozen,precision,ensemble,advisory}_v0_1.md`。
+  `D:/ShiyuanData/evals/km_v0_1/{km_t3full128_frozen,precision_t3full128,ensemble_t3full128,advisory_t3full128,km_t3full128_ood,precision_t3full128_ood}.json`；
+  报告 `docs/benchmarks/km_t3_full128_{frozen,precision,ensemble,advisory,ood}_v0_1.md`、
+  `km_t3_full128_precision_ood_v0_1.md`。
 
 ## 六、风险
 
@@ -1473,7 +1479,7 @@ Advisory 实验在真实语料上暴露 T2 的数值/表格回退（0.6038 对�
 | 人工 Gold 精度 | Precision ≥ 0.95 | verifier 300 + aligner 250 盲审包已准备但未回收；所有 dev 指标都是 rule/llm 标签 | 未验证 |
 | 95% 精度的召回 | 保留可接受召回 | T2-p 两 seed：独立 95% 召回 0.429 / 0.238，frozen 0.724 / 0.764；dev 阈值迁移后 frozen 精度 0.942 / 0.946（<0.95）；T0+T2-p 的 max 集成点估计 0.9531 / 0.7011，Wilson 下界仅 0.9015；insufficient 2× 采样的 ins2 三个 seed 为 0.9549 / 0.7299、0.9500 / 0.7644、0.9342 / 0.8161（dev 0.95 时 2/3 过线）；dev 0.97 时三个 seed 为 0.975–0.982 / 0.60–0.68（3/3），但 Wilson 仅 0.93–0.94，未统计证明；剩余为 2–3 条高置信错误（§5.26/§5.27）；全量 T3（128 长度 1 epoch）dev 0.97 迁移 0.9593 / 0.6782，Wilson 0.9084，T0+T3 max 0.9737 / 0.6379，Wilson 0.9255（§5.28） | 点估计部分满足、统计未证明 |
 | 冻结测试集 | 人工核验、≥200 条 | verifier 只有 SNLI 500（非专项），专项盲审 300 条未回收；aligner 盲审 250 条未回收 | 不满足 |
-| 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；T0 0.5 P 0.653、T2-p 0.649，95% 精度召回 0.080 / 0.343 | 不满足 |
+| 域外泛化 | out_of_domain_test 非空且不回退 | HANS 600（MIT）已建；0.5 阈值 P：T0 0.653、T2-p 0.649、T3 0.643；95% 精度召回 0.080 / 0.343 / 0.003（T3 在 128 长度下塌缩为 supported） | 不满足 |
 | in-domain 收益 | 优于 T0 | T2 dev 0.9153/0.6741 vs T0 0.818/0.6114 | 部分满足（非人工） |
 | 真实语料泛化 | 不明显回退 | Gold Atom 53 对：T2 0.6038 / R 0.087（把同句判 contradicted），零样本 0.8868；T2-p 与 ins2 均为 Acc 1.0 / R 1.0，说明逐字对照修复了该回退，但测试对由规则变异构造、无独立陈述正例、非人工 Gold | 部分满足（证据弱） |
 | 部署体积 | ≤ 300 MB | MiniLM ONNX fp32 408 MB；INT8 静态 102.6 MB 但 Acc 0.35 | 不满足（精度） |

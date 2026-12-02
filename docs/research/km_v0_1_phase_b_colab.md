@@ -319,6 +319,7 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
 - **全量 T3 全参数（128 长度、1 epoch、fp16）**：19.2 分钟、峰值 3,629 MB，
   dev 0.9021 / 0.663、frozen 0.8220 / 0.6145；dev 0.97 迁移 frozen P 0.9593 / R 0.6782
   （Wilson 0.9084），T0+T3 max 集成 0.9737 / 0.6379（Wilson 0.9255），仍未统计达标；
+  HANS 域外 95% 精度召回仅 0.0033（T2-p 0.3433），128 长度下塌缩为 supported；
   192 长度在 4 GB 上因 WDDM 分页中止（约 7 h/epoch），384/多 epoch 仍需 Colab；
 - **T3 pilot（1,999 条、1 epoch、LoRA vs 全参数）**：LoRA dev 0.8680 / frozen 0.8280，
   全参数 dev 0.8537 / frozen 0.8160；同数据同步数下全参数没有收益，说明数据量
