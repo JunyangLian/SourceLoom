@@ -349,6 +349,6 @@ smoke 指标没有意义，不作为训练效果。确认脚本 API 可用后，
   确认量化的瓶颈是权重量化误差而不是内存；
 - aligner 无 frozen_test，最终验收仍缺人工 Gold；
 - verifier frozen_test 是 SNLI 原始标签，不是 SourceLoom 专项人工 Gold；LLM 预审
-  500 条一致率仅 0.804、contradicted 0.592（67/164 判 insufficient），说明 SNLI 的
-  contradiction ≈ “not entailed”，与 SourceLoom 定义不一致，95% 门禁参照本身不干净；
+  500 条一致率仅 0.804、contradicted 0.592（67/164 判 insufficient），说明 SNLI 中
+  大量 contradiction 实为 “not entailed”，与 SourceLoom 定义不一致，95% 门禁参照本身不干净；
 - 若 Colab 不可用，保留本说明与数据，由用户运行；不伪造结果。

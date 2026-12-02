@@ -1502,8 +1502,8 @@ Flash 流程对全部 500 条 blind 复核（只发 premise + claim），结果 
 | 000014 | 路虎驶过河流 → “A sedan is stuck in the middle of a river.” | 车型/状态均未出现，属不充分 |
 | 000015 | 男子在舞台弹电吉他 → “A man playing banjo on the floor.” | 乐器/地点不同，但原文未排除，属不充分 |
 
-这正是 SNLI 的 contradiction 与 SourceLoom `contradicted` 的定义差异：SNLI 把
-“not entailed”也记为 contradiction，而 SourceLoom 要求“与原文明确冲突”。
+这正是 SNLI 的 contradiction 与 SourceLoom `contradicted` 的定义差异：SNLI 标注中
+存在大量“not entailed → contradiction”的样本，而 SourceLoom 要求“与原文明确冲突”。
 后果：
 
 - 4 类 verifier 在 SNLI 上学习 contradicted/insufficient 边界时，会看到大量
