@@ -186,7 +186,9 @@ supported/contradicted 两类，说明 LLM 生成的“改一个事实”对通�
   去掉 partial（v6）、截断类别权重（v7）和 2 epoch（v8）都没有消除双峰
   （§5.20–§5.22）。mismatch 需要更多样本或新的采样方式，不能靠删/留 partial 解决；
 - boost 2 + 类别权重（§5.23）在 3/3 seed 上都学到 mismatch（F1 0.568–0.676），
-  是研究稳定化配方；但精度仅 0.42–0.57，仍不能作为生产指标。
+  是研究稳定化配方；但精度仅 0.42–0.57，仍不能作为生产指标；
+- 再叠加 131 条数值冲突 hard negatives 反而把精度压到 0.36、Acc 降到
+  0.749–0.789（§5.24），说明继续扩大规则变体不是解法。
 
 ### 3.4 人工冻结测试集准备（待人工标注）
 
@@ -374,7 +376,7 @@ comparison 1,487）构造“部分支持”：
 | 首批训练数据 | 完成（train 5,675；含 5,000 human_verified） | `docs/benchmarks/km_data_v0_1.md` |
 | 中文/领域训练数据 | 部分完成（中文 6,798 条；wikipedia、cmrc2018） | `km_import_zhwiki.py`、`km_generate_zh_claims.py`、`km_import_qa_aligner.py` |
 | 200–400 专项人工 Gold | 部分完成（verifier 300 + aligner 250 盲审 CSV 已导出，待人工标注） | `human_gold_review*.csv`、3.4、`km_review_packets_v0_1.md` |
-| Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 8 条实为 direct；mismatch 双峰：9 次训练 5 次 F1 0.64–0.69、4 次 0–0.065；boost 2 + 类别权重 3/3 seed 学到 mismatch 0.568–0.676，作为研究稳定化配方；uncertain 0；250 条盲审已备；Hotpot 4,767 条 partial 诊断负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19–5.23 |
+| Aligner 数据 | 部分完成（7,489 条，rule_verified；partial 30 中 8 条实为 direct；mismatch 双峰：9 次训练 5 次 F1 0.64–0.69、4 次 0–0.065；boost 2 + 类别权重 3/3 seed 学到 mismatch 0.568–0.676，作为研究稳定化配方；数值冲突 hard negatives 失败（精度降到 0.36）；uncertain 0；250 条盲审已备；Hotpot 4,767 条 partial 诊断负迁移） | `km_import_qa_aligner.py`、`km_import_hotpot.py`、`km_llm_aligner_audit.py`、3.3、3.4、3.7、5.19–5.23 |
 | T0 基线 | 完成 | `km_t0_frozen_v0_1.md`、`km_t0_dev_v0_1.md` |
 | T1/T2/T3 | T1/T2 本地完成；T3 内存可行（3.62GB）但约 13 s/step、25 h/epoch，本地未跑完 | 5.1、`km_t1/t2/a2c` 报告 |
 | MiniLM 蒸馏 | verifier 变体最高 dev 0.8383 / frozen 0.686（T2p-cw），但 95% 门禁不可用；aligner 类别加权 0.4789（partial 仍 0） | 5.3、5.17、`km_minilm_distill_variants_v0_1.md` |
@@ -1192,6 +1194,32 @@ mismatch（152/6,003 ≈ 2.5%）。新增 `--sampler-boost-label` /
 - 指标：`km_a2boost_s1/s2_metrics.json`、`km_a2boost5nw_s1/s2_metrics.json`、
   `km_a2boost2_s1/s2/s3_metrics.json`。
 
+### 5.24 数值冲突 hard negatives（失败实验）
+
+boost 2 把 mismatch 的召回稳定在 0.83–0.90，但精度只有 0.42–0.57。为了提升精度，
+从 aligner train 的 2,906 条 direct 中抽取“query 与 claim 共享非年份数字”的记录，
+把 claim 中该数字 +1，构造 131 条 `constraint_mismatch` hard negatives
+（zh 103 / en 28，`augmented=True`，只进 train），再叠加 boost 2 + 类别权重训练。
+
+| 模型 | seed | Acc | Macro-F1 | mismatch P | mismatch R | mismatch F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| boost 2（基线） | 1 | 0.8327 | 0.4510 | 0.4154 | 0.9000 | 0.5684 |
+| boost 2（基线） | 2 | 0.8191 | 0.4649 | 0.5682 | 0.8333 | **0.6757** |
+| + 数值冲突 | 1 | 0.7886 | 0.4220 | 0.3611 | 0.8667 | 0.5098 |
+| + 数值冲突 | 2 | 0.7493 | 0.4070 | 0.3590 | 0.9333 | 0.5185 |
+
+- 两个 seed 都变差：mismatch 精度从 0.42–0.57 降到 0.36，Acc 掉 3–7 个点；
+- 原因：模型把“任何数字不同”都当成 mismatch，而 dev 的 mismatch 主要是年份冲突，
+  数字冲突把边界推向“过度报警”，direct/related 被误判为 mismatch；
+- 与 Hotpot 的教训一致：规则生成的 hard negatives 如果与目标构念不完全一致，
+  增加数量只会放大错误边界，不能提升精度；
+- 结论：不采纳数值冲突 hard negatives；boost 2 + 类别权重仍是当前最好的稳定化配方，
+  但 mismatch 精度仍不足以进入生产。要提升精度，需要人工确认的冲突样本或显式约束
+  输入，而不是继续扩大规则变体；
+- 代码：`core/benchmarks/km_build_numeric_conflicts.py`、
+  `tests/test_km_build_numeric_conflicts.py`；报告
+  `docs/benchmarks/km_numeric_conflicts_v0_1.md`；指标 `km_a2nc_s1/s2_metrics.json`。
+
 ## 六、风险
 
 - **模板过拟合**：v0.7 合成 test 0.99 但真实 P 0.85，不能继续扩大同模板数据；
@@ -1241,7 +1269,8 @@ v6 也是 0 / 0.6944，weight-cap 20 的 v7 仍有 0.0645 崩溃，2 epoch 的 v
 9 次训练 5 次正常、4 次崩溃，证明 mismatch 双峰不是 partial、极端权重或轮数造成的，
 而是 152 条 mismatch 样本下的训练不稳定；boost 2 + 类别权重在 3/3 seed 上都学到
 mismatch（F1 0.568–0.676，均值 0.606），把双峰变成可复现区间，但精度仍只有
-0.42–0.57，不能作为生产指标；
+0.42–0.57，不能作为生产指标；再叠加 131 条数值冲突 hard negatives 把精度压到
+0.36（§5.24），该增强不采纳；
 用 HotpotQA 构造的 4,767 条干净 partial 在 v3 上全部判错，混入训练后 canonical dev
 降到 0.7988/0.3282（全量）或 0.8076/0.3285（500 条），mismatch F1 均归零；
 旧 qid 切分下的 0.7093/0.2901、0.8069/0.4526 含 145 条 dev 文本泄漏，已作废；
