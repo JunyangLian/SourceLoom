@@ -123,6 +123,7 @@ def upload_dataset(state_dir: Path, dataset_id: str, message: str,
         "title": title or dataset_id.split("/")[-1],
         "id": dataset_id,
         "licenses": [{"name": "CC0-1.0"}],
+        "isPrivate": True,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     env = dict(os.environ)
     command = ["kaggle", "datasets", "version", "-p", str(state_dir),
