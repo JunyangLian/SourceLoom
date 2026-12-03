@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from benchmarks import paper_questions, paper_sections  # noqa: E402
+from benchmarks import paper_questions, paper_sections, paper_tables  # noqa: E402
 from shiyuan import db, extractors, indexer, scanner, search, store  # noqa: E402
 
 K = 5
@@ -268,6 +268,29 @@ def _passages(text: str) -> list[str]:
     return [part.strip() for part in parts if len(part.strip()) >= 20]
 
 
+_NUMBER_TOKEN = re.compile(r"(?<![\w-])(\d{1,3}(?:\.\d+)?)")
+
+
+def _metric_value(passage: str, metric: str) -> str:
+    """指标数值可能在指标名之前（23.0% accuracy）或之后（accuracy of 91.2）。"""
+    best = None
+    for occurrence in paper_questions._METRIC_WORD.finditer(passage):
+        if occurrence.group(1).lower() != metric:
+            continue
+        after = passage[occurrence.end():occurrence.end() + 40]
+        before = passage[max(0, occurrence.start() - 40):occurrence.start()]
+        for text, direction in ((after, 0), (before, 1)):
+            match = _NUMBER_TOKEN.search(text)
+            if not match:
+                continue
+            if re.fullmatch(r"(19|20)\d{2}", match.group(1)):
+                continue
+            gap = match.start() if direction == 0 else len(text) - match.end()
+            if best is None or gap < best[0]:
+                best = (gap, match.group(1))
+    return best[1] if best else ""
+
+
 def _answer_from(text: str, question: dict) -> str:
     kind = question["type"]
     if kind == "sample_size":
@@ -279,13 +302,9 @@ def _answer_from(text: str, question: dict) -> str:
     if kind == "metric":
         metric = (question.get("extra") or {}).get("metric") or ""
         for passage in _passages(text):
-            for item in paper_questions._METRIC_WORD.finditer(passage):
-                if item.group(1).lower() != metric:
-                    continue
-                tail = passage[item.end():item.end() + 60]
-                match = re.search(r"(?<![\w-])(\d{1,3}(?:\.\d+)?)", tail)
-                if match:
-                    return match.group(1)
+            value = _metric_value(passage, metric)
+            if value:
+                return value
         return ""
     if kind == "group":
         for passage in _passages(text):
@@ -741,6 +760,24 @@ def _gold_report(path: Path, gold: list[dict], review: list[dict],
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _answer_from_candidates(texts: list[str], question: dict,
+                            query: str) -> str:
+    """在前 3 条证据里读数：优先与问题锚点重合的片段，避免只看第 1 条漏答案。"""
+    anchors = {word for word in re.findall(r"[A-Za-z][A-Za-z0-9\-]{2,}",
+                                           (query or "").lower())
+               if word not in paper_questions._STOP}
+    best = ("", -1.0)
+    for index, text in enumerate(texts):
+        answer = _answer_from(text, question)
+        if not answer:
+            continue
+        overlap = sum(1 for word in anchors if word in (text or "").lower())
+        score = overlap + (0.5 if index == 0 else 0.0)
+        if score > best[1]:
+            best = (answer, score)
+    return best[0]
+
+
 def evaluate(conn: sqlite3.Connection, papers: list[dict],
              questions: list[dict], *, k: int = K,
              query_field: str = "query") -> dict:
@@ -761,9 +798,14 @@ def evaluate(conn: sqlite3.Connection, papers: list[dict],
         base_text = ""
         if items and items[0].get("chunk_id"):
             base_text = _chunk_text(conn, items[0]["chunk_id"])
+        base_texts = [base_text] if base_text else []
+        for item in items[1:3]:
+            if item.get("chunk_id"):
+                base_texts.append(_chunk_text(conn, item["chunk_id"]))
         enh_text = enhanced_items[0]["snippet"] if enhanced_items else ""
-        base_answer = _answer_from(base_text, question)
-        enh_answer = _answer_from(enh_text, question)
+        enh_texts = [item.get("snippet") or "" for item in enhanced_items[:3]]
+        base_answer = _answer_from_candidates(base_texts, question, query)
+        enh_answer = _answer_from_candidates(enh_texts, question, query)
         row = {
             "id": question.get("question_id") or question.get("id"),
             "type": question["type"],
@@ -975,7 +1017,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--corpus", nargs="*", default=[])
     parser.add_argument("--pilot", type=int, default=30)
     parser.add_argument("--command", choices=("build", "run", "pairs", "gold",
-                                              "gold-import", "gold-merge"),
+                                              "gold-import", "gold-merge", "tables"),
                         default="run")
     parser.add_argument("--json", default="")
     parser.add_argument("--report", default="")
@@ -987,6 +1029,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--human-review", default="")
     parser.add_argument("--prefill", default="",
                         help="上一轮人工核对 CSV；生成新核对表时按 id 预填")
+    parser.add_argument("--tables-out", default="")
+    parser.add_argument("--pilot-only", action="store_true")
+    parser.add_argument("--max-tables", type=int, default=25)
     args = parser.parse_args(argv)
     data = Path(args.data)
     corpus_paths = [Path(item) for item in args.corpus] or [
@@ -1003,6 +1048,53 @@ def main(argv: list[str] | None = None) -> int:
     pilot, train = split_papers(papers, pilot=args.pilot, pinned=pinned)
     if not pinned:
         save_pinned(pinned_path, pilot)
+    if args.command == "tables":
+        target = Path(args.tables_out or (data / "tables.json"))
+        tables: dict[str, list[dict]] = {}
+        if target.exists():
+            try:
+                tables = json.loads(target.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                tables = {}
+        selected = pilot if args.pilot_only else papers
+        for paper in selected:
+            if paper["name"] in tables:
+                continue
+            rows = paper_tables.extract_pdf(
+                data / "corpus" / "pdfs" / paper["name"],
+                max_tables=args.max_tables)
+            tables[paper["name"]] = rows
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(tables, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+            print(f"tables {paper['name']}: {len(rows)}", flush=True)
+        stats = {
+            "papers": len(tables),
+            "papers_with_tables": sum(1 for rows in tables.values() if rows),
+            "tables": sum(len(rows) for rows in tables.values()),
+            "pages_with_tables": len({(name, table["page"])
+                                      for name, rows in tables.items()
+                                      for table in rows}),
+        }
+        if args.gold_in:
+            gold = [json.loads(line) for line in
+                    Path(args.gold_in).read_text(encoding="utf-8").splitlines()
+                    if line.strip()]
+            answerable = [item for item in gold if item.get("answerable", True)]
+            page_hit = answer_in_table = 0
+            for item in answerable:
+                rows = [table for table in tables.get(item["paper"], [])
+                        if table["page"] == item.get("page")]
+                if rows:
+                    page_hit += 1
+                if any(paper_tables.covers_value(table, item.get("answer") or "")
+                       for table in rows):
+                    answer_in_table += 1
+            stats["gold_answerable"] = len(answerable)
+            stats["gold_page_with_table"] = page_hit
+            stats["gold_answer_in_table"] = answer_in_table
+        print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "gold-merge":
         paths = [Path(item) for item in (args.gold_in or "").split(",")
                  if item.strip()]
