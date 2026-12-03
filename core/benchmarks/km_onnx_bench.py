@@ -147,6 +147,20 @@ def _int8(source: Path, target: Path, selective: bool) -> dict:
         return {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
+def _input_names(source: Path) -> set[str]:
+    """读取 ONNX 图的真实输入名。
+
+    torch.onnx.export 会剪掉模型 forward 未使用的输入（DeBERTa 常见：没有
+    token_type_ids），校准数据若照旧塞三个键，quantize_static 会直接报
+    `Invalid input name: token_type_ids`。
+    """
+    import onnx
+
+    model = onnx.load(str(source), load_external_data=False)
+    initializers = {item.name for item in model.graph.initializer}
+    return {item.name for item in model.graph.input} - initializers
+
+
 def _int8_static(source: Path, target: Path, tokenizer, records, task: str,
                  max_length: int, limit: int = 64) -> dict:
     import numpy as np
@@ -160,24 +174,27 @@ def _int8_static(source: Path, target: Path, tokenizer, records, task: str,
         def get_next(self):
             return next(self.feeds, None)
 
+    names = _input_names(source)
     feeds = []
     samples = _sample(records, limit)
     for start in range(0, len(samples), 8):
         encoded = _encode(tokenizer, samples[start:start + 8], task,
                           max_length)
         input_ids = encoded["input_ids"].numpy().astype("int64")
-        feeds.append({
+        batch = {
             "input_ids": input_ids,
             "attention_mask": encoded["attention_mask"].numpy().astype("int64"),
             "token_type_ids": np.zeros_like(input_ids),
-        })
+        }
+        feeds.append({key: value for key, value in batch.items()
+                      if key in names})
     try:
         quantize_static(
             str(source), str(target), Reader(feeds),
             quant_format=QuantFormat.QDQ, per_channel=True,
             activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8)
         return {"path": str(target), "bytes": target.stat().st_size,
-                "calibration": len(samples)}
+                "calibration": len(samples), "inputs": sorted(names)}
     except Exception as exc:  # noqa: BLE001
         return {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:300]}
 

@@ -26,3 +26,22 @@ def test_sample_is_deterministic_and_bounded():
     assert picked == bench._sample(records, 10)
     assert bench._sample(records, 0) == records
     assert bench._sample(records, 200) == records
+
+
+def test_input_names_ignore_pruned_and_initializer_inputs(tmp_path):
+    """导出图可能剪掉 token_type_ids；权重若被列为 input 也不能算输入。"""
+    import onnx
+    from onnx import TensorProto, helper
+
+    weight = helper.make_tensor("weight", TensorProto.FLOAT, [2, 2],
+                                [1.0, 0.0, 0.0, 1.0])
+    graph = helper.make_graph(
+        [helper.make_node("MatMul", ["input_ids", "weight"], ["logits"])],
+        "tiny",
+        [helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, 2]),
+         helper.make_tensor_value_info("weight", TensorProto.FLOAT, [2, 2])],
+        [helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, 2])],
+        initializer=[weight])
+    path = tmp_path / "tiny.onnx"
+    onnx.save(helper.make_model(graph), str(path))
+    assert bench._input_names(path) == {"input_ids"}
