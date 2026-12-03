@@ -77,7 +77,7 @@ def test_build_for_paper_keeps_one_fact_per_type():
     chunks = [
         {"chunk_id": "c1", "text": "Abstract\nWe train on 1,200 examples collected from three sites.",
          "page": 1, "ordinal": 0},
-        {"chunk_id": "c2", "text": "4 Results\nAccuracy is 91.2% on the test set.",
+        {"chunk_id": "c2", "text": "4 Results\nOn the GLUE dataset, BERT achieves an accuracy of 91.2%.",
          "page": 2, "ordinal": 1},
     ]
     built, mapping = sections.build(chunks)
@@ -89,6 +89,23 @@ def test_build_for_paper_keeps_one_fact_per_type():
     assert sample["page"] == 1
     metric = next(fact for fact in facts if fact["type"] == "metric")
     assert metric["answer"] == "91.2"
+
+
+def test_generation_rejects_config_values_and_generic_methods():
+    # 上下文长度/截断不是样本量
+    assert questions._sample_fact(
+        "The maximum context length is set to 512 tokens for training.") is None
+    # 递进式指标句缺少数据集/对象时，不生成 metric 事实
+    chunks = [{"chunk_id": "c1", "text": "4 Results\nAccuracy improves to 91.2% on the test set.",
+               "page": 3, "ordinal": 0}]
+    built, mapping = sections.build(chunks)
+    facts = questions.build_for_paper(chunks, built, mapping, "A Paper")
+    assert all(fact["type"] != "metric" for fact in facts)
+    # 形容词/片段不算方法名
+    chunk = {"chunk_id": "c2", "text": "2 Method\nWe used preregistered regressions."}
+    facts = questions.facts_from_chunk(chunk, {"title": "Method", "kind": "methods"},
+                                       "A Paper")
+    assert all(fact["type"] != "method" for fact in facts)
 
 
 def test_grouped_metrics_rank_positive_first():

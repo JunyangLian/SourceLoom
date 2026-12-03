@@ -358,7 +358,9 @@ def export_questions(questions: list[dict], path: Path) -> None:
 
 
 def verify_question(question: dict, pages: dict[int, str],
-                    chunk_text: str) -> tuple[bool, list[str], list[str]]:
+                    chunk_text: str,
+                    skip_pages: set[int] | None = None
+                    ) -> tuple[bool, list[str], list[str]]:
     """逐题核对：引文在页、答案在引文、指标词/单位/组别一致、答案无歧义。
 
     返回 (是否进入 Gold, 通过的检查项, 标记)。硬标记一律不进 Gold，
@@ -370,7 +372,8 @@ def verify_question(question: dict, pages: dict[int, str],
         metric = (question.get("extra") or {}).get("metric") or ""
         if not metric:
             return False, checks, ["absent_without_metric"]
-        joined = " ".join(pages.values()).lower()
+        joined = " ".join(text for page, text in pages.items()
+                          if page not in (skip_pages or set())).lower()
         if re.search(r"\b" + re.escape(metric) + r"\b", joined):
             return False, checks, ["metric_present_in_paper"]
         return True, ["metric_absent"], []
@@ -426,6 +429,7 @@ def build_gold(conn: sqlite3.Connection, papers: list[dict],
                questions: list[dict], pdf_dir: Path) -> tuple[list[dict], list[dict]]:
     """把 silver 题逐题核对成 Gold；失败的写入 review 并给出原因。"""
     pages_cache: dict[str, dict[int, str]] = {}
+    by_version = {paper["version_id"]: paper for paper in papers}
     gold, review = [], []
     for question in questions:
         name = question.get("paper") or ""
@@ -440,9 +444,19 @@ def build_gold(conn: sqlite3.Connection, papers: list[dict],
                 print(f"PDF 读取失败 {name}: {type(exc).__name__}")
         chunk_text = (_chunk_text(conn, question.get("chunk_id") or "")
                       if question.get("chunk_id") else "")
+        # “论文未报告”只排除参考文献页；正文里提过就不能算未报告。
+        ref_pages: set[int] = set()
+        owner = by_version.get(question.get("version_id"))
+        if owner:
+            for section in owner["sections"]:
+                if section["kind"] != "references":
+                    continue
+                for page in range(int(section.get("page_start") or 0),
+                                  int(section.get("page_end") or 0) + 1):
+                    ref_pages.add(page)
         target_question = question
         ok, checks, flags = verify_question(target_question, pages_cache[name],
-                                            chunk_text)
+                                            chunk_text, skip_pages=ref_pages)
         if not ok and flags == ["quote_not_on_page"]:
             # chunk 可能跨页：引文只在一页出现时，修正页码而不是直接丢弃。
             matches = [page for page, text in pages_cache[name].items()
@@ -450,7 +464,8 @@ def build_gold(conn: sqlite3.Connection, papers: list[dict],
             if len(matches) == 1:
                 target_question = {**question, "page": matches[0]}
                 ok, checks, flags = verify_question(
-                    target_question, pages_cache[name], chunk_text)
+                    target_question, pages_cache[name], chunk_text,
+                    skip_pages=ref_pages)
                 if ok:
                     checks.append("page_corrected")
         record = {
@@ -484,7 +499,8 @@ def build_gold(conn: sqlite3.Connection, papers: list[dict],
     return gold, review
 
 
-def _write_gold(gold: list[dict], review: list[dict], target: Path) -> None:
+def _write_gold(gold: list[dict], review: list[dict], target: Path,
+                prefill: dict[str, dict] | None = None) -> None:
     import csv
     import random
 
@@ -525,12 +541,17 @@ def _write_gold(gold: list[dict], review: list[dict], target: Path) -> None:
                          "human_ok(1/0)", "corrected_answer", "corrected_page",
                          "notes"])
         for index, item in enumerate(ordered, start=1):
+            prior = (prefill or {}).get(item["id"]) or {}
             writer.writerow([index, item["id"], item["paper"], item["page"],
                              item["type"], item["query"], item.get("query_zh"),
                              item["answer"], item.get("unit"), item.get("group"),
                              item.get("condition"), item["quote"],
                              item.get("section_title"),
-                             ",".join(item.get("flags") or []), "", "", "", ""])
+                             ",".join(item.get("flags") or []),
+                             (prior.get("human_ok(1/0)") or "").strip(),
+                             (prior.get("corrected_answer") or "").strip(),
+                             (prior.get("corrected_page") or "").strip(),
+                             (prior.get("notes") or "").strip()])
 
 
 def import_human_gold(gold: list[dict],
@@ -695,7 +716,7 @@ def evaluate(conn: sqlite3.Connection, papers: list[dict],
         base_answer = _answer_from(base_text, question)
         enh_answer = _answer_from(enh_text, question)
         row = {
-            "id": question["question_id"],
+            "id": question.get("question_id") or question.get("id"),
             "type": question["type"],
             "answerable": question.get("answerable", True),
             "query": query,
@@ -914,6 +935,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gold-in", default="")
     parser.add_argument("--gold-out", default="")
     parser.add_argument("--human-review", default="")
+    parser.add_argument("--prefill", default="",
+                        help="上一轮人工核对 CSV；生成新核对表时按 id 预填")
     args = parser.parse_args(argv)
     data = Path(args.data)
     corpus_paths = [Path(item) for item in args.corpus] or [
@@ -971,10 +994,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.questions:
         export_questions(questions, Path(args.questions))
     if args.command == "gold":
+        prefill: dict[str, dict] = {}
+        if args.prefill and Path(args.prefill).exists():
+            import csv
+
+            with Path(args.prefill).open(encoding="utf-8-sig", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    identifier = (row.get("id") or "").strip()
+                    if identifier:
+                        prefill[identifier] = row
         gold, review = build_gold(conn, pilot, questions,
                                   data / "corpus" / "pdfs")
         target = Path(args.gold or (data / "gold" / "paper_gold_v0_1.jsonl"))
-        _write_gold(gold, review, target)
+        _write_gold(gold, review, target, prefill=prefill)
         gold_ids = {item["id"] for item in gold}
         gold_questions = [item for item in questions
                           if item["question_id"] in gold_ids]

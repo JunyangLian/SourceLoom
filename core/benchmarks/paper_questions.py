@@ -21,8 +21,12 @@ _SAMPLE_N = re.compile(r"\b[Nn]\s*=\s*(\d[\d,]{0,7})")
 _SAMPLE_UNIT = re.compile(
     r"(\d[\d,]{1,7})\s+(participants|patients|subjects|examples|samples|"
     r"documents|sentences|images|instances|pairs|questions|articles|records|"
-    r"tweets|reviews|studies|volunteers|annotators|models|datasets|tokens)\b",
+    r"tweets|reviews|studies|volunteers|annotators|models|datasets)\b",
     re.IGNORECASE)
+SAMPLE_UNITS = {"participants", "patients", "subjects", "examples", "samples",
+                "documents", "sentences", "images", "instances", "pairs",
+                "questions", "articles", "records", "tweets", "reviews",
+                "studies", "volunteers", "annotators", "models", "datasets"}
 _GROUPS = (
     re.compile(
         r"(\d[\d,]{0,6})\s+(?:participants|patients|subjects)[^.]{0,40}?"
@@ -50,7 +54,8 @@ _SAMPLE_CONTEXT = re.compile(
     r"volunteers|annotators|datasets|tokens)\b", re.IGNORECASE)
 _SAMPLE_BAD = re.compile(
     r"\b(tile|width|dimension|hidden|layers?|batch|beam|epochs?|heads?|"
-    r"d_model|precision|float|bits?|embedding)\b", re.IGNORECASE)
+    r"d_model|precision|float|bits?|embedding|context|truncat\w*|window|"
+    r"maximum|max|minimum|min|limit)\b", re.IGNORECASE)
 _NUM = re.compile(r"(?<![\w-])(\d{1,3}(?:\.\d+)?)(?![\w-])\s*(%|percent)?",
                   re.IGNORECASE)
 _METRIC_WORD = re.compile(
@@ -105,8 +110,9 @@ def _topic(title: str, limit: int = 6) -> str:
 
 
 def _dataset_hint(sentence: str) -> str:
+    # 关键词大小写不敏感，但数据集名必须大写开头，避免把 "on two" 当成数据集。
     match = re.search(
-        r"\b(?:on|dataset|benchmark|corpus|test set of|evaluated on)\s+"
+        r"\b(?i:on|dataset|benchmark|corpus|test set of|evaluated on)\s+"
         r"(?:the\s+)?([A-Z][A-Za-z0-9\-]{2,24})", sentence)
     if match:
         return match.group(1)
@@ -211,8 +217,26 @@ def _sample_fact(sentence: str) -> tuple[str, str] | None:
     return answer, unit
 
 
+_TABLE_REF = re.compile(r"\b(?:Table|Figure|Fig\.)\s*\d+")
+_ACHIEVE = re.compile(r"achiev|reache|obtain|scor|yield|report|improv|"
+                      r"outperform|gain", re.IGNORECASE)
+
+
+def _achievement_context(sentence: str, value: str) -> bool:
+    """数值前 120 字符里要有“达到/报告”类动词，避免把表头或编号当结果。"""
+    index = sentence.find(value) if value else -1
+    left = sentence[:index] if index > 0 else sentence
+    return bool(_ACHIEVE.search(left[-120:]))
+
+
 def _metric_fact(sentence: str) -> tuple[str, str, str] | None:
     """选离指标名最近的数字；跳过 versus/than 之后与年份。"""
+    if _TABLE_REF.search(sentence):
+        return None
+    compact = re.sub(r"\s+", "", sentence)
+    if len(compact) >= 100 and sum(
+            char.isdigit() for char in compact) / len(compact) > 0.25:
+        return None
     best = None
     for metric in _METRIC_WORD.finditer(sentence):
         name = metric.group(1).lower()
@@ -268,33 +292,26 @@ def facts_from_chunk(chunk: dict, section: dict, title: str) -> list[dict]:
                 metric, answer, unit = parsed
                 dataset = _dataset_hint(sentence)
                 model = _model_hint(sentence, answer)
-                anchor = _anchors(sentence, answer, limit=4) or topic[:30]
-                subject = " ".join(item for item in (model, dataset) if item) or anchor
-                query_en = f"What {metric} is reported for {subject}?"
-                query_zh = f"{subject} 的 {metric} 是多少？"
-                found["metric"] = _fact(
-                    "metric", chunk, section, sentence, answer=answer,
-                    unit=unit, group=_group_of(sentence, answer),
-                    condition=_condition_of(sentence, answer),
-                    query_en=query_en, query_zh=query_zh,
-                    extra={"metric": metric, "dataset": dataset, "model": model,
-                           "anchor": anchor})
-        if "group" not in found:
-            parsed = _group_fact(sentence)
-            if parsed:
-                answer, label = parsed
-                anchor = _anchors(sentence, answer, limit=3)
-                found["group"] = _fact(
-                    "group", chunk, section, sentence, answer=answer,
-                    unit="participants", group=label,
-                    condition=_condition_of(sentence, answer),
-                    query_en=f"How many participants are in the {label} group {anchor}?",
-                    query_zh=f"{label} 组（{anchor}）的样本量是多少？")
+                # 人工复核反馈：没有明确对象/数据集的指标值无法判定归属，直接不生成。
+                if (model and dataset and _achievement_context(sentence, answer)
+                        and model != dataset):
+                    anchor = _anchors(sentence, answer, limit=4) or topic[:30]
+                    subject = f"{model} on {dataset}"
+                    query_en = f"What {metric} is reported for {subject}?"
+                    query_zh = f"{subject} 的 {metric} 是多少？"
+                    found["metric"] = _fact(
+                        "metric", chunk, section, sentence, answer=answer,
+                        unit=unit, group=_group_of(sentence, answer),
+                        condition=_condition_of(sentence, answer),
+                        query_en=query_en, query_zh=query_zh,
+                        extra={"metric": metric, "dataset": dataset,
+                               "model": model, "anchor": anchor})
         if "method" not in found:
             match = _METHOD.search(sentence)
             if match:
                 answer = _clean_answer(match.group(1))
-                if len(answer) >= 3:
+                # 只保留像方法名的专有名词，避免 preregistered / character 这类修饰词。
+                if re.fullmatch(r"[A-Z][A-Za-z0-9\-\.]{1,20}", answer):
                     anchor = _anchors(sentence, answer, limit=4) or topic[:30]
                     found["method"] = _fact(
                         "method", chunk, section, sentence, answer=answer,
@@ -321,19 +338,24 @@ _SECTION_ORDER = {"abstract": 0, "results": 1, "methods": 2, "other": 3}
 
 
 def build_for_paper(chunks: list[dict], sections: list[dict],
-                    mapping: dict[str, str], title: str) -> list[dict]:
-    """每篇论文每类最多一条，按 abstract→results→methods 的顺序优先取。"""
+                    mapping: dict[str, str], title: str,
+                    max_per_type: int = 3) -> list[dict]:
+    """每篇论文每类最多取 max_per_type 条，按 abstract→results→methods 排序。"""
     section_of = {section["section_id"]: section for section in sections}
     ordered = sorted(chunks, key=lambda item: _SECTION_ORDER.get(
         section_of[mapping[item["chunk_id"]]]["kind"], 9))
-    found: dict[str, dict] = {}
+    found: list[dict] = []
+    counts: dict[str, int] = {}
     for chunk in ordered:
         section = section_of[mapping[chunk["chunk_id"]]]
         if section["kind"] not in _SECTION_ORDER:
             continue
         for fact in facts_from_chunk(chunk, section, title):
-            found.setdefault(fact["type"], fact)
-    return dedupe(list(found.values()))
+            if counts.get(fact["type"], 0) >= max_per_type:
+                continue
+            counts[fact["type"]] = counts.get(fact["type"], 0) + 1
+            found.append(fact)
+    return dedupe(found)
 
 
 def missing_type_fact(paper: dict, present: set[str]) -> dict | None:
