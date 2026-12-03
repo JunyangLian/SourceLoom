@@ -1,5 +1,6 @@
 """论文级章节识别、问题生成与排序指标的纯逻辑测试。"""
 
+from benchmarks import paper_pilot
 from benchmarks import paper_questions as questions
 from benchmarks import paper_rank
 from benchmarks import paper_sections as sections
@@ -111,3 +112,53 @@ def test_pairs_examples_keep_group_and_labels():
     assert [item["label"] for item in items] == [1, 0]
     assert items[0]["group"] == items[1]["group"] == "q1"
     assert paper_rank.examples(rows, "dev") == []
+
+
+def _gold_question(**overrides):
+    record = {
+        "question_id": "q1", "type": "metric", "answerable": True,
+        "quote": "The model reaches 91.2% accuracy on the test set.",
+        "answer": "91.2", "unit": "%", "group": "", "page": 3,
+        "extra": {"metric": "accuracy"},
+    }
+    record.update(overrides)
+    return record
+
+
+def test_verify_question_accepts_consistent_item():
+    pages = {3: "Results. The model reaches 91.2% accuracy on the test set. Done."}
+    ok, checks, flags = paper_pilot.verify_question(_gold_question(), pages, "")
+    assert ok
+    assert "quote_on_page" in checks and "answer_in_quote" in checks
+    assert "answer_year" not in flags
+
+
+def test_verify_question_rejects_wrong_page_or_repeated_answer():
+    pages = {3: "Results. The model reaches 91.2% accuracy on the test set.",
+             4: "Unrelated appendix text about data collection."}
+    wrong = _gold_question(page=4)
+    ok, _, flags = paper_pilot.verify_question(wrong, pages, "")
+    assert not ok and flags == ["quote_not_on_page"]
+    repeated = _gold_question(
+        quote="Accuracy 91.2% on set A and 91.2% on set B.")
+    ok, _, flags = paper_pilot.verify_question(repeated, {3: repeated["quote"]}, "")
+    assert not ok and "answer_repeated" in flags
+
+
+def test_verify_question_rejects_method_fragment():
+    record = _gold_question(
+        type="method", answer="the", unit="method",
+        quote="For training we use the model described above.")
+    ok, _, flags = paper_pilot.verify_question(record, {3: record["quote"]}, "")
+    assert not ok and "method_fragment" in flags
+
+
+def test_verify_absent_rejects_metric_present_in_paper():
+    record = {"question_id": "q2", "type": "absent", "answerable": False,
+              "extra": {"metric": "bleu"}}
+    ok, checks, _ = paper_pilot.verify_question(
+        record, {1: "We report BLEU scores on three datasets."}, "")
+    assert not ok
+    ok, checks, _ = paper_pilot.verify_question(
+        record, {1: "We report accuracy only."}, "")
+    assert ok and checks == ["metric_absent"]

@@ -27,10 +27,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmarks import paper_questions, paper_sections  # noqa: E402
-from shiyuan import db, indexer, scanner, search, store  # noqa: E402
+from shiyuan import db, extractors, indexer, scanner, search, store  # noqa: E402
 
 K = 5
 DEEP = 200
+HARD_FLAGS = {"answer_year", "answer_repeated", "group_label_weak",
+              "method_fragment"}
+_WEAK_GROUPS = {"group", "and", "alone", "of", "the", "control", "treatment"}
 
 
 def load_corpus(paths: list[Path]) -> dict[str, dict]:
@@ -354,6 +357,216 @@ def export_questions(questions: list[dict], path: Path) -> None:
             ])
 
 
+def verify_question(question: dict, pages: dict[int, str],
+                    chunk_text: str) -> tuple[bool, list[str], list[str]]:
+    """逐题核对：引文在页、答案在引文、指标词/单位/组别一致、答案无歧义。
+
+    返回 (是否进入 Gold, 通过的检查项, 标记)。硬标记一律不进 Gold，
+    软标记（表格、上下文偏短）保留但在报告里单列。
+    """
+    checks: list[str] = []
+    flags: list[str] = []
+    if not question.get("answerable", True):
+        metric = (question.get("extra") or {}).get("metric") or ""
+        if not metric:
+            return False, checks, ["absent_without_metric"]
+        joined = " ".join(pages.values()).lower()
+        if re.search(r"\b" + re.escape(metric) + r"\b", joined):
+            return False, checks, ["metric_present_in_paper"]
+        return True, ["metric_absent"], []
+    quote = question.get("quote") or ""
+    answer = (question.get("answer") or "").strip()
+    page = question.get("page")
+    if not quote or not answer or page is None:
+        return False, checks, ["missing_fields"]
+    page_text = pages.get(int(page))
+    if page_text is None:
+        return False, checks, ["page_missing"]
+    if _compact(quote) not in _compact(page_text):
+        return False, checks, ["quote_not_on_page"]
+    checks.append("quote_on_page")
+    if question["type"] == "method":
+        if answer.lower() not in quote.lower():
+            return False, checks, ["answer_not_in_quote"]
+        if len(answer) < 4 or " the " in f" {answer.lower()} ":
+            flags.append("method_fragment")
+    else:
+        pattern = r"(?<![\d.])" + re.escape(answer) + r"(?![\d])"
+        if not re.search(pattern, quote):
+            return False, checks, ["answer_not_in_quote"]
+        if len(re.findall(pattern, quote)) > 1:
+            flags.append("answer_repeated")
+    checks.append("answer_in_quote")
+    if question["type"] == "metric":
+        metric = (question.get("extra") or {}).get("metric") or ""
+        if metric and metric not in quote.lower():
+            return False, checks, ["metric_not_in_quote"]
+        checks.append("metric_in_quote")
+    if question["type"] == "sample_size":
+        unit = (question.get("unit") or "").lower()
+        if unit and unit not in quote.lower():
+            flags.append("unit_not_in_quote")
+    if question["type"] == "group":
+        label = (question.get("group") or "").strip().lower()
+        if not label or label in _WEAK_GROUPS:
+            flags.append("group_label_weak")
+        elif label not in quote.lower():
+            flags.append("group_not_in_quote")
+    if re.fullmatch(r"(19|20)\d{2}", answer):
+        flags.append("answer_year")
+    if _table_like(chunk_text):
+        flags.append("table_chunk")
+    if len(quote) < 60:
+        flags.append("short_context")
+    passed = not (set(flags) & HARD_FLAGS)
+    return passed, checks, flags
+
+
+def build_gold(conn: sqlite3.Connection, papers: list[dict],
+               questions: list[dict], pdf_dir: Path) -> tuple[list[dict], list[dict]]:
+    """把 silver 题逐题核对成 Gold；失败的写入 review 并给出原因。"""
+    pages_cache: dict[str, dict[int, str]] = {}
+    gold, review = [], []
+    for question in questions:
+        name = question.get("paper") or ""
+        if name not in pages_cache:
+            path = pdf_dir / name
+            try:
+                pages = extractors.extract(path, "pdf")
+                pages_cache[name] = {int(page.page): page.text or ""
+                                     for page in pages if page.page is not None}
+            except Exception as exc:  # noqa: BLE001
+                pages_cache[name] = {}
+                print(f"PDF 读取失败 {name}: {type(exc).__name__}")
+        chunk_text = (_chunk_text(conn, question.get("chunk_id") or "")
+                      if question.get("chunk_id") else "")
+        target_question = question
+        ok, checks, flags = verify_question(target_question, pages_cache[name],
+                                            chunk_text)
+        if not ok and flags == ["quote_not_on_page"]:
+            # chunk 可能跨页：引文只在一页出现时，修正页码而不是直接丢弃。
+            matches = [page for page, text in pages_cache[name].items()
+                       if _compact(question.get("quote") or "") in _compact(text)]
+            if len(matches) == 1:
+                target_question = {**question, "page": matches[0]}
+                ok, checks, flags = verify_question(
+                    target_question, pages_cache[name], chunk_text)
+                if ok:
+                    checks.append("page_corrected")
+        record = {
+            "id": question["question_id"],
+            "task": "paper_retrieval",
+            "type": question["type"],
+            "answerable": question.get("answerable", True),
+            "query": question.get("query"),
+            "query_zh": question.get("query_zh"),
+            "answer": question.get("answer"),
+            "unit": question.get("unit"),
+            "group": question.get("group"),
+            "condition": question.get("condition"),
+            "quote": question.get("quote"),
+            "page": target_question.get("page"),
+            "paper": name,
+            "version_id": question.get("version_id"),
+            "asset_id": question.get("asset_id"),
+            "chunk_id": question.get("chunk_id"),
+            "section_title": question.get("section_title"),
+            "section_kind": question.get("section_kind"),
+            "verification": "machine_verified",
+            "checks": checks,
+            "flags": flags,
+        }
+        if ok:
+            gold.append(record)
+        else:
+            review.append({**record, "reject_reason": ";".join(flags) or "check_failed"})
+    return gold, review
+
+
+def _write_gold(gold: list[dict], review: list[dict], target: Path) -> None:
+    import csv
+    import random
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(json.dumps(item, ensure_ascii=False)
+                                for item in gold) + "\n", encoding="utf-8")
+    review_path = target.with_name(target.stem + "_review.csv")
+    with review_path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["id", "paper", "page", "type", "query", "answer",
+                         "reject_reason", "quote"])
+        for item in review:
+            writer.writerow([item["id"], item["paper"], item["page"], item["type"],
+                             item["query"], item["answer"],
+                             item.get("reject_reason"), item.get("quote")])
+    # 人工抽检：固定种子抽 20 题，留空列由人工填写，用于把机器核验升级为人工 Gold。
+    sample = random.Random(20261203).sample(gold, min(20, len(gold)))
+    spot_path = target.with_name(target.stem + "_spotcheck.csv")
+    with spot_path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["id", "paper", "page", "type", "query", "reference_answer",
+                         "quote", "group", "unit", "condition",
+                         "human_ok(留空)", "corrected_answer", "notes"])
+        for item in sample:
+            writer.writerow([item["id"], item["paper"], item["page"], item["type"],
+                             item["query"], item["answer"], item["quote"],
+                             item.get("group"), item.get("unit"),
+                             item.get("condition"), "", "", ""])
+
+
+def _gold_report(path: Path, gold: list[dict], review: list[dict],
+                 summary: dict, eval_summary: dict) -> None:
+    counts: dict[str, int] = {}
+    for item in gold:
+        counts[item["type"]] = counts.get(item["type"], 0) + 1
+    reasons: dict[str, int] = {}
+    for item in review:
+        key = item.get("reject_reason") or "unknown"
+        reasons[key] = reasons.get(key, 0) + 1
+    lines = [
+        "# 论文检索 Gold v0.1（机器核验）",
+        "",
+        f"- 通过：{len(gold)} 题；未通过：{len(review)} 题；",
+        f"- 通过题型：" + ", ".join(f"{key} {value}" for key, value in sorted(counts.items())),
+        "",
+        "## 核对规则（每题都执行）",
+        "",
+        "1. 引文必须出现在标注页码的 PDF 文本层；",
+        "2. 答案必须在引文里按数字边界匹配（方法题为原文子串）；",
+        "3. 指标题必须能在这句原文里找到指标名；",
+        "4. 答案重复、年份、组别标签过弱、方法片段过长/过短 → 不进 Gold；",
+        "5. 表格碎片、上下文偏短 → 保留但标记。",
+        "",
+        "## 未通过原因",
+        "",
+    ]
+    for name, count in sorted(reasons.items(), key=lambda item: -item[1]):
+        lines.append(f"- {name}: {count}")
+    lines.extend([
+        "",
+        "## Gold 上的端到端结果",
+        "",
+        "| 流程 | Recall@5 | 首条命中@1 | 带引文答案正确率 |",
+        "| --- | ---: | ---: | ---: |",
+        f"| baseline | {eval_summary['baseline']['recall@5']} | "
+        f"{eval_summary['baseline']['first_hit@1']} | "
+        f"{eval_summary['baseline']['answer_cited']} |",
+        f"| 科研增强 | {eval_summary['enhanced']['recall@5']} | "
+        f"{eval_summary['enhanced']['first_hit@1']} | "
+        f"{eval_summary['enhanced']['answer_cited']} |",
+        "",
+        "## 重要限制",
+        "",
+        "- `machine_verified` 只证明“题面、答案、页码、引文”彼此一致，"
+        "**不证明题目本身有学术意义**；",
+        "- 通过机器核验后仍需人工抽检（建议 ≥20 题）才能称为人工 Gold；",
+        "- 未通过的题已导出 CSV，逐条给出原因，可直接人工改判。",
+        "",
+    ])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def evaluate(conn: sqlite3.Connection, papers: list[dict],
              questions: list[dict], *, k: int = K,
              query_field: str = "query") -> dict:
@@ -587,11 +800,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", default="D:/paper_pilot_data")
     parser.add_argument("--corpus", nargs="*", default=[])
     parser.add_argument("--pilot", type=int, default=30)
-    parser.add_argument("--command", choices=("build", "run", "pairs"), default="run")
+    parser.add_argument("--command", choices=("build", "run", "pairs", "gold"),
+                        default="run")
     parser.add_argument("--json", default="")
     parser.add_argument("--report", default="")
     parser.add_argument("--pairs", default="")
     parser.add_argument("--questions", default="")
+    parser.add_argument("--gold", default="")
     args = parser.parse_args(argv)
     data = Path(args.data)
     corpus_paths = [Path(item) for item in args.corpus] or [
@@ -626,6 +841,33 @@ def main(argv: list[str] | None = None) -> int:
             questions.append(absent)
     if args.questions:
         export_questions(questions, Path(args.questions))
+    if args.command == "gold":
+        gold, review = build_gold(conn, pilot, questions,
+                                  data / "corpus" / "pdfs")
+        target = Path(args.gold or (data / "gold" / "paper_gold_v0_1.jsonl"))
+        _write_gold(gold, review, target)
+        gold_ids = {item["id"] for item in gold}
+        gold_questions = [item for item in questions
+                          if item["question_id"] in gold_ids]
+        gold_eval = evaluate(conn, pilot, gold_questions)
+        summary = {
+            "questions": len(questions),
+            "gold": len(gold),
+            "review": len(review),
+            "by_type": {},
+            "answers": gold_eval["summary"],
+            "path": str(target),
+        }
+        for item in gold:
+            summary["by_type"][item["type"]] = (
+                summary["by_type"].get(item["type"], 0) + 1)
+        report_path = Path(args.report or (data / "gold" / "paper_gold_v0_1.md"))
+        _gold_report(report_path, gold, review, summary, gold_eval["summary"])
+        if args.json:
+            Path(args.json).write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
     parse_stats = {
         "papers": len(papers),
         "pages": sum(int(corpus.get(paper["name"], {}).get("pages") or 0)
