@@ -472,6 +472,7 @@ def build_gold(conn: sqlite3.Connection, papers: list[dict],
             "chunk_id": question.get("chunk_id"),
             "section_title": question.get("section_title"),
             "section_kind": question.get("section_kind"),
+            "extra": question.get("extra") or {},
             "verification": "machine_verified",
             "checks": checks,
             "flags": flags,
@@ -512,6 +513,109 @@ def _write_gold(gold: list[dict], review: list[dict], target: Path) -> None:
                              item["query"], item["answer"], item["quote"],
                              item.get("group"), item.get("unit"),
                              item.get("condition"), "", "", ""])
+    # 全量人工核对表：按论文/页码排序，尽量一次看完一篇论文。
+    ordered = sorted(gold, key=lambda item: (item["paper"], item.get("page") or 0,
+                                             item["type"], item["id"]))
+    human_path = target.with_name(target.stem + "_human_review.csv")
+    with human_path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["idx", "id", "paper", "page", "type", "question_en",
+                         "question_zh", "reference_answer", "unit", "group",
+                         "condition", "quote", "section_title", "flags",
+                         "human_ok(1/0)", "corrected_answer", "corrected_page",
+                         "notes"])
+        for index, item in enumerate(ordered, start=1):
+            writer.writerow([index, item["id"], item["paper"], item["page"],
+                             item["type"], item["query"], item.get("query_zh"),
+                             item["answer"], item.get("unit"), item.get("group"),
+                             item.get("condition"), item["quote"],
+                             item.get("section_title"),
+                             ",".join(item.get("flags") or []), "", "", "", ""])
+
+
+def import_human_gold(gold: list[dict],
+                      review_csv: Path) -> tuple[list[dict], dict]:
+    """把人工填写的核对表合并回 Gold；未填写或判 0 的条目剔除。"""
+    import csv
+
+    decisions: dict[str, dict] = {}
+    with review_csv.open(encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            identifier = (row.get("id") or "").strip()
+            if identifier:
+                decisions[identifier] = row
+    accepted: list[dict] = []
+    stats = {"rows": len(gold), "filled": 0, "accepted": 0, "rejected": 0,
+             "unfilled": 0, "corrected": 0}
+    for item in gold:
+        row = decisions.get(item["id"])
+        if not row:
+            stats["unfilled"] += 1
+            continue
+        verdict = (row.get("human_ok(1/0)") or "").strip().lower()
+        if not verdict:
+            stats["unfilled"] += 1
+            continue
+        stats["filled"] += 1
+        if verdict not in {"1", "y", "yes", "true", "是", "通过"}:
+            stats["rejected"] += 1
+            continue
+        record = dict(item)
+        answer = (row.get("corrected_answer") or "").strip()
+        page = (row.get("corrected_page") or "").strip()
+        if answer and answer != item.get("answer"):
+            record["answer"] = answer
+            record["corrected"] = {"answer": answer}
+            stats["corrected"] += 1
+        if page.isdigit():
+            record["page"] = int(page)
+            record["corrected"] = {**record.get("corrected", {}),
+                                   "page": int(page)}
+        notes = (row.get("notes") or "").strip()
+        if notes:
+            record["review_notes"] = notes
+        record["verification"] = "human_verified"
+        record["reviewer"] = "user_attested_human"
+        accepted.append(record)
+        stats["accepted"] += 1
+    return accepted, stats
+
+
+def _human_report(path: Path, human: list[dict], stats: dict,
+                  eval_summary: dict) -> None:
+    counts: dict[str, int] = {}
+    for item in human:
+        counts[item["type"]] = counts.get(item["type"], 0) + 1
+    lines = [
+        "# 论文检索 Gold v0.1（人工核对）",
+        "",
+        f"- 机器核验 {stats['rows']} 条，已填写 {stats['filled']} 条，"
+        f"通过 {stats['accepted']} 条、驳回 {stats['rejected']} 条、"
+        f"未填写 {stats['unfilled']} 条；",
+        f"- 人工改判答案/页码 {stats['corrected']} 条；",
+        f"- 通过题型：" + ", ".join(f"{key} {value}"
+                                    for key, value in sorted(counts.items())),
+        "",
+        "## Gold 上的端到端结果",
+        "",
+        "| 流程 | Recall@5 | 首条命中@1 | 带引文答案正确率 |",
+        "| --- | ---: | ---: | ---: |",
+        f"| baseline | {eval_summary['baseline']['recall@5']} | "
+        f"{eval_summary['baseline']['first_hit@1']} | "
+        f"{eval_summary['baseline']['answer_cited']} |",
+        f"| 科研增强 | {eval_summary['enhanced']['recall@5']} | "
+        f"{eval_summary['enhanced']['first_hit@1']} | "
+        f"{eval_summary['enhanced']['answer_cited']} |",
+        "",
+        "## 说明",
+        "",
+        "- 只有 `human_ok=1` 的条目进入本 Gold；未填写视为未核对，不进入统计；",
+        "- 人工填写了正确页码/答案时，以人工为准，并保留 `corrected` 字段可追溯；",
+        "- `reviewer=user_attested_human`：用户确认判定由本人完成，脚本只负责合并；",
+        "",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def _gold_report(path: Path, gold: list[dict], review: list[dict],
@@ -800,13 +904,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", default="D:/paper_pilot_data")
     parser.add_argument("--corpus", nargs="*", default=[])
     parser.add_argument("--pilot", type=int, default=30)
-    parser.add_argument("--command", choices=("build", "run", "pairs", "gold"),
-                        default="run")
+    parser.add_argument("--command", choices=("build", "run", "pairs", "gold",
+                                              "gold-import"), default="run")
     parser.add_argument("--json", default="")
     parser.add_argument("--report", default="")
     parser.add_argument("--pairs", default="")
     parser.add_argument("--questions", default="")
     parser.add_argument("--gold", default="")
+    parser.add_argument("--gold-in", default="")
+    parser.add_argument("--gold-out", default="")
+    parser.add_argument("--human-review", default="")
     args = parser.parse_args(argv)
     data = Path(args.data)
     corpus_paths = [Path(item) for item in args.corpus] or [
@@ -819,6 +926,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     papers = analyse(conn, corpus)
     pilot, train = split_papers(papers, pilot=args.pilot)
+    if args.command == "gold-import":
+        if not args.gold_in or not args.human_review:
+            raise SystemExit("需要 --gold-in 与 --human-review")
+        gold_in = [json.loads(line) for line in
+                   Path(args.gold_in).read_text(encoding="utf-8").splitlines()
+                   if line.strip()]
+        human, stats = import_human_gold(gold_in, Path(args.human_review))
+        target = Path(args.gold_out or (data / "gold" / "paper_gold_human_v0_1.jsonl"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(json.dumps(item, ensure_ascii=False)
+                                    for item in human) + "\n", encoding="utf-8")
+        eval_result = evaluate(conn, pilot, human)
+        report_path = Path(args.report or
+                           (data / "gold" / "paper_gold_human_v0_1.md"))
+        _human_report(report_path, human, stats, eval_result["summary"])
+        summary = {"stats": stats, "answers": eval_result["summary"],
+                   "path": str(target)}
+        if args.json:
+            Path(args.json).write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "pairs":
         rows = build_pairs(conn, train)
         target = Path(args.pairs or (data / "pairs.jsonl"))

@@ -162,3 +162,40 @@ def test_verify_absent_rejects_metric_present_in_paper():
     ok, checks, _ = paper_pilot.verify_question(
         record, {1: "We report accuracy only."}, "")
     assert ok and checks == ["metric_absent"]
+
+
+def test_import_human_gold_merges_decisions(tmp_path):
+    gold = [
+        {"id": "q1", "type": "metric", "answer": "91.2", "page": 3,
+         "verification": "machine_verified"},
+        {"id": "q2", "type": "metric", "answer": "0.5", "page": 4,
+         "verification": "machine_verified"},
+        {"id": "q3", "type": "method", "answer": "BERT", "page": 5,
+         "verification": "machine_verified"},
+    ]
+    path = tmp_path / "review.csv"
+    path.write_text(
+        "id,human_ok(1/0),corrected_answer,corrected_page,notes\n"
+        "q1,1,,,ok\n"
+        "q2,0,,,wrong object\n",
+        encoding="utf-8")
+    human, stats = paper_pilot.import_human_gold(gold, path)
+    assert [item["id"] for item in human] == ["q1"]
+    assert human[0]["verification"] == "human_verified"
+    assert human[0]["reviewer"] == "user_attested_human"
+    assert stats["accepted"] == 1 and stats["rejected"] == 1
+    assert stats["unfilled"] == 1
+
+
+def test_import_human_gold_applies_corrections(tmp_path):
+    gold = [{"id": "q1", "type": "metric", "answer": "91.2", "page": 3,
+             "verification": "machine_verified"}]
+    path = tmp_path / "review.csv"
+    path.write_text(
+        "id,human_ok(1/0),corrected_answer,corrected_page,notes\n"
+        "q1,1,91.5,4,page off by one\n", encoding="utf-8")
+    human, stats = paper_pilot.import_human_gold(gold, path)
+    assert human[0]["answer"] == "91.5"
+    assert human[0]["page"] == 4
+    assert human[0]["corrected"] == {"answer": "91.5", "page": 4}
+    assert stats["corrected"] == 1
