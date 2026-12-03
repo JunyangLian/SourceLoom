@@ -1,0 +1,672 @@
+"""单学科论文证据检索试点：建库、生成可核验问题、基线/增强对照与失败归因。
+
+流程（全部只读语料，不调用生成式模型）：
+1. `build`：用产品现有 scanner/indexer 建索引，按版本统计解析覆盖；
+2. `questions`：从 Methods/Results/Abstract 抽 silver 问题（样本量/分组/方法/指标），
+   带页码、引文、chunk、章节与组别/单位/条件；另生成“论文未报告”的反例；
+3. `eval`：同一批题上跑 baseline 与科研增强（章节定位 + 邻文补取 + 数值语境），
+   输出 Recall@K、首条命中、带引文答案正确率、无答案误答率与四步失败归因；
+4. `pairs`：为排序训练导出 (query, 正片段, 困难负片段)，按论文家族切分。
+
+所有指标来自本地实跑；silver 问题不是人工 Gold，报告里必须分开标注。
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from benchmarks import paper_questions, paper_sections  # noqa: E402
+from shiyuan import db, indexer, scanner, search, store  # noqa: E402
+
+K = 5
+DEEP = 200
+
+
+def load_corpus(paths: list[Path]) -> dict[str, dict]:
+    """name → 元数据；后面用于标题、许可证与家族。"""
+    corpus: dict[str, dict] = {}
+    for path in paths:
+        if not path.exists():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            name = Path(row.get("path") or "").name
+            if name:
+                corpus[name] = row
+    return corpus
+
+
+def open_db(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = db.connect(path)
+    db.init_db(conn)
+    return conn
+
+
+def build_index(conn: sqlite3.Connection, pdf_dir: Path) -> dict:
+    source = store.add_source(conn, pdf_dir)
+    scan = scanner.scan_source(conn, source["source_id"])
+    index = indexer.index_pending(conn, source["source_id"])
+    return {"source": source["source_id"], "scan": scan, "index": index}
+
+
+def paper_versions(conn: sqlite3.Connection) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT v.version_id, l.path, l.asset_id FROM content_versions v"
+        " JOIN asset_locations l ON l.asset_id = v.asset_id"
+        " JOIN chunks c ON c.version_id = v.version_id"
+        " GROUP BY v.version_id ORDER BY l.path")]
+
+
+def version_chunks(conn: sqlite3.Connection, version_id: str) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT chunk_id, text, page, ordinal FROM chunks"
+        " WHERE version_id = ? ORDER BY COALESCE(page, 0), ordinal",
+        (version_id,))]
+
+
+def analyse(conn: sqlite3.Connection, corpus: dict[str, dict]) -> list[dict]:
+    """每个版本：chunks + 论文级章节 + 问题；不写库。"""
+    papers = []
+    for version in paper_versions(conn):
+        name = Path(version["path"]).name
+        chunks = version_chunks(conn, version["version_id"])
+        sections, mapping = paper_sections.build(chunks)
+        kinds = {section["kind"] for section in sections}
+        meta = corpus.get(name, {})
+        title = meta.get("title") or Path(name).stem
+        facts = paper_questions.build_for_paper(chunks, sections, mapping, title)
+        for fact in facts:
+            fact["paper"] = name
+            fact["version_id"] = version["version_id"]
+            fact["asset_id"] = version["asset_id"]
+        papers.append({
+            "name": name,
+            "version_id": version["version_id"],
+            "asset_id": version["asset_id"],
+            "title": title,
+            "family_id": meta.get("family_id") or Path(name).stem,
+            "license": meta.get("license") or "",
+            "chunks": chunks,
+            "sections": sections,
+            "mapping": mapping,
+            "kinds": kinds,
+            "facts": facts,
+        })
+    return papers
+
+
+def split_papers(papers: list[dict], pilot: int = 30,
+                 min_types: int = 2) -> tuple[list[dict], list[dict]]:
+    """合格论文按名字稳定排序后切分：前 pilot 篇做评测，其余做训练语料。"""
+    qualified = [paper for paper in papers
+                 if {"methods", "results"} <= paper["kinds"]
+                 and len({fact["type"] for fact in paper["facts"]}) >= min_types]
+    qualified.sort(key=lambda item: hashlib.sha1(item["family_id"].encode()).hexdigest())
+    chosen = qualified[:pilot]
+    names = {paper["family_id"] for paper in chosen}
+    rest = [paper for paper in papers
+            if paper["family_id"] not in names and paper["facts"]]
+    return chosen, rest
+
+
+def unanswerable_for(paper: dict) -> dict | None:
+    present = {fact.get("extra", {}).get("metric") or fact["type"]
+               for fact in paper["facts"]}
+    return paper_questions.missing_type_fact(
+        {"version_id": paper["version_id"], "topic": paper["title"]}, present)
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", paper_questions.normalize(text)).lower()
+
+
+def _chunk_text(conn: sqlite3.Connection, chunk_id: str) -> str:
+    row = conn.execute("SELECT text FROM chunks WHERE chunk_id = ?",
+                       (chunk_id,)).fetchone()
+    return (row["text"] if row else "") or ""
+
+
+def _window(conn: sqlite3.Connection, paper: dict, chunk_id: str,
+            radius: int = 1) -> tuple[str, dict | None]:
+    section_id = paper["mapping"].get(chunk_id)
+    section = next((item for item in paper["sections"]
+                    if item["section_id"] == section_id), None)
+    if section is None:
+        return _chunk_text(conn, chunk_id), None
+    chunks = section["chunks"]
+    if chunk_id not in chunks:
+        return _chunk_text(conn, chunk_id), section
+    index = chunks.index(chunk_id)
+    ids = chunks[max(0, index - radius):index + radius + 1]
+    texts = [_chunk_text(conn, item) for item in ids]
+    return paper_questions.normalize(" ".join(texts)), section
+
+
+def _quote_rank(conn: sqlite3.Connection, paper: dict, items: list[dict],
+                quote: str) -> int:
+    target = _compact(quote)
+    if not target:
+        return 0
+    for rank, item in enumerate(items, start=1):
+        chunk_id = item.get("chunk_id")
+        if not chunk_id:
+            continue
+        if target in _compact(_chunk_text(conn, chunk_id)):
+            return rank
+    return 0
+
+
+def _table_like(text: str) -> bool:
+    """PDF 表格被抽成数字串时，词法检索和读数都会失真，单独归因。"""
+    compact = re.sub(r"\s+", "", text or "")
+    if len(compact) < 160:
+        return False
+    digits = sum(1 for char in compact if char.isdigit())
+    return digits / len(compact) > 0.25 and len(
+        re.findall(r"\d+\.\d+", text or "")) >= 8
+
+
+def _section_of(paper: dict, chunk_id: str) -> dict | None:
+    section_id = paper["mapping"].get(chunk_id)
+    return next((item for item in paper["sections"]
+                 if item["section_id"] == section_id), None)
+
+
+def _enhance(conn: sqlite3.Connection, paper: dict, question: dict,
+             items: list[dict], window: int = 0) -> list[dict]:
+    """科研增强：Methods/Results 优先 + 数值/组别匹配 + 邻文窗口。"""
+    query_terms = {term.lower() for term in re.findall(r"[A-Za-z]{3,}",
+                                                       question["query"])}
+    scored = []
+    for base_rank, item in enumerate(items):
+        chunk_id = item.get("chunk_id")
+        if not chunk_id:
+            continue
+        text, section = _window(conn, paper, chunk_id, radius=window)
+        score = 0.0
+        if section and section["kind"] in {"results", "methods"}:
+            score += 1.5
+        if question["type"] == "sample_size" and re.search(r"\d", text):
+            score += 1.0
+        if question["type"] == "metric":
+            metric = (question.get("extra") or {}).get("metric") or ""
+            if metric and metric in text.lower():
+                score += 1.0
+        if question.get("group") and question["group"].lower() in text.lower():
+            score += 0.8
+        score += 0.2 * sum(1 for term in query_terms if term in text.lower())
+        scored.append((-(score), base_rank, item, text, section))
+    scored.sort(key=lambda row: (row[0], row[1]))
+    result = []
+    seen: set[str] = set()
+    for _, base_rank, item, text, section in scored:
+        chunk_id = item.get("chunk_id")
+        if chunk_id in seen:
+            continue
+        seen.add(chunk_id)
+        enriched = dict(item)
+        enriched["snippet"] = text[:1200]
+        enriched["section_title"] = (section or {}).get("title")
+        enriched["section_kind"] = (section or {}).get("kind")
+        # 同一窗口可能覆盖多个候选，保留最佳名次用于去重后的排序。
+        enriched["_base_rank"] = base_rank
+        result.append(enriched)
+    return result
+
+
+_NUM_CLEAN = re.compile(r"[^\d.]")
+
+
+def _answer_from(text: str, question: dict) -> str:
+    kind = question["type"]
+    if kind == "sample_size":
+        parsed = paper_questions._sample_fact(text)
+        return parsed[0] if parsed else ""
+    if kind == "metric":
+        metric = (question.get("extra") or {}).get("metric") or ""
+        found = None
+        for item in paper_questions._METRIC_WORD.finditer(text):
+            if item.group(1).lower() != metric:
+                continue
+            tail = text[item.end():item.end() + 40]
+            match = re.search(r"(?<![\w-])(\d{1,3}(?:\.\d+)?)", tail)
+            if match:
+                found = match.group(1)
+                break
+        return found or ""
+    if kind == "group":
+        parsed = paper_questions._group_fact(text)
+        return parsed[0] if parsed else ""
+    if kind == "method":
+        match = paper_questions._METHOD.search(text)
+        return match.group(1) if match else ""
+    return ""
+
+
+def _answer_ok(predicted: str, gold: str) -> bool:
+    if not predicted or not gold:
+        return False
+    left = _NUM_CLEAN.sub("", predicted)
+    right = _NUM_CLEAN.sub("", gold)
+    if left and right:
+        try:
+            return abs(float(left) - float(right)) < 1e-6
+        except ValueError:
+            pass
+    return gold.lower() in predicted.lower() or predicted.lower() in gold.lower()
+
+
+def _split_of(family: str) -> str:
+    bucket = int(hashlib.sha1(family.encode()).hexdigest()[:8], 16) % 100
+    if bucket < 60:
+        return "train"
+    return "dev" if bucket < 80 else "test"
+
+
+def build_pairs(conn: sqlite3.Connection, papers: list[dict]) -> list[dict]:
+    """每道题导出 1 正例 + 最多 2 个同篇困难负例；按论文家族切分。"""
+    rows = []
+    for paper in papers:
+        gold_ids = {fact.get("chunk_id") for fact in paper["facts"]}
+        for fact in paper["facts"]:
+            chunk_id = fact.get("chunk_id")
+            quote = _compact(fact.get("quote") or "")
+            if not chunk_id or not quote:
+                continue
+            positive = paper_questions.normalize(_chunk_text(conn, chunk_id))[:1200]
+            if len(positive) < 80:
+                continue
+            metric = (fact.get("extra") or {}).get("metric") or ""
+            candidates = []
+            for other in paper["chunks"]:
+                other_id = other["chunk_id"]
+                if other_id == chunk_id or other_id in gold_ids:
+                    continue
+                text = paper_questions.normalize(other.get("text") or "")
+                if quote and quote in _compact(text):
+                    continue
+                if not re.search(r"\d", text):
+                    continue
+                same_section = paper["mapping"].get(other_id) == paper["mapping"].get(chunk_id)
+                has_metric = bool(metric) and metric in text.lower()
+                score = (2 if has_metric else 0) + (1 if same_section else 0)
+                candidates.append((score, other_id, text, other.get("page")))
+            candidates.sort(key=lambda item: (-item[0], len(item[2])))
+            seen: set[str] = set()
+            for score, other_id, text, other_page in candidates[:6]:
+                kind = "same_metric_different_value" if score >= 2 else "same_paper"
+                if kind in seen:
+                    continue
+                seen.add(kind)
+                rows.append({
+                    "id": f"{fact['question_id']}::{other_id}",
+                    "split": _split_of(paper["family_id"]),
+                    "query": fact["query"],
+                    "query_zh": fact["query_zh"],
+                    "type": fact["type"],
+                    "paper": paper["name"],
+                    "family_id": paper["family_id"],
+                    "positive": {"chunk_id": chunk_id, "page": fact.get("page"),
+                                 "text": positive},
+                    "negative": {"chunk_id": other_id, "page": other_page,
+                                 "text": text[:1200]},
+                    "negative_type": kind,
+                    "annotation": "silver_rule",
+                })
+                if len(seen) >= 2:
+                    break
+    return rows
+
+
+def export_questions(questions: list[dict], path: Path) -> None:
+    """导出人工核对用 JSONL + CSV；标注列留空，等待人工判断。"""
+    import csv
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(item, ensure_ascii=False)
+                             for item in questions) + "\n", encoding="utf-8")
+    csv_path = path.with_suffix(".csv")
+    with csv_path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["question_id", "paper", "page", "question", "reference_answer",
+                         "gold_quote", "group", "unit", "condition",
+                         "human_ok(留空)", "corrected_answer", "notes"])
+        for item in questions:
+            writer.writerow([
+                item.get("question_id"), item.get("paper"), item.get("page"),
+                item.get("query"), item.get("answer"), item.get("quote"),
+                item.get("group"), item.get("unit"), item.get("condition"),
+                "", "", "",
+            ])
+
+
+def evaluate(conn: sqlite3.Connection, papers: list[dict],
+             questions: list[dict], *, k: int = K,
+             query_field: str = "query") -> dict:
+    by_version = {paper["version_id"]: paper for paper in papers}
+    rows = []
+    for question in questions:
+        paper = by_version.get(question["version_id"])
+        if paper is None:
+            continue
+        query = question.get(query_field) or question["query"]
+        started = time.perf_counter()
+        result = search.search(conn, query, limit=DEEP,
+                               use_vector=False, use_family=False)
+        items = result.get("items") or []
+        baseline_rank = _quote_rank(conn, paper, items, question.get("quote") or "")
+        enhanced_items = _enhance(conn, paper, question, items[:20])
+        enhanced_rank = _quote_rank(conn, paper, enhanced_items, question.get("quote") or "")
+        base_text = ""
+        if items and items[0].get("chunk_id"):
+            base_text = _chunk_text(conn, items[0]["chunk_id"])
+        enh_text = enhanced_items[0]["snippet"] if enhanced_items else ""
+        base_answer = _answer_from(base_text, question)
+        enh_answer = _answer_from(enh_text, question)
+        row = {
+            "id": question["question_id"],
+            "type": question["type"],
+            "answerable": question.get("answerable", True),
+            "query": query,
+            "answer": question.get("answer"),
+            "gold_page": question.get("page"),
+            "chunk_id": question.get("chunk_id"),
+            "section_kind": question.get("section_kind"),
+            "baseline_rank": baseline_rank,
+            "enhanced_rank": enhanced_rank,
+            "baseline_answer": base_answer,
+            "enhanced_answer": enh_answer,
+            "baseline_correct": _answer_ok(base_answer, question.get("answer") or ""),
+            "enhanced_correct": _answer_ok(enh_answer, question.get("answer") or ""),
+            "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+        }
+        row["baseline_hit"] = 0 < baseline_rank <= k
+        row["enhanced_hit"] = 0 < enhanced_rank <= k
+        row["baseline_hit@10"] = 0 < baseline_rank <= 10
+        row["enhanced_hit@10"] = 0 < enhanced_rank <= 10
+        row["baseline_recall@1"] = baseline_rank == 1
+        row["enhanced_recall@1"] = enhanced_rank == 1
+        row["baseline_mrr"] = round(1 / baseline_rank, 4) if baseline_rank else 0.0
+        row["enhanced_mrr"] = round(1 / enhanced_rank, 4) if enhanced_rank else 0.0
+        if not question.get("answerable", True):
+            metric = (question.get("extra") or {}).get("metric") or ""
+            asserted = bool(metric) and bool(re.search(
+                re.escape(metric) + r"[^.]{0,24}?\d", base_text, re.IGNORECASE))
+            row["no_answer_false"] = asserted
+        else:
+            row["no_answer_false"] = False
+        # 四步归因：解析 → 召回 → 排序 → 读数。
+        chunk_text = _chunk_text(conn, question.get("chunk_id") or "") \
+            if question.get("chunk_id") else ""
+        if not chunk_text or _compact(question.get("quote") or "") not in _compact(chunk_text):
+            row["failure"] = "parse_loss"
+        elif baseline_rank == 0 and _table_like(chunk_text):
+            row["failure"] = "table_structure"
+        elif baseline_rank == 0:
+            row["failure"] = "candidate_miss"
+        elif baseline_rank > k:
+            row["failure"] = "ranked_low"
+        elif not row["baseline_correct"]:
+            row["failure"] = "answer_misread"
+        else:
+            row["failure"] = "ok"
+        rows.append(row)
+    return {"k": k, "rows": rows, "summary": summarize(rows)}
+
+
+def summarize(rows: list[dict]) -> dict:
+    answerable = [row for row in rows if row["answerable"]]
+    def rate(items, key):
+        return round(sum(1 for item in items if item[key]) / len(items), 4) if items else 0.0
+    summary = {
+        "questions": len(rows),
+        "answerable": len(answerable),
+        "baseline": {
+            "recall@5": rate(answerable, "baseline_hit"),
+            "recall@10": rate(answerable, "baseline_hit@10"),
+            "first_hit@1": rate(answerable, "baseline_recall@1"),
+            "answer_cited": rate(answerable, "baseline_correct"),
+            "mrr": round(sum(row["baseline_mrr"] for row in answerable)
+                         / len(answerable), 4) if answerable else 0.0,
+        },
+        "enhanced": {
+            "recall@5": rate(answerable, "enhanced_hit"),
+            "recall@10": rate(answerable, "enhanced_hit@10"),
+            "first_hit@1": rate(answerable, "enhanced_recall@1"),
+            "answer_cited": rate(answerable, "enhanced_correct"),
+            "mrr": round(sum(row["enhanced_mrr"] for row in answerable)
+                         / len(answerable), 4) if answerable else 0.0,
+        },
+        "failure": {},
+    }
+    absent = [row for row in rows if not row["answerable"]]
+    summary["no_answer"] = {
+        "n": len(absent),
+        "false_answer_rate": round(
+            sum(1 for row in absent if row["no_answer_false"]) / len(absent), 4)
+        if absent else 0.0,
+    }
+    for row in answerable:
+        summary["failure"][row["failure"]] = summary["failure"].get(row["failure"], 0) + 1
+    fixed = [row["id"] for row in answerable
+             if row["enhanced_hit"] and not row["baseline_hit"]]
+    broken = [row["id"] for row in answerable
+              if row["baseline_hit"] and not row["enhanced_hit"]]
+    summary["fixed"] = len(fixed)
+    summary["broken"] = len(broken)
+    summary["fixed_ids"] = fixed
+    summary["broken_ids"] = broken
+    by_type = {}
+    for kind in sorted({row["type"] for row in rows}):
+        subset = [row for row in rows if row["type"] == kind]
+        by_type[kind] = {
+            "n": len(subset),
+            "baseline_recall@5": rate(subset, "baseline_hit"),
+            "enhanced_recall@5": rate(subset, "enhanced_hit"),
+            "baseline_first@1": rate(subset, "baseline_recall@1"),
+            "enhanced_first@1": rate(subset, "enhanced_recall@1"),
+            "baseline_answer": rate(subset, "baseline_correct"),
+            "enhanced_answer": rate(subset, "enhanced_correct"),
+        }
+    summary["by_type"] = by_type
+    return summary
+
+
+def report(path: Path, data: dict) -> None:
+    summary = data["summary"]
+    parse = data.get("parse") or {}
+    lines = [
+        "# 单学科论文证据检索试点（silver 集）",
+        "",
+        f"- 题数：{summary['questions']}（可答 {summary['answerable']}）；K={data['k']}；",
+        f"- 试点：{data.get('papers', 0)} 篇论文（全语料 {parse.get('papers', 0)} 篇）；",
+        "",
+        "## 解析与章节覆盖",
+        "",
+        f"- 页数 {parse.get('pages', 0)}，其中有文本层 {parse.get('text_pages', 0)}；"
+        f"chunk {parse.get('chunks', 0)}，章节 {parse.get('sections', 0)}；",
+        f"- 识别出 Methods 节 {parse.get('methods_sections', 0)} 个、"
+        f"Results 节 {parse.get('results_sections', 0)} 个；"
+        f"同时具备两者的论文 {parse.get('papers_with_methods_results', 0)} 篇；",
+        f"- 试点评测 {parse.get('pilot', 0)} 篇，其余 {parse.get('train', 0)} 篇只做训练语料；",
+        "",
+        "## 总体",
+        "",
+        "| 流程 | Recall@5 | Recall@10 | 首条命中@1 | MRR | 带引文答案正确率 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        f"| baseline（现有检索） | {summary['baseline']['recall@5']} | "
+        f"{summary['baseline']['recall@10']} | {summary['baseline']['first_hit@1']} | "
+        f"{summary['baseline']['mrr']} | {summary['baseline']['answer_cited']} |",
+        f"| 科研增强（章节+邻文+数值语境） | {summary['enhanced']['recall@5']} | "
+        f"{summary['enhanced']['recall@10']} | {summary['enhanced']['first_hit@1']} | "
+        f"{summary['enhanced']['mrr']} | {summary['enhanced']['answer_cited']} |",
+        "",
+        f"- 改对 {summary['fixed']} 题，改错 {summary['broken']} 题；",
+        f"- 无答案题 {summary['no_answer']['n']} 道，误答率 "
+        f"{summary['no_answer']['false_answer_rate']}；",
+        "",
+        "## 中文模板问句（保留英文术语）",
+        "",
+        "| 流程 | Recall@5 | 首条命中@1 | 带引文答案正确率 |",
+        "| --- | ---: | ---: | ---: |",
+        f"| baseline | {data.get('zh_summary', {}).get('baseline', {}).get('recall@5', 0)} | "
+        f"{data.get('zh_summary', {}).get('baseline', {}).get('first_hit@1', 0)} | "
+        f"{data.get('zh_summary', {}).get('baseline', {}).get('answer_cited', 0)} |",
+        f"| 科研增强 | {data.get('zh_summary', {}).get('enhanced', {}).get('recall@5', 0)} | "
+        f"{data.get('zh_summary', {}).get('enhanced', {}).get('first_hit@1', 0)} | "
+        f"{data.get('zh_summary', {}).get('enhanced', {}).get('answer_cited', 0)} |",
+        "",
+        "## 分题型",
+        "",
+        "| 题型 | n | baseline R@5 | enhanced R@5 | baseline 首条 | enhanced 首条 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for kind, item in summary["by_type"].items():
+        lines.append(f"| {kind} | {item['n']} | {item['baseline_recall@5']} | "
+                     f"{item['enhanced_recall@5']} | {item['baseline_first@1']} | "
+                     f"{item['enhanced_first@1']} |")
+    lines.extend(["", "## 失败归因（baseline）", ""])
+    for name, count in sorted(summary["failure"].items(), key=lambda item: -item[1]):
+        lines.append(f"- {name}: {count}")
+    total = max(1, summary["answerable"])
+    lines.extend(["", "## 瓶颈判断", ""])
+    candidate = summary["failure"].get("candidate_miss", 0)
+    misread = summary["failure"].get("answer_misread", 0)
+    ranked = summary["failure"].get("ranked_low", 0)
+    lines.append(f"- 候选未召回 {candidate}/{total}（{candidate / total:.0%}），"
+                 f"读数错误 {misread}，排序过低 {ranked}；")
+    if ranked <= max(3, total * 0.1):
+        lines.append("- 排序过低占比很低，**下一轮优先修召回与读表**，排序微调暂不作为主线；")
+    else:
+        lines.append("- 排序过低占比不低，进入「问题–片段打分」训练。")
+    rows_by_id = {row["id"]: row for row in data.get("rows", [])}
+    for name, key in (("改对", "fixed_ids"), ("改错", "broken_ids")):
+        ids = summary.get(key) or []
+        if not ids:
+            continue
+        lines.extend(["", f"## 典型{name}案例", ""])
+        for item in ids[:3]:
+            row = rows_by_id.get(item)
+            if not row:
+                continue
+            lines.append(f"- `{row['id']}` {row['type']}：{row['query']}"
+                         f"（gold 第 {row['gold_page']} 页；"
+                         f"baseline {row['baseline_rank']} → enhanced {row['enhanced_rank']}）")
+    lines.extend([
+        "",
+        "## 说明",
+        "",
+        "- 问题由论文原文规则生成（silver），带页码/引文/chunk/章节，可机器核验；"
+        "不是人工 Gold，人工核对后的版本需单独标注；",
+        "- 中文列保留英文术语（如指标名、数据集名），不是纯跨语言检索实验；"
+        "纯中文问句在当前“无语义向量”配置下不可用；",
+        "- 增强流程不做模型调用：章节定位、邻文拼接、数值/组别匹配都是确定性的；",
+        "- 论文家族按 arXiv 基础 ID 去重，试点与训练按家族隔离。",
+        "",
+    ])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="论文证据检索试点")
+    parser.add_argument("--data", default="D:/paper_pilot_data")
+    parser.add_argument("--corpus", nargs="*", default=[])
+    parser.add_argument("--pilot", type=int, default=30)
+    parser.add_argument("--command", choices=("build", "run", "pairs"), default="run")
+    parser.add_argument("--json", default="")
+    parser.add_argument("--report", default="")
+    parser.add_argument("--pairs", default="")
+    parser.add_argument("--questions", default="")
+    args = parser.parse_args(argv)
+    data = Path(args.data)
+    corpus_paths = [Path(item) for item in args.corpus] or [
+        data / "corpus" / "corpus_raw.jsonl", data / "corpus" / "corpus_more.jsonl"]
+    corpus = load_corpus(corpus_paths)
+    conn = open_db(data / "corpus" / "pilot.db")
+    if args.command == "build":
+        print(json.dumps(build_index(conn, data / "corpus" / "pdfs"),
+                         ensure_ascii=False))
+        return 0
+    papers = analyse(conn, corpus)
+    pilot, train = split_papers(papers, pilot=args.pilot)
+    if args.command == "pairs":
+        rows = build_pairs(conn, train)
+        target = Path(args.pairs or (data / "pairs.jsonl"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(json.dumps(row, ensure_ascii=False)
+                                    for row in rows) + "\n", encoding="utf-8")
+        counts = {}
+        for row in rows:
+            counts[row["split"]] = counts.get(row["split"], 0) + 1
+        print(json.dumps({"pairs": len(rows), "splits": counts,
+                          "train_papers": len(train), "path": str(target)},
+                         ensure_ascii=False, indent=2))
+        return 0
+    questions = [fact for paper in pilot for fact in paper["facts"]]
+    for paper in pilot:
+        absent = unanswerable_for(paper)
+        if absent:
+            absent["version_id"] = paper["version_id"]
+            absent["paper"] = paper["name"]
+            questions.append(absent)
+    if args.questions:
+        export_questions(questions, Path(args.questions))
+    parse_stats = {
+        "papers": len(papers),
+        "pages": sum(int(corpus.get(paper["name"], {}).get("pages") or 0)
+                     for paper in papers),
+        "text_pages": sum(int(corpus.get(paper["name"], {}).get("text_pages") or 0)
+                          for paper in papers),
+        "chunks": sum(len(paper["chunks"]) for paper in papers),
+        "sections": sum(len(paper["sections"]) for paper in papers),
+        "methods_sections": sum(1 for paper in papers for section in paper["sections"]
+                                if section["kind"] == "methods"),
+        "results_sections": sum(1 for paper in papers for section in paper["sections"]
+                                if section["kind"] == "results"),
+        "papers_with_methods_results": sum(
+            1 for paper in papers if {"methods", "results"} <= paper["kinds"]),
+        "pilot": len(pilot),
+        "train": len(train),
+    }
+    result = evaluate(conn, pilot, questions)
+    zh_result = evaluate(conn, pilot, questions, query_field="query_zh")
+    payload = {
+        "papers": len(pilot),
+        "train_papers": len(train),
+        "k": K,
+        "corpus": ",".join(str(item) for item in corpus_paths),
+        "questions": len(questions),
+        "parse": parse_stats,
+        "summary": result["summary"],
+        "zh_summary": zh_result["summary"],
+        "rows": result["rows"],
+        "zh_rows": zh_result["rows"],
+    }
+    if args.json:
+        target = Path(args.json)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                          encoding="utf-8")
+    if args.report:
+        report(Path(args.report), payload)
+    print(json.dumps(payload["summary"], ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

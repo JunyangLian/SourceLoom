@@ -1,0 +1,113 @@
+"""论文级章节识别、问题生成与排序指标的纯逻辑测试。"""
+
+from benchmarks import paper_questions as questions
+from benchmarks import paper_rank
+from benchmarks import paper_sections as sections
+
+
+def test_detect_numbered_heading_and_reject_sentences():
+    assert sections.detect_heading("3 Model Architecture\nWe study...") == (
+        1, "Model Architecture")
+    assert sections.detect_heading("3.1 Encoder and Decoder Stacks\n") == (
+        2, "Encoder and Decoder Stacks")
+    # 句子片段、带逗号、页眉都不能当标题
+    assert sections.detect_heading("t results, including\n") is None
+    assert sections.detect_heading("speciﬁc architecture modiﬁcations.\n") is None
+    assert sections.detect_heading("arXiv:2012.10055v2\nResults\n") == (1, "Results")
+
+
+def test_classify_section_kinds():
+    assert sections.classify("Experimental Results") == "results"
+    assert sections.classify("4.2 Ablation Studies") == "results"
+    assert sections.classify("3 Method") == "methods"
+    assert sections.classify("Materials and Methods") == "methods"
+    assert sections.classify("Abstract") == "abstract"
+    assert sections.classify("References") == "references"
+    assert sections.classify("Some Random Title") == "other"
+
+
+def test_build_sections_and_neighbours():
+    chunks = [
+        {"chunk_id": "c1", "text": "Abstract\nWe propose a model.", "page": 1, "ordinal": 0},
+        {"chunk_id": "c2", "text": "1 Introduction\nPrior work is limited.", "page": 1, "ordinal": 1},
+        {"chunk_id": "c3", "text": "2 Method\nWe train a model.", "page": 2, "ordinal": 2},
+        {"chunk_id": "c4", "text": "More method details.", "page": 2, "ordinal": 3},
+        {"chunk_id": "c5", "text": "3 Results\nIt works.", "page": 3, "ordinal": 4},
+    ]
+    built, mapping = sections.build(chunks)
+    kinds = [item["kind"] for item in built]
+    assert "abstract" in kinds and "methods" in kinds and "results" in kinds
+    assert mapping["c4"] == mapping["c3"]
+    assert sections.neighbours(built, mapping, "c4") == ["c3"]
+
+
+def test_normalize_repairs_hyphenated_line_breaks():
+    text = "partici-\npants improved; human-\nGPT evaluation"
+    assert questions.normalize(text) == "participants improved; human-GPT evaluation"
+
+
+def test_sample_fact_rejects_config_numbers():
+    assert questions._sample_fact("DeepGEMM packs rows with a tile width of N = 128.") is None
+    assert questions._sample_fact("Training uses 2,396 samples from OracleVis.") == (
+        "2,396", "samples")
+    # 并列数字不能任选一个
+    assert questions._sample_fact(
+        "Responses from 600, 250, and 153 participants, respectively.") is None
+
+
+def test_metric_fact_prefers_nearest_number():
+    metric, value, unit = questions._metric_fact(
+        "OBS-VM reaches 23.0% top-1 recognition accuracy versus 17.0% for GPT-4o.")
+    assert (metric, value, unit) == ("accuracy", "23.0", "%")
+    metric, value, unit = questions._metric_fact(
+        "Qwen leads with macro-F1 scores of 0.392 and 0.295.")
+    assert (metric, value) == ("macro-f1", "0.392")
+
+
+def test_group_fact_requires_adjacent_count():
+    assert questions._group_fact(
+        "The treatment group (n = 42) received the drug.") == ("42", "treatment")
+    assert questions._group_fact(
+        "We used a control group design with 24 participants.") == ("24", "control")
+    assert questions._group_fact("This group of results is interesting.") is None
+
+
+def test_build_for_paper_keeps_one_fact_per_type():
+    chunks = [
+        {"chunk_id": "c1", "text": "Abstract\nWe train on 1,200 examples collected from three sites.",
+         "page": 1, "ordinal": 0},
+        {"chunk_id": "c2", "text": "4 Results\nAccuracy is 91.2% on the test set.",
+         "page": 2, "ordinal": 1},
+    ]
+    built, mapping = sections.build(chunks)
+    facts = questions.build_for_paper(chunks, built, mapping, "A Paper")
+    kinds = [fact["type"] for fact in facts]
+    assert len(kinds) == len(set(kinds))
+    sample = next(fact for fact in facts if fact["type"] == "sample_size")
+    assert sample["answer"] == "1,200"
+    assert sample["page"] == 1
+    metric = next(fact for fact in facts if fact["type"] == "metric")
+    assert metric["answer"] == "91.2"
+
+
+def test_grouped_metrics_rank_positive_first():
+    perfect = paper_rank.grouped_metrics([0.9, 0.1, 0.8, 0.2],
+                                         [1, 0, 1, 0], ["a", "a", "b", "b"])
+    assert perfect["mrr"] == 1.0
+    assert perfect["pairwise_accuracy"] == 1.0
+    inverted = paper_rank.grouped_metrics([0.1, 0.9, 0.2, 0.8],
+                                          [1, 0, 1, 0], ["a", "a", "b", "b"])
+    assert inverted["mrr"] == 0.5
+    assert inverted["pairwise_accuracy"] == 0.0
+    assert inverted["groups"] == 2
+
+
+def test_pairs_examples_keep_group_and_labels():
+    rows = [{
+        "id": "q1::neg1", "split": "train", "query": "q",
+        "positive": {"text": "pos"}, "negative": {"text": "neg"},
+    }]
+    items = paper_rank.examples(rows, "train")
+    assert [item["label"] for item in items] == [1, 0]
+    assert items[0]["group"] == items[1]["group"] == "q1"
+    assert paper_rank.examples(rows, "dev") == []
