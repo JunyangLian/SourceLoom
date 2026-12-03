@@ -126,18 +126,23 @@ def upload_dataset(state_dir: Path, dataset_id: str, message: str,
         "isPrivate": True,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     env = dict(os.environ)
+    # 默认 --dir-mode=skip 会跳过 models/results/onnx 目录，必须显式 zip
     command = ["kaggle", "datasets", "version", "-p", str(state_dir),
-               "-m", message]
+               "-m", message, "--dir-mode", "zip"]
     result = subprocess.run(command, capture_output=True, text=True, env=env)
     action = "version"
     if result.returncode != 0:
-        command = ["kaggle", "datasets", "create", "-p", str(state_dir)]
+        command = ["kaggle", "datasets", "create", "-p", str(state_dir),
+                   "--dir-mode", "zip"]
         result = subprocess.run(command, capture_output=True, text=True, env=env)
         action = "create"
+    combined = (result.stdout or "") + (result.stderr or "")
+    skipped = "Skipping folder" in combined
     return {
-        "ok": result.returncode == 0,
+        "ok": result.returncode == 0 and not skipped,
         "action": action,
         "dataset": dataset_id,
-        "stdout": result.stdout[-2000:],
-        "stderr": result.stderr[-2000:],
+        "skipped_folders": skipped,
+        "stdout": (result.stdout or "")[-2000:],
+        "stderr": (result.stderr or "")[-2000:],
     }

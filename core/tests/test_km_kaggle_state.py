@@ -61,6 +61,42 @@ def test_restore_rejects_missing_file(tmp_path):
         state.restore(state_root / "demo", tmp_path / "restored")
 
 
+class _Result:
+    returncode = 0
+    stdout = "Upload successful"
+    stderr = ""
+
+
+def test_upload_uses_zip_dir_mode(tmp_path, monkeypatch):
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        return _Result()
+
+    monkeypatch.setattr(state.subprocess, "run", fake_run)
+    result = state.upload_dataset(state_dir, "user/demo", "msg")
+    assert result["ok"] is True
+    assert "--dir-mode" in calls[0]
+    assert calls[0][calls[0].index("--dir-mode") + 1] == "zip"
+
+
+def test_upload_reports_skipped_folders(tmp_path, monkeypatch):
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+
+    class Skipped(_Result):
+        stdout = "Skipping folder: results; use '--dir-mode' to upload folders"
+
+    monkeypatch.setattr(state.subprocess, "run",
+                        lambda *args, **kwargs: Skipped())
+    result = state.upload_dataset(state_dir, "user/demo", "msg")
+    assert result["ok"] is False
+    assert result["skipped_folders"] is True
+
+
 def test_locate_state_picks_matching_stage(tmp_path):
     root = tmp_path / "input"
     for stage in ("a", "b"):
