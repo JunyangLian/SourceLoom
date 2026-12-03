@@ -113,17 +113,45 @@ def analyse(conn: sqlite3.Connection, corpus: dict[str, dict]) -> list[dict]:
 
 
 def split_papers(papers: list[dict], pilot: int = 30,
-                 min_types: int = 2) -> tuple[list[dict], list[dict]]:
-    """合格论文按名字稳定排序后切分：前 pilot 篇做评测，其余做训练语料。"""
+                 pinned: set[str] | None = None) -> tuple[list[dict], list[dict]]:
+    """试点论文集合必须稳定：优先用 pilot_papers.json 里固定的 version_id。
+
+    生成规则一改，合格论文排序就会变；若不钉住，之前人工核过的题会悄悄
+    落到训练侧，导致评测对象换了一批论文。
+    """
+    if pinned:
+        chosen = [paper for paper in papers if paper["version_id"] in pinned]
+        rest = [paper for paper in papers
+                if paper["version_id"] not in pinned and paper["facts"]]
+        return chosen, rest
     qualified = [paper for paper in papers
                  if {"methods", "results"} <= paper["kinds"]
-                 and len({fact["type"] for fact in paper["facts"]}) >= min_types]
+                 and len({fact["type"] for fact in paper["facts"]}) >= 2]
     qualified.sort(key=lambda item: hashlib.sha1(item["family_id"].encode()).hexdigest())
     chosen = qualified[:pilot]
     names = {paper["family_id"] for paper in chosen}
     rest = [paper for paper in papers
             if paper["family_id"] not in names and paper["facts"]]
     return chosen, rest
+
+
+def load_pinned(path: Path) -> set[str]:
+    if not path.exists():
+        return set()
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {row["version_id"] for row in rows if row.get("version_id")} \
+        if isinstance(rows, list) else set()
+
+
+def save_pinned(path: Path, papers: list[dict]) -> None:
+    if path.exists():
+        return
+    path.write_text(json.dumps(
+        [{"version_id": paper["version_id"], "paper": paper["name"]}
+         for paper in papers], ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def unanswerable_for(paper: dict) -> dict | None:
@@ -234,43 +262,64 @@ def _enhance(conn: sqlite3.Connection, paper: dict, question: dict,
 _NUM_CLEAN = re.compile(r"[^\d.]")
 
 
+def _passages(text: str) -> list[str]:
+    """把证据拆成句子级片段，避免整段里的无关词（batch/length）把读数规则挡掉。"""
+    parts = re.split(r"(?<=[.!?;。；])\s*", text or "")
+    return [part.strip() for part in parts if len(part.strip()) >= 20]
+
+
 def _answer_from(text: str, question: dict) -> str:
     kind = question["type"]
     if kind == "sample_size":
-        parsed = paper_questions._sample_fact(text)
-        return parsed[0] if parsed else ""
+        for passage in _passages(text):
+            parsed = paper_questions._sample_fact(passage)
+            if parsed:
+                return parsed[0]
+        return ""
     if kind == "metric":
         metric = (question.get("extra") or {}).get("metric") or ""
-        found = None
-        for item in paper_questions._METRIC_WORD.finditer(text):
-            if item.group(1).lower() != metric:
-                continue
-            tail = text[item.end():item.end() + 40]
-            match = re.search(r"(?<![\w-])(\d{1,3}(?:\.\d+)?)", tail)
-            if match:
-                found = match.group(1)
-                break
-        return found or ""
+        for passage in _passages(text):
+            for item in paper_questions._METRIC_WORD.finditer(passage):
+                if item.group(1).lower() != metric:
+                    continue
+                tail = passage[item.end():item.end() + 60]
+                match = re.search(r"(?<![\w-])(\d{1,3}(?:\.\d+)?)", tail)
+                if match:
+                    return match.group(1)
+        return ""
     if kind == "group":
-        parsed = paper_questions._group_fact(text)
-        return parsed[0] if parsed else ""
+        for passage in _passages(text):
+            parsed = paper_questions._group_fact(passage)
+            if parsed:
+                return parsed[0]
+        return ""
     if kind == "method":
-        match = paper_questions._METHOD.search(text)
-        return match.group(1) if match else ""
+        for passage in _passages(text):
+            match = paper_questions._METHOD.search(passage)
+            if match:
+                return match.group(1)
+        return ""
     return ""
 
 
 def _answer_ok(predicted: str, gold: str) -> bool:
+    """答案比对：数字取人工答案里的第一个数值为主答案，其余按子串匹配。
+
+    人工改判常写成“2,000 sentences in total (1,000 correct, ...)”这种完整描述，
+    此时只有第一个数值算主答案，避免把括号里的分项当成正确。
+    """
     if not predicted or not gold:
         return False
-    left = _NUM_CLEAN.sub("", predicted)
-    right = _NUM_CLEAN.sub("", gold)
-    if left and right:
+    numbers = re.findall(r"\d[\d,]*(?:\.\d+)?", gold)
+    if re.fullmatch(r"[\d.,%]+", predicted.strip()) and numbers:
+        predicted_number = _NUM_CLEAN.sub("", predicted)
         try:
-            return abs(float(left) - float(right)) < 1e-6
+            first = float(numbers[0].replace(",", ""))
+            return abs(float(predicted_number) - first) < 1e-6
         except ValueError:
-            pass
-    return gold.lower() in predicted.lower() or predicted.lower() in gold.lower()
+            return False
+    return (gold.lower() in predicted.lower()
+            or predicted.lower() in gold.lower())
 
 
 def _split_of(family: str) -> str:
@@ -926,7 +975,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--corpus", nargs="*", default=[])
     parser.add_argument("--pilot", type=int, default=30)
     parser.add_argument("--command", choices=("build", "run", "pairs", "gold",
-                                              "gold-import"), default="run")
+                                              "gold-import", "gold-merge"),
+                        default="run")
     parser.add_argument("--json", default="")
     parser.add_argument("--report", default="")
     parser.add_argument("--pairs", default="")
@@ -948,7 +998,52 @@ def main(argv: list[str] | None = None) -> int:
                          ensure_ascii=False))
         return 0
     papers = analyse(conn, corpus)
-    pilot, train = split_papers(papers, pilot=args.pilot)
+    pinned_path = data / "pilot_papers.json"
+    pinned = load_pinned(pinned_path)
+    pilot, train = split_papers(papers, pilot=args.pilot, pinned=pinned)
+    if not pinned:
+        save_pinned(pinned_path, pilot)
+    if args.command == "gold-merge":
+        paths = [Path(item) for item in (args.gold_in or "").split(",")
+                 if item.strip()]
+        if not paths:
+            raise SystemExit("需要 --gold-in a.jsonl,b.jsonl")
+        merged: dict[str, dict] = {}
+        pilot_versions = {paper["version_id"] for paper in pilot}
+        for path in paths:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                item = json.loads(line)
+                if item.get("verification") != "human_verified":
+                    continue
+                if item.get("version_id") not in pilot_versions:
+                    continue
+                merged[item["id"]] = item
+        human = sorted(merged.values(), key=lambda item: (item["paper"],
+                                                          item.get("page") or 0,
+                                                          item["type"], item["id"]))
+        target = Path(args.gold_out or
+                      (data / "gold" / "paper_gold_human_merged.jsonl"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(json.dumps(item, ensure_ascii=False)
+                                    for item in human) + "\n", encoding="utf-8")
+        eval_result = evaluate(conn, pilot, human)
+        stats = {"rows": len(human), "filled": len(human),
+                 "accepted": len(human), "rejected": 0, "unfilled": 0,
+                 "corrected": 0,
+                 "answerable": sum(1 for item in human if item["answerable"]),
+                 "sources": [str(path) for path in paths]}
+        report_path = Path(args.report or
+                           (data / "gold" / "paper_gold_human_merged.md"))
+        _human_report(report_path, human, stats, eval_result["summary"])
+        summary = {"stats": stats, "answers": eval_result["summary"],
+                   "path": str(target)}
+        if args.json:
+            Path(args.json).write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "gold-import":
         if not args.gold_in or not args.human_review:
             raise SystemExit("需要 --gold-in 与 --human-review")

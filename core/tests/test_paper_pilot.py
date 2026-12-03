@@ -108,6 +108,19 @@ def test_generation_rejects_config_values_and_generic_methods():
     assert all(fact["type"] != "method" for fact in facts)
 
 
+def test_answer_ok_uses_first_number_for_prose_gold():
+    gold = "2,000 sentences in total (1,000 correct, 650 violations)"
+    assert paper_pilot._answer_ok("2,000", gold)
+    assert not paper_pilot._answer_ok("1,000", gold)
+    assert paper_pilot._answer_ok("Qwen3-4B", "Qwen3-4B")
+
+
+def test_answer_from_reads_per_sentence():
+    text = ("We set batch size to 64 and context length 512. "
+            "The corpus contains 2,396 samples from OracleVis.")
+    assert paper_pilot._answer_from(text, {"type": "sample_size"}) == "2,396"
+
+
 def test_grouped_metrics_rank_positive_first():
     perfect = paper_rank.grouped_metrics([0.9, 0.1, 0.8, 0.2],
                                          [1, 0, 1, 0], ["a", "a", "b", "b"])
