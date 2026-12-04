@@ -88,6 +88,42 @@ def grouped_metrics(scores: list[float], labels: list[int],
     }
 
 
+class PassageScorer:
+    """给 (query, passage) 打正类概率，供重排实验复用训练好的 checkpoint。"""
+
+    def __init__(self, model_dir: str | Path, max_length: int = 384,
+                 batch: int = 32, local_files_only: bool = True):
+        import torch
+        from transformers import (AutoModelForSequenceClassification,
+                                  AutoTokenizer)
+        self.torch = torch
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            str(model_dir), local_files_only=local_files_only)
+        self.model = AutoModelForSequenceClassification.from_pretrained(
+            str(model_dir), num_labels=2, local_files_only=local_files_only)
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.model.eval().to(self.device)
+        self.max_length = max_length
+        self.batch = batch
+
+    def scores(self, query: str, passages: list[str]) -> list[float]:
+        torch = self.torch
+        out: list[float] = []
+        with torch.no_grad():
+            for start in range(0, len(passages), self.batch):
+                chunk = passages[start:start + self.batch]
+                encoded = self.tokenizer(
+                    [query] * len(chunk), chunk, truncation=True,
+                    max_length=self.max_length, padding=True,
+                    return_tensors="pt")
+                encoded = {key: value.to(self.device)
+                           for key, value in encoded.items()}
+                logits = self.model(**encoded).logits
+                out.extend(torch.softmax(logits, dim=-1)[:, 1]
+                           .float().cpu().tolist())
+        return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="论文检索排序微调")
     parser.add_argument("--pairs", required=True)

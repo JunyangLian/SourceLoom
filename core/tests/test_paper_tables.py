@@ -64,3 +64,55 @@ def test_metric_value_reads_before_and_after():
     assert paper_pilot._metric_value(
         "We report an accuracy of 91.2% on GLUE.", "accuracy") == "91.2"
     assert paper_pilot._metric_value("No numbers here for accuracy.", "accuracy") == ""
+
+
+def _cells(texts, centers):
+    return [{"text": text, "x0": center - 20, "y0": 0.0,
+             "x1": center + 20, "center": center, "words": len(text.split())}
+            for text, center in zip(texts, centers)]
+
+
+def test_build_table_from_word_rows():
+    rows = [
+        _cells(["Model", "Accuracy", "F1"], [100, 180, 260]),
+        _cells(["BERT", "91.2", "88.4"], [100, 180, 260]),
+        _cells(["OBS-VM", "23.0", "21.5"], [100, 180, 260]),
+    ]
+    table = tables._build_table(rows, page=3, no="2", caption="Table 2")
+    assert table["columns"] == ["Accuracy", "F1"]
+    assert table["header_depth"] == 1
+    assert table["rows"][0]["label"] == "BERT"
+    assert table["rows"][0]["values"]["Accuracy"] == "91.2"
+
+
+def test_build_table_merges_group_header():
+    rows = [
+        _cells(["Model", "A", "B"], [100, 220, 340]),
+        _cells(["Model", "P", "R"], [100, 180, 260]),
+        _cells(["m1", "1.0", "2.0"], [100, 180, 260]),
+        _cells(["m2", "3.0", "4.0"], [100, 180, 260]),
+    ]
+    table = tables._build_table(rows, page=3, no="2", caption="")
+    assert table["columns"] == ["A P", "A R"]
+    assert table["header_depth"] >= 2
+
+
+def test_build_questions_marks_categories_and_uniqueness():
+    table = {
+        "table_id": "x_p3_t2", "table_no": "2", "page": 3,
+        "caption": "Table 2", "header_depth": 2,
+        "columns": ["A P", "A R"],
+        "rows": [
+            {"label": "m1", "values": {"A P": "1.0", "A R": "2.0"}},
+            {"label": "m2", "values": {"A P": "3.0", "A R": "4.0"}},
+        ],
+    }
+    papers = [{"name": "x.pdf", "version_id": "v1", "title": "X"}]
+    questions = tables.build_questions({"x.pdf": [table]}, papers,
+                                       max_questions=4)
+    assert questions
+    assert all(item["category"] == "multi_level" for item in questions)
+    assert all(item["unique_locate"] for item in questions)
+    assert all(item["verification"] == "machine_checked" for item in questions)
+    assert questions[0]["id"].startswith("tq_")
+    assert "Table 2" in questions[0]["query"]

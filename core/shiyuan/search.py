@@ -110,7 +110,9 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
                   keep_text: bool = False,
                   mtime_after_ns: int | None = None,
                   use_sections: bool = False,
-                  profile: dict | None = None) -> dict[str, dict]:
+                  profile: dict | None = None,
+                  trace: dict | None = None,
+                  candidate_sink: list[dict] | None = None) -> dict[str, dict]:
     hits: dict[str, dict] = {}
     maximal = query.maximal_terms(analysis)
     total = max(1, len(maximal))
@@ -118,7 +120,23 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
         conn, text, analysis=analysis, source_id=source_id, ext=ext,
         allowed_assets=allowed_assets, excluded_assets=excluded_assets,
         path_index=path_index, mtime_after_ns=mtime_after_ns,
-        profile=profile))
+        profile=profile, trace=trace))
+    if candidate_sink is not None:
+        # 在按 location_id 去重（每篇 PDF 只留一个代表片段）之前导出候选，
+        # 供重排实验使用；保持 retrieval 的原始顺序。
+        for order, hit in enumerate(found, start=1):
+            candidate_sink.append({
+                "order": order,
+                "chunk_id": hit.chunk_id,
+                "asset_id": hit.asset_id,
+                "version_id": hit.version_id,
+                "location_id": hit.location_id,
+                "paper": (hit.path or "").rsplit("\\", 1)[-1].rsplit("/", 1)[-1],
+                "path": hit.path,
+                "page": hit.page,
+                "sheet": hit.sheet,
+                "text": hit.text or "",
+            })
     owners: dict[str, dict] = {}
     contexts: dict[str, str] = {}
     if use_sections and found:
@@ -170,6 +188,13 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
             # 默认关闭，避免每个候选都多存一份文本。
             entry["text"] = (hit.text or "")[:600]
         hits[hit.location_id] = entry
+    if trace is not None and trace.get("target"):
+        # 同一个 location（尤其整篇 PDF）只保留一个片段：目标片段可能已经在
+        # FTS 命中，却被同篇更"像"的片段顶掉。单独记录这个阶段，
+        # 否则会被误判成评分/聚合阶段丢失。
+        trace["content_total"] = len(hits)
+        trace["in_content"] = any(
+            entry.get("chunk_id") == trace["target"] for entry in hits.values())
     return hits
 
 
@@ -296,7 +321,9 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
            use_sections: bool = False,
            mtime_after_ns: int | None = None,
            profile: dict | None = None,
-           drop_stale: bool = False) -> dict:
+           drop_stale: bool = False,
+           trace: dict | None = None,
+           candidate_sink: list[dict] | None = None) -> dict:
     """检索入口。use_vector / use_family / fusion / use_bridge / use_routing 仅用于消融实验。
 
     `profile` 传入字典时记录分阶段耗时（毫秒），默认 None 零开销。
@@ -365,7 +392,8 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                                  keep_text=use_bridge,
                                  mtime_after_ns=mtime_after_ns,
                                  use_sections=use_sections,
-                                 profile=profile)
+                                 profile=profile, trace=trace,
+                                 candidate_sink=candidate_sink)
     profiling.add_ms(profile, "content_retrieval_ms", content_started)
 
     vector_hits: dict[str, dict] = {}
@@ -754,6 +782,28 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
             ).get("family_id")
             aggregated.append((*representative, family_id))
         scored = sorted(aggregated, key=_rank_key)
+    if trace is not None:
+        target = trace.get("target")
+
+        def _chunk_of(entry):
+            # 正文候选的 chunk 在第四个元素（content dict）里；row 是
+            # asset_locations 行，没有 chunk_id 列。只查 row 会让所有正文候选
+            # 都被当成"不存在"，scored_rank 恒为 0。
+            content = entry[3] if len(entry) > 3 else None
+            if isinstance(content, dict) and content.get("chunk_id"):
+                return content["chunk_id"]
+            row = entry[1]
+            if isinstance(row, dict):
+                return row.get("chunk_id")
+            try:
+                return row["chunk_id"]
+            except (IndexError, KeyError):
+                return None
+
+        trace["scored_rank"] = next(
+            (index + 1 for index, entry in enumerate(scored)
+             if _chunk_of(entry) == target), 0) if target else 0
+        trace["scored_total"] = len(scored)
     profiling.add_ms(profile, "deduplication_ms", dedupe_started)
     # 证据门槛：问题里出现连续短语时，散落的 2-gram 命中不算证据；
     # 编号、路径中的具体词与正文短语命中才算。用于无答案问题的拒答。
@@ -830,6 +880,13 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
         kept = [item for item in items if not item.get("stale")]
         stale_filtered = len(items) - len(kept)
         items = kept
+    if trace is not None:
+        target = trace.get("target")
+        trace["final_rank"] = next(
+            (index + 1 for index, item in enumerate(items)
+             if item.get("chunk_id") == target), 0) if target else 0
+        trace["final_items"] = len(items)
+        trace["final_total"] = len(scored)
     profiling.add_ms(profile, "serialization_ms", serialize_started)
     if profile is not None:
         profile["total_ms"] = round((profiling.now() - total_started) * 1000, 2)

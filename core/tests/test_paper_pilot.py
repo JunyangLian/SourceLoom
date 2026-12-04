@@ -229,3 +229,81 @@ def test_import_human_gold_applies_corrections(tmp_path):
     assert human[0]["page"] == 4
     assert human[0]["corrected"] == {"answer": "91.5", "page": 4}
     assert stats["corrected"] == 1
+
+
+def _snapshot_row(answerable=True, quote="We used 42 samples in total.",
+                  answer="42", metric="bleu", candidates=None):
+    candidates = candidates or [
+        {"order": 1, "chunk_id": "c1", "asset_id": "a1", "location_id": "l1",
+         "page": 1, "text": "We used 42 samples in total."},
+        {"order": 2, "chunk_id": "c2", "asset_id": "a1", "location_id": "l1",
+         "page": 2, "text": "second passage without the number"},
+        {"order": 3, "chunk_id": "c3", "asset_id": "a2", "location_id": "l2",
+         "page": 3, "text": "another paper"},
+    ]
+    return {
+        "id": "q1", "type": "sample_size", "answerable": answerable,
+        "query": "How many?", "gold_chunk": "c1" if answerable else None,
+        "gold_asset": "a1" if answerable else None, "quote": quote,
+        "answer": answer, "extra": {"metric": metric},
+        "candidates": candidates,
+        "baseline_items": [{"rank": 1, "chunk_id": "c1", "asset_id": "a1",
+                            "location_id": "l1", "page": 1,
+                            "text": "We used 42 samples in total."}],
+    }
+
+
+def test_candidate_flats_keep_two_and_rerank():
+    row = _snapshot_row(candidates=[
+        {"order": 1, "chunk_id": "c1", "asset_id": "a1", "location_id": "l1",
+         "page": 1, "text": "one"},
+        {"order": 2, "chunk_id": "c2", "asset_id": "a1", "location_id": "l1",
+         "page": 2, "text": "two"},
+        {"order": 3, "chunk_id": "c3", "asset_id": "a1", "location_id": "l1",
+         "page": 3, "text": "three"},
+        {"order": 4, "chunk_id": "c4", "asset_id": "a2", "location_id": "l2",
+         "page": 4, "text": "four"},
+    ])
+    row["baseline_items"] = []
+    flat_b, flat_c = paper_pilot._candidate_flats(
+        row, {"c1": 0.1, "c2": 0.2, "c3": 0.9, "c4": 0.8})
+    assert [item["chunk_id"] for item in flat_b] == ["c1", "c2", "c4"]
+    assert [item["chunk_id"] for item in flat_c] == ["c3", "c2", "c4"]
+
+
+def test_spearman_detects_query_independence():
+    assert paper_pilot._spearman([1, 2, 3], [1, 2, 3]) == 1.0
+    assert paper_pilot._spearman([1, 2, 3], [3, 2, 1]) == -1.0
+
+
+def test_candidate_coverage_reports_all_levels():
+    rows = [_snapshot_row()]
+    coverage = paper_pilot.candidate_coverage(rows)
+    assert coverage["answerable"] == 1
+    assert coverage["chunk_hit"] == coverage["paper_hit"] == coverage["quote_hit"] == 1
+
+
+def test_evaluate_arms_b_keeps_extra_passage():
+    rows = [_snapshot_row()]
+    result = paper_pilot.evaluate_arms(rows)
+    assert result["summary"]["A"]["recall@5"] == 1.0
+    assert result["summary"]["B"]["recall@5"] == 1.0
+    assert result["summary"]["A"]["answer_cited"] == 1.0
+    # 无答案题：候选里没有 "bleu ... 数字" 时不算误答
+    absent = _snapshot_row(answerable=False, quote="", answer="")
+    result = paper_pilot.evaluate_arms([absent])
+    assert result["summary"]["A"]["no_answer"] == 1
+    assert result["summary"]["A"]["false_answer"] == 0
+
+
+def test_evaluate_arms_no_answer_flags_metric_assertion():
+    row = _snapshot_row(answerable=False, quote="", answer="", metric="bleu",
+                        candidates=[{"order": 1, "chunk_id": "c1",
+                                     "asset_id": "a1", "location_id": "l1",
+                                     "page": 1,
+                                     "text": "Our bleu score is 31.2."}])
+    row["baseline_items"] = [{"rank": 1, "chunk_id": "c1", "asset_id": "a1",
+                              "location_id": "l1", "page": 1,
+                              "text": "Our bleu score is 31.2."}]
+    result = paper_pilot.evaluate_arms([row])
+    assert result["summary"]["A"]["false_answer"] == 1

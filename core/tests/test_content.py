@@ -101,6 +101,38 @@ def test_short_cjk_query_uses_like_fallback(conn, tmp_path):
     assert search.search(conn, "样本量")["total"] == 1
 
 
+def test_search_trace_reports_chunk_stage(conn, tmp_path):
+    """trace 必须指向 chunk 本身：同篇多片段只留一个代表片段时也要能分辨。"""
+    root = tmp_path / "资料"
+    root.mkdir()
+    lines = []
+    for index in range(20):
+        lines.append(f"alpha beta paragraph {index} " + "filler text " * 20)
+    (root / "长文.md").write_text("\n\n".join(lines), encoding="utf-8")
+    _scan_and_index(conn, root)
+
+    chunk_ids = [row["chunk_id"] for row in conn.execute(
+        "SELECT chunk_id FROM chunks ORDER BY ordinal")]
+    assert len(chunk_ids) > 1
+    retained = 0
+    for chunk_id in chunk_ids:
+        trace = {"target": chunk_id}
+        result = search.search(conn, "alpha beta", limit=10,
+                               use_vector=False, use_family=False, trace=trace)
+        assert trace["in_hits"] is True
+        assert trace["in_content"] is not None
+        if trace["in_content"]:
+            retained += 1
+            # 代表片段在结果里，评分名次必须能定位到它（不能恒为 0）。
+            assert trace["scored_rank"] >= 1
+            assert trace["final_rank"] >= 1
+            assert result["items"][trace["final_rank"] - 1]["chunk_id"] == chunk_id
+        else:
+            # 已被召回、只是被同篇其它片段顶掉：不能算成召回失败。
+            assert trace["final_rank"] == 0
+    assert retained == 1
+
+
 def test_docx_paragraphs_and_tables_are_indexed(conn, tmp_path):
     import docx
 

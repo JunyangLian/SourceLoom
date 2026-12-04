@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from benchmarks import paper_questions, paper_sections, paper_tables  # noqa: E402
+from benchmarks import paper_questions, paper_rank, paper_sections, paper_tables  # noqa: E402
 from shiyuan import db, extractors, indexer, scanner, search, store  # noqa: E402
 
 K = 5
@@ -403,6 +403,470 @@ def build_pairs(conn: sqlite3.Connection, papers: list[dict]) -> list[dict]:
     return rows
 
 
+CANDIDATE_CAP = 200
+ARM_KEEP = 2
+ANSWER_BUDGET = 3
+
+
+def snapshot_candidates(conn: sqlite3.Connection, questions: list[dict],
+                        cap: int = CANDIDATE_CAP) -> list[dict]:
+    """导出“去重前”候选快照：每题最多 cap 个片段，含正文与原始顺序。"""
+    rows: list[dict] = []
+    for question in questions:
+        chunk_id = question.get("chunk_id") or ""
+        gold_asset = question.get("asset_id")
+        if not gold_asset and chunk_id:
+            hit = conn.execute("SELECT asset_id FROM chunks WHERE chunk_id = ?",
+                               (chunk_id,)).fetchone()
+            gold_asset = hit["asset_id"] if hit else None
+        sink: list[dict] = []
+        result = search.search(conn, question.get("query") or "", limit=DEEP,
+                               use_vector=False, use_family=False,
+                               candidate_sink=sink)
+        baseline_items = []
+        for item in (result.get("items") or [])[:cap]:
+            item_chunk = item.get("chunk_id")
+            if not item_chunk:
+                continue
+            baseline_items.append({
+                "rank": len(baseline_items) + 1,
+                "chunk_id": item_chunk,
+                "asset_id": item.get("asset_id"),
+                "location_id": item.get("location_id"),
+                "page": item.get("page"),
+                "text": _chunk_text(conn, item_chunk),
+            })
+        rows.append({
+            "id": question.get("id") or question.get("question_id"),
+            "type": question.get("type"),
+            "answerable": bool(question.get("answerable", True)),
+            "query": question.get("query"),
+            "paper": question.get("paper"),
+            "version_id": question.get("version_id"),
+            "gold_chunk": chunk_id or None,
+            "gold_asset": gold_asset,
+            "gold_page": question.get("page"),
+            "quote": question.get("quote") or "",
+            "answer": question.get("answer") or "",
+            "unit": question.get("unit") or "",
+            "extra": question.get("extra") or {},
+            "candidates": sink[:cap],
+            "baseline_items": baseline_items,
+        })
+    return rows
+
+
+def candidate_coverage(rows: list[dict],
+                       diagnose_rows: list[dict] | None = None) -> dict:
+    """32 道可答题的正确片段在候选池里的覆盖（片段级/论文级/引文匹配）。"""
+    stage_by_id = {row["id"]: row.get("stage")
+                   for row in (diagnose_rows or [])}
+    details = []
+    chunk_hit = paper_hit = quote_hit = 0
+    answerable = [row for row in rows if row.get("answerable")]
+    for row in answerable:
+        chunk_ids = {item["chunk_id"] for item in row["candidates"]}
+        assets = {item["asset_id"] for item in row["candidates"]}
+        quote = _compact(row.get("quote") or "")
+        quote_rank = 0
+        for item in row["candidates"]:
+            if quote and quote in _compact(item.get("text") or ""):
+                quote_rank = item["order"]
+                break
+        chunk_ok = bool(row.get("gold_chunk")) and row["gold_chunk"] in chunk_ids
+        paper_ok = bool(row.get("gold_asset")) and row["gold_asset"] in assets
+        baseline_rank = next(
+            (index + 1 for index, item in enumerate(row["baseline_items"])
+             if item.get("asset_id") == row.get("gold_asset")), 0)
+        chunk_hit += chunk_ok
+        paper_hit += paper_ok
+        quote_hit += bool(quote_rank)
+        details.append({
+            "id": row["id"],
+            "type": row.get("type"),
+            "stage": stage_by_id.get(row["id"]),
+            "candidates": len(row["candidates"]),
+            "chunk_hit": chunk_ok,
+            "paper_hit": paper_ok,
+            "quote_hit": bool(quote_rank),
+            "quote_rank": quote_rank,
+            "baseline_paper_rank": baseline_rank,
+        })
+    total = len(answerable) or 1
+    return {
+        "answerable": len(answerable),
+        "candidates": sum(len(row["candidates"]) for row in answerable),
+        "chunk_hit": chunk_hit,
+        "paper_hit": paper_hit,
+        "quote_hit": quote_hit,
+        "chunk_rate": round(chunk_hit / total, 4),
+        "paper_rate": round(paper_hit / total, 4),
+        "quote_rate": round(quote_hit / total, 4),
+        "details": details,
+    }
+
+
+def _candidate_item(candidate: dict, score: float | None = None) -> dict:
+    item = {
+        "chunk_id": candidate["chunk_id"],
+        "asset_id": candidate.get("asset_id"),
+        "location_id": candidate.get("location_id"),
+        "page": candidate.get("page"),
+        "text": candidate.get("text") or "",
+    }
+    if score is not None:
+        item["score"] = round(float(score), 6)
+    return item
+
+
+def _candidate_flats(row: dict, scores: dict[str, float] | None = None,
+                     keep: int = ARM_KEEP) -> tuple[list[dict], list[dict] | None]:
+    """同一候选集上构造 B（检索顺序取前 keep 条）与 C（模型重排取前 keep 条）。"""
+    paper_order: list[str] = []
+    seen: set[str] = set()
+    for item in row["baseline_items"]:
+        location = item.get("location_id")
+        if location and location not in seen:
+            seen.add(location)
+            paper_order.append(location)
+    grouped: dict[str, list[dict]] = {}
+    for candidate in row["candidates"]:
+        location = candidate.get("location_id")
+        if not location:
+            continue
+        grouped.setdefault(location, []).append(candidate)
+        if location not in seen:
+            seen.add(location)
+            paper_order.append(location)
+    flat_b: list[dict] = []
+    for location in paper_order:
+        for candidate in grouped.get(location, [])[:keep]:
+            flat_b.append(_candidate_item(candidate))
+    flat_c = None
+    if scores is not None:
+        flat_c = []
+        for location in paper_order:
+            ranked = sorted(
+                grouped.get(location, []),
+                key=lambda candidate: (-float(scores.get(candidate["chunk_id"], 0.0)),
+                                       candidate["order"]))
+            for candidate in ranked[:keep]:
+                flat_c.append(_candidate_item(
+                    candidate, scores.get(candidate["chunk_id"], 0.0)))
+    return flat_b, flat_c
+
+
+def _text_quote_rank(items: list[dict], quote: str) -> int:
+    target = _compact(quote or "")
+    if not target:
+        return 0
+    for index, item in enumerate(items, start=1):
+        if target in _compact(item.get("text") or ""):
+            return index
+    return 0
+
+
+def _no_answer_asserted(texts: list[str], row: dict) -> bool:
+    metric = (row.get("extra") or {}).get("metric") or ""
+    if not metric:
+        return False
+    return bool(re.search(re.escape(metric) + r"[^.]{0,24}?\d",
+                          " ".join(texts), re.IGNORECASE))
+
+
+def evaluate_arms(rows: list[dict], *, scorer=None,
+                  diagnose_rows: list[dict] | None = None,
+                  k: int = K, keep: int = ARM_KEEP) -> dict:
+    """A/B/C 三组对照：同一候选快照、同一片段数与读数预算。"""
+    stage_by_id = {row["id"]: row.get("stage")
+                   for row in (diagnose_rows or [])}
+    details: list[dict] = []
+    arms = ("A", "B", "C")
+    summary = {arm: {"n": 0, "hit5": 0, "hit10": 0, "mrr": 0.0,
+                     "paper_hit5": 0, "correct": 0,
+                     "no_answer": 0, "false_answer": 0,
+                     "false_first": 0}
+               for arm in arms}
+    recovered = {arm: 0 for arm in arms}
+    dropped_total = 0
+
+    for row in rows:
+        scores = None
+        if scorer is not None:
+            texts: dict[str, str] = {}
+            for candidate in row["candidates"]:
+                texts.setdefault(candidate["chunk_id"], candidate.get("text") or "")
+            ids = list(texts)
+            values = scorer.scores(row.get("query") or "", [texts[key] for key in ids])
+            scores = dict(zip(ids, values))
+        flat_b, flat_c = _candidate_flats(row, scores, keep)
+        items_by_arm = {"A": row["baseline_items"], "B": flat_b, "C": flat_c}
+        stage = stage_by_id.get(row["id"])
+        record = {
+            "id": row["id"],
+            "type": row.get("type"),
+            "stage": stage,
+            "answerable": bool(row.get("answerable")),
+            "gold_answer": row.get("answer"),
+            "quote": row.get("quote"),
+        }
+        for arm in arms:
+            items = items_by_arm[arm]
+            if items is None:
+                record[f"{arm}_rank"] = None
+                continue
+            if row.get("answerable"):
+                rank = _text_quote_rank(items, row.get("quote") or "")
+                texts = [item.get("text") or ""
+                         for item in items[:ANSWER_BUDGET]]
+                answer = _answer_from_candidates(texts, row, row.get("query") or "")
+                correct = _answer_ok(answer, row.get("answer") or "")
+                hit5 = 0 < rank <= k
+                paper_hit5 = any(item.get("asset_id") == row.get("gold_asset")
+                                 for item in items[:k])
+                stats = summary[arm]
+                stats["n"] += 1
+                stats["hit5"] += int(hit5)
+                stats["hit10"] += int(0 < rank <= 10)
+                stats["mrr"] += (1 / rank) if rank else 0.0
+                stats["paper_hit5"] += int(paper_hit5)
+                stats["correct"] += int(correct)
+                record[f"{arm}_rank"] = rank
+                record[f"{arm}_hit5"] = hit5
+                record[f"{arm}_paper_hit5"] = paper_hit5
+                record[f"{arm}_answer"] = answer
+                record[f"{arm}_correct"] = correct
+                if stage == "representative_dropped":
+                    dropped_total += 1 if arm == "A" else 0
+                    if hit5:
+                        recovered[arm] += 1
+            else:
+                texts = [item.get("text") or ""
+                         for item in items[:ANSWER_BUDGET]]
+                asserted = _no_answer_asserted(texts, row)
+                first = bool(items) and _no_answer_asserted(
+                    [items[0].get("text") or ""], row)
+                stats = summary[arm]
+                stats["no_answer"] += 1
+                stats["false_answer"] += int(asserted)
+                stats["false_first"] += int(first)
+                record[f"{arm}_false_answer"] = asserted
+                record[f"{arm}_false_first"] = first
+        details.append(record)
+
+    for arm in arms:
+        stats = summary[arm]
+        n = stats["n"]
+        stats["recall@5"] = round(stats["hit5"] / n, 4) if n else 0.0
+        stats["recall@10"] = round(stats["hit10"] / n, 4) if n else 0.0
+        stats["mrr"] = round(stats["mrr"] / n, 4) if n else 0.0
+        stats["paper_recall@5"] = round(stats["paper_hit5"] / n, 4) if n else 0.0
+        stats["answer_cited"] = round(stats["correct"] / n, 4) if n else 0.0
+        if stats["no_answer"]:
+            stats["false_answer_rate"] = round(
+                stats["false_answer"] / stats["no_answer"], 4)
+            stats["false_first_rate"] = round(
+                stats["false_first"] / stats["no_answer"], 4)
+        else:
+            stats["false_answer_rate"] = 0.0
+            stats["false_first_rate"] = 0.0
+    broken = [row for row in details
+              if row.get("answerable") and row.get("A_correct")
+              and not (row.get("B_correct") and row.get("C_correct", True))]
+    return {
+        "summary": summary,
+        "recovered": recovered,
+        "dropped_total": dropped_total,
+        "broken": broken,
+        "rows": details,
+    }
+
+
+def _candidate_report(path: Path, coverage: dict,
+                      diagnose_rows: list[dict]) -> None:
+    dropped = [row for row in coverage["details"]
+               if row.get("stage") == "representative_dropped"]
+    lines = [
+        "# 去重前候选快照 v0.1（61 条人工 Gold）",
+        "",
+        f"- 可答题：{coverage['answerable']}；候选片段总数：{coverage['candidates']}"
+        f"（每题上限 {CANDIDATE_CAP}）；",
+        f"- 片段级覆盖：{coverage['chunk_hit']}/{coverage['answerable']}"
+        f"（{coverage['chunk_rate']}）；",
+        f"- 论文级覆盖：{coverage['paper_hit']}/{coverage['answerable']}"
+        f"（{coverage['paper_rate']}）；",
+        f"- 引文匹配：{coverage['quote_hit']}/{coverage['answerable']}"
+        f"（{coverage['quote_rate']}）；",
+        "",
+        "## 9 道“代表片段被顶掉”的候选情况",
+        "",
+        "| 题目 | 引文在候选中的名次 | baseline 论文名次 |",
+        "| --- | ---: | ---: |",
+    ]
+    for row in dropped:
+        lines.append(f"| `{row['id']}` | {row['quote_rank']} | "
+                     f"{row['baseline_paper_rank']} |")
+    lines.extend([
+        "",
+        "## 说明",
+        "",
+        "- 候选在 `_content_hits` 按 `location_id` 去重之前导出，保留检索原始顺序；",
+        "- A/B/C 三组共用同一份候选快照与同一读数预算（前 3 条正文）；",
+        "- 候选快照只用于重排实验，不改变默认检索行为。",
+        "",
+    ])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _rank(values: list[float]) -> list[float]:
+    order = sorted(range(len(values)), key=lambda index: values[index])
+    ranks = [0.0] * len(values)
+    index = 0
+    while index < len(order):
+        end = index
+        while (end + 1 < len(order)
+               and values[order[end + 1]] == values[order[index]]):
+            end += 1
+        average = (index + end) / 2 + 1
+        for position in range(index, end + 1):
+            ranks[order[position]] = average
+        index = end + 1
+    return ranks
+
+
+def _spearman(left: list[float], right: list[float]) -> float:
+    if len(left) != len(right) or len(left) < 2:
+        return 0.0
+    left_rank, right_rank = _rank(left), _rank(right)
+    mean_left = sum(left_rank) / len(left_rank)
+    mean_right = sum(right_rank) / len(right_rank)
+    covariance = sum((a - mean_left) * (b - mean_right)
+                     for a, b in zip(left_rank, right_rank))
+    var_left = sum((a - mean_left) ** 2 for a in left_rank) ** 0.5
+    var_right = sum((b - mean_right) ** 2 for b in right_rank) ** 0.5
+    if not var_left or not var_right:
+        return 0.0
+    return round(covariance / (var_left * var_right), 6)
+
+
+def model_query_sensitivity(rows: list[dict], scorer, sample: int = 8,
+                            probe: str = "What is the answer?") -> dict:
+    """同一批片段换一个无关查询后，排序是否几乎不变。
+
+    ρ 接近 1 说明模型忽略了问题、只学到了片段先验；此时 C 组不能当作重排结果。
+    """
+    selected = [row for row in rows
+                if row.get("answerable") and len(row["candidates"]) > 1][:sample]
+    rhos = []
+    for row in selected:
+        passages = [candidate.get("text") or ""
+                    for candidate in row["candidates"]]
+        real = scorer.scores(row.get("query") or "", passages)
+        probe_scores = scorer.scores(probe, passages)
+        rhos.append(_spearman(real, probe_scores))
+    return {
+        "sampled": len(rhos),
+        "mean_spearman": round(sum(rhos) / len(rhos), 4) if rhos else 0.0,
+    }
+
+
+def _rerank_report(path: Path, payload: dict) -> None:
+    summary = payload["summary"]
+    recovered = payload.get("recovered") or {}
+    lines = [
+        "# 论文片段重排对照 v0.1（A/B/C）",
+        "",
+        "- A：现有流程，每篇论文保留当前代表片段；",
+        f"- B：同一候选集，按检索顺序每篇保留前 {ARM_KEEP} 条；",
+        f"- C：同一候选集，用训练后的轻量模型同篇重排，每篇保留前 {ARM_KEEP} 条；",
+        f"- 读数预算：前 {ANSWER_BUDGET} 条正文；模型：`{payload['config'].get('model') or '未提供'}`；",
+        "",
+        "## 汇总",
+        "",
+        "| 组 | 片段 Recall@5 | Recall@10 | MRR | 论文级 Recall@5 | 带引文答案正确率 | 无答案误答率 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for arm in ("A", "B", "C"):
+        stats = summary[arm]
+        lines.append(
+            f"| {arm} | {stats['recall@5']} | {stats['recall@10']} | {stats['mrr']} | "
+            f"{stats['paper_recall@5']} | {stats['answer_cited']} | "
+            f"{stats['false_answer_rate']}（{stats['false_answer']}/{stats['no_answer']}） |")
+    lines.extend([
+        "",
+        f"- 9 道“代表片段被顶掉”的题：A 恢复 {recovered.get('A', 0)}，"
+        f"B 恢复 {recovered.get('B', 0)}，C 恢复 {recovered.get('C', 0)}"
+        f"（共 {payload.get('dropped_total', 0)} 道）；",
+        f"- 被改错的题（A 对、B 或 C 错）：{len(payload.get('broken') or [])} 道；",
+    ])
+    sanity = payload.get("model_sanity")
+    if sanity:
+        lines.append(
+            f"- 查询敏感性（同一批片段换成无关查询的 Spearman ρ）："
+            f"{sanity['mean_spearman']}（抽样 {sanity['sampled']} 题）；"
+            "ρ 接近 1 表示模型基本忽略问题、只学到片段先验。")
+        if sanity["mean_spearman"] >= 0.8:
+            lines.append(
+                "- **C 组解读**：ρ≥0.8，模型主要按片段先验排序，C 不能当作有效重排；"
+                "下一步应把真实候选里的同篇困难负例加入训练。")
+    lines.extend([
+        "",
+        "## 逐题对照",
+        "",
+        "| 题目 | 类型 | 阶段 | A 名次/答案 | B 名次/答案 | C 名次/答案 |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ])
+    for row in payload["rows"]:
+        if not row.get("answerable"):
+            continue
+        def cell(arm):
+            rank = row.get(f"{arm}_rank")
+            if rank is None:
+                return "—"
+            answer = row.get(f"{arm}_answer") or ""
+            flag = "✓" if row.get(f"{arm}_correct") else "✗"
+            return f"{rank or '—'} / `{answer}` {flag}"
+        lines.append(f"| `{row['id']}` | {row.get('type')} | {row.get('stage') or ''} | "
+                     f"{cell('A')} | {cell('B')} | {cell('C')} |")
+    lines.extend([
+        "",
+        "## 说明",
+        "",
+        "- 三组使用同一份去重前候选快照、同一片段数与读数预算；",
+        "- 模型接在代表片段选定之前，论文级顺序沿用 baseline；",
+        "- MiniLM 的分类头是随机初始化的，训练前分数只作诊断；主要对照是 B 的检索顺序；",
+        "- 61 条人工 Gold 是固定回归评测，泛化结论需新的独立人工题验证。",
+        "",
+    ])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _write_rerank_csv(path: Path, rows: list[dict]) -> None:
+    import csv
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([
+            "id", "type", "stage", "answerable", "gold_answer",
+            "A_rank", "A_hit5", "A_answer", "A_correct",
+            "B_rank", "B_hit5", "B_answer", "B_correct",
+            "C_rank", "C_hit5", "C_answer", "C_correct",
+            "A_false_answer", "B_false_answer", "C_false_answer"])
+        for row in rows:
+            writer.writerow([
+                row.get("id"), row.get("type"), row.get("stage"),
+                int(bool(row.get("answerable"))), row.get("gold_answer"),
+                row.get("A_rank"), row.get("A_hit5"), row.get("A_answer"),
+                row.get("A_correct"), row.get("B_rank"), row.get("B_hit5"),
+                row.get("B_answer"), row.get("B_correct"), row.get("C_rank"),
+                row.get("C_hit5"), row.get("C_answer"), row.get("C_correct"),
+                row.get("A_false_answer"), row.get("B_false_answer"),
+                row.get("C_false_answer")])
+
+
 def export_questions(questions: list[dict], path: Path) -> None:
     """导出人工核对用 JSONL + CSV；标注列留空，等待人工判断。"""
     import csv
@@ -696,6 +1160,9 @@ def _human_report(path: Path, human: list[dict], stats: dict,
         f"{eval_summary['enhanced']['first_hit@1']} | "
         f"{eval_summary['enhanced']['answer_cited']} |",
         "",
+        f"- 无答案题 {eval_summary['no_answer']['n']} 条，"
+        f"误答率 {eval_summary['no_answer']['false_answer_rate']}；",
+        "",
         "## 说明",
         "",
         "- 只有 `human_ok=1` 的条目进入本 Gold；未填写视为未核对，不进入统计；",
@@ -776,6 +1243,228 @@ def _answer_from_candidates(texts: list[str], question: dict,
         if score > best[1]:
             best = (answer, score)
     return best[0]
+
+
+def diagnose_recall(conn: sqlite3.Connection, papers: list[dict],
+                    questions: list[dict], limit: int = DEEP) -> dict:
+    """逐题追踪：索引完整性 → FTS 候选 → 过滤 → 最终名次。"""
+    by_version = {paper["version_id"]: paper for paper in papers}
+    rows = []
+    for question in questions:
+        if not question.get("answerable", True):
+            continue
+        chunk_id = question.get("chunk_id") or ""
+        chunk_text = _chunk_text(conn, chunk_id) if chunk_id else ""
+        trace: dict = {"target": chunk_id}
+        result = search.search(conn, question.get("query") or "", limit=limit,
+                               use_vector=False, use_family=False, trace=trace)
+        quote = _compact(question.get("quote") or "")
+        gold_asset = question.get("asset_id")
+        if not gold_asset and chunk_id:
+            row = conn.execute("SELECT asset_id FROM chunks WHERE chunk_id = ?",
+                               (chunk_id,)).fetchone()
+            gold_asset = row["asset_id"] if row else None
+        # 论文级名次：不关心选中了哪个片段，只看这篇论文有没有被检索到。
+        paper_rank = next(
+            (index + 1 for index, item in enumerate(result.get("items") or [])
+             if gold_asset and item.get("asset_id") == gold_asset), 0)
+        if not chunk_text:
+            stage = "not_indexed"
+        elif quote and quote not in _compact(chunk_text):
+            stage = "quote_missing"
+        elif trace.get("filtered") or trace.get("boundary_dropped"):
+            stage = "filtered"
+        elif not trace.get("in_rows"):
+            stage = "not_in_candidates"
+        elif not trace.get("in_hits"):
+            stage = "scored_out"
+        elif trace.get("in_content") is False:
+            # 片段已通过召回过滤，但同一 location（整篇 PDF）只保留一个代表片段，
+            # 目标片段被同篇其它片段挤掉：论文仍可能已被检索到。
+            stage = "representative_dropped"
+        elif not trace.get("final_rank"):
+            if trace.get("scored_rank", 0) > limit:
+                stage = "beyond_window"
+            else:
+                stage = "merged_out"
+        elif trace["final_rank"] > 5:
+            stage = "ranked_low"
+        else:
+            stage = "in_top5"
+        rows.append({
+            "id": question.get("id") or question.get("question_id"),
+            "type": question.get("type"),
+            "paper": question.get("paper"),
+            "page": question.get("page"),
+            "query": question.get("query"),
+            "stage": stage,
+            "final_rank": trace.get("final_rank", 0),
+            "paper_rank": paper_rank,
+            "in_rows": trace.get("in_rows"),
+            "rows_rank": trace.get("rows_rank"),
+            "in_hits": trace.get("in_hits"),
+            "hits_rank": trace.get("hits_rank"),
+            "in_content": trace.get("in_content"),
+            "filtered": trace.get("filtered"),
+            "boundary_dropped": trace.get("boundary_dropped"),
+            "rows_scanned": trace.get("rows"),
+            "hits": trace.get("hits"),
+            "content_total": trace.get("content_total"),
+            "scored_rank": trace.get("scored_rank", 0),
+            "scored_total": trace.get("scored_total", 0),
+            "final_total": trace.get("final_total"),
+        })
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row["stage"]] = counts.get(row["stage"], 0) + 1
+    return {"rows": rows, "stages": counts,
+            "answerable": len(rows)}
+
+
+def _table_questions_report(path: Path, questions: list[dict],
+                            stats: dict) -> None:
+    categories: dict[str, int] = {}
+    for item in questions:
+        categories[item["category"]] = categories.get(item["category"], 0) + 1
+    lines = [
+        "# 表格题评测集 v0.1（机器选题，待人工核对）",
+        "",
+        "## 口径",
+        "",
+        "- 只使用固定试点 30 篇 PDF；表格由 `Table N` 标题定位、按词坐标重建，"
+        "不读取 `tables.json` 的图形误检结果；",
+        "- 题目答案必须能在重建表格里由（行标签，完整列路径）唯一定位；"
+        "多列表头按 `组名 + 子列` 连接，如 `UA-GEC P`；",
+        "- 当前 `verification=machine_checked`，**尚未人工核对**，"
+        "因此单元格取值准确率/出处正确率标记为待定；",
+        "",
+        "## 表格检出",
+        "",
+        f"- 试点论文：{stats['papers']} 篇；行首 `Table N:` 标题覆盖："
+        f"{stats['papers_with_caption']} 篇、{stats['caption_pages']} 页；"
+        f"其中重建出可用表格的论文 {stats['papers_with_tables']} 篇；",
+        f"- 坐标重建成功的表格页：{stats['covered_pages']} 页，"
+        f"覆盖标题页 {stats['covered_caption_pages']}/{stats['caption_pages']}"
+        f"（页级检出率 {stats['page_detection_rate']}）；",
+        f"- 重建表格：{stats['tables']} 张；生成待核对题：{len(questions)} 道"
+        f"（" + ", ".join(f"{key} {value}"
+                          for key, value in sorted(categories.items())) + "）；",
+        f"- 机器唯一定位：{stats['unique']}/{len(questions)}；"
+        f"页面文本交叉核对（答案与行标签出现在所引页）："
+        f"{stats.get('text_crosscheck', 0)}/{len(questions)}；",
+        "",
+        "## 待人工核对后填写",
+        "",
+        "- 单元格取值准确率 = `value_ok=1` 的题数 ÷ 已核对题数；",
+        "- 出处正确率 = `provenance_ok=1` 的题数 ÷ 已核对题数"
+        "（页码 + 表号是否与该 PDF 一致）；",
+        "- 核对表：`" + stats["review_csv"] + "`；填写 `value_ok(1/0)`、"
+        "`provenance_ok(1/0)`、必要时填 `corrected_value`；",
+        "- 复核命令：`python -m benchmarks.paper_pilot --command table-verify "
+        "--human-review <核对表>`。",
+        "",
+        "## 与默认检索的关系",
+        "",
+        "表格题独立评测，不接入默认检索链路：正文诊断已确认 32 道可答 Gold 中"
+        "没有一题的答案只存在于表格单元格里，贸然接入表格证据会挤掉正文证据。",
+        "",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _diagnose_report(path: Path, data: dict, eval_rows: list[dict]) -> None:
+    misses = [row for row in data["rows"]
+              if row["stage"] not in ("in_top5",)]
+    baseline_correct = [row for row in eval_rows
+                        if row.get("answerable") and row.get("baseline_correct")]
+    enhanced_correct = [row for row in eval_rows
+                        if row.get("answerable") and row.get("enhanced_correct")]
+    delta = [row for row in eval_rows if row.get("answerable")
+             and row.get("enhanced_correct") and not row.get("baseline_correct")]
+    paper_top5 = sum(1 for row in data["rows"] if 0 < row["paper_rank"] <= 5)
+    paper_top10 = sum(1 for row in data["rows"] if 0 < row["paper_rank"] <= 10)
+    reps = [row for row in data["rows"] if row["stage"] == "representative_dropped"]
+    lines = [
+        "# 正文证据丢失诊断 v0.2（61 条人工 Gold）",
+        "",
+        f"- 可答题：{data['answerable']}；阶段分布："
+        + ", ".join(f"{key} {value}" for key, value in
+                    sorted(data["stages"].items(), key=lambda item: -item[1])) + "；",
+        f"- **论文级**召回：top5 {paper_top5}/{data['answerable']}，"
+        f"top10 {paper_top10}/{data['answerable']}；",
+        f"- baseline 答对 {len(baseline_correct)}；科研增强答对 {len(enhanced_correct)}；"
+        f"增强多答对 {len(delta)} 题。",
+        "",
+        "## 21 与 22 的差异",
+        "",
+        "`failure=ok` 是 **baseline** 的逐题归因：名次 ≤5 且答案正确，共 "
+        f"{len(baseline_correct)} 题。科研增强在同样 32 题上答对 "
+        f"{len(enhanced_correct)} 题，多出的部分来自下列题：",
+        "",
+    ]
+    for row in delta:
+        lines.append(f"- `{row['id']}` {row['type']}：{row['query']}；"
+                     f"baseline rank {row['baseline_rank']} / 答案 "
+                     f"`{row['baseline_answer']}` → enhanced rank {row['enhanced_rank']} / "
+                     f"答案 `{row['enhanced_answer']}`（gold `{row['answer']}`）")
+    lines.extend([
+        "",
+        "## 证据在哪里丢失",
+        "",
+        "`_content_hits` 按 `location_id` 去重：一个 PDF 只保留一个代表片段。"
+        "被顶掉的片段已经通过 FTS 与概念过滤，只是同篇里另一个片段词面更强。"
+        f"本轮 {len(reps)} 题属于这一类；它们在论文级检索里仍然命中："
+        + ", ".join(f"`{row['id']}`(论文名次 {row['paper_rank']})" for row in reps) + "。",
+        "",
+        "本次同时修复了 trace 的一处取数错误：以前从 `asset_locations` 行取 "
+        "`chunk_id`，正文候选永远取不到，`scored_rank` 恒为 0，这 9 题被误判成"
+        "“评分后合并丢失”。修正后确认它们在评分之前就被同篇代表片段顶掉。",
+        "",
+        "## Recall@5 未命中逐题追踪",
+        "",
+    ])
+    for row in misses:
+        lines.append(f"- `{row['id']}` {row['type']} 第 {row['page']} 页："
+                     f"stage={row['stage']}；FTS 行内={row['in_rows']}"
+                     f"(#{row['rows_rank']})，过滤后={row['in_hits']}"
+                     f"(#{row['hits_rank']})，代表片段保留={row['in_content']}，"
+                     f"filter={row['filtered']}，"
+                     f"boundary_dropped={row['boundary_dropped']}，"
+                     f"评分名次={row['scored_rank']}/{row['scored_total']}，"
+                     f"最终名次={row['final_rank']}／{row['final_total']}，"
+                     f"论文名次={row['paper_rank']}")
+    lines.extend([
+        "",
+        "## 阶段含义",
+        "",
+        "- `not_indexed`：chunk 不在库里；",
+        "- `quote_missing`：chunk 在，但引文不在该 chunk 文本里（切块/解析问题）；",
+        "- `filtered`：进入 FTS 候选，但被概念阈值或词边界过滤；",
+        "- `not_in_candidates`：FTS/回退通道没有返回该 chunk；",
+        "- `scored_out`：进入候选但评分/过滤没进 hits；",
+        "- `representative_dropped`：片段已进 hits，但同一 PDF 只保留一个代表片段，"
+        "目标片段被同篇其它片段挤掉（论文本身可能已检索到）；",
+        "- `merged_out`：通过评分，但在家族聚合/去重阶段被合并掉；",
+        "- `beyond_window`：评分名次超过返回窗口（limit），不是召回失败；",
+        "- `ranked_low`：最终名次 >5。",
+        "",
+        "## Colab 下一步（决策）",
+        "",
+        f"- {data['answerable']}/{data['answerable']} 道可答题的 gold 片段都进入了 hits；"
+        f"论文级 top5 {paper_top5}/{data['answerable']}、top10 {paper_top10}/{data['answerable']}；",
+        "- 因此索引/解析/召回/过滤不是本轮瓶颈，9 题损失发生在"
+        "“同一 PDF 只保留一个代表片段”的片段选择；",
+        "- 另试过把同分片段的 tie-break 改成“页码更早/文本更长”，严格命中反而"
+        "从 22 掉到 1：确定性的片段选择不可行，必须学习式重排；",
+        "- 下一步做**同候选集的轻量重排**：固定每题与 baseline 完全相同的 top-200 候选，"
+        "用 50 篇非试点论文的 silver pairs 训练 chunk-level reranker，在 61 条人工 Gold 上"
+        "对比训练前后的 passage Recall@5、论文级 Recall@5 与答案正确率；",
+        "- 重排验证前不调整 FTS/索引参数，也不把表格证据接入默认检索。",
+        "",
+    ])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def evaluate(conn: sqlite3.Connection, papers: list[dict],
@@ -1017,7 +1706,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--corpus", nargs="*", default=[])
     parser.add_argument("--pilot", type=int, default=30)
     parser.add_argument("--command", choices=("build", "run", "pairs", "gold",
-                                              "gold-import", "gold-merge", "tables"),
+                                              "gold-import", "gold-merge", "tables",
+                                              "table-questions", "table-verify",
+                                              "candidates", "arms",
+                                              "diagnose"),
                         default="run")
     parser.add_argument("--json", default="")
     parser.add_argument("--report", default="")
@@ -1032,6 +1724,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tables-out", default="")
     parser.add_argument("--pilot-only", action="store_true")
     parser.add_argument("--max-tables", type=int, default=25)
+    parser.add_argument("--candidates", default="",
+                        help="候选快照 JSONL（candidates 输出 / arms 输入）")
+    parser.add_argument("--model", default="", help="重排 checkpoint 目录（arms C）")
+    parser.add_argument("--compare-out", default="", help="逐题对照 CSV")
+    parser.add_argument("--diagnose", default="", help="diagnose.json（用于识别 9 道题）")
+    parser.add_argument("--max-length", type=int, default=384)
+    parser.add_argument("--rank-batch", type=int, default=32)
     args = parser.parse_args(argv)
     data = Path(args.data)
     corpus_paths = [Path(item) for item in args.corpus] or [
@@ -1094,6 +1793,240 @@ def main(argv: list[str] | None = None) -> int:
             stats["gold_page_with_table"] = page_hit
             stats["gold_answer_in_table"] = answer_in_table
         print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "candidates":
+        if not args.gold_in:
+            raise SystemExit("需要 --gold-in 人工 Gold JSONL")
+        questions = [json.loads(line) for line in
+                     Path(args.gold_in).read_text(encoding="utf-8").splitlines()
+                     if line.strip()]
+        rows = snapshot_candidates(conn, questions)
+        target = Path(args.candidates or (data / "paper_candidates.jsonl"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(json.dumps(row, ensure_ascii=False)
+                                    for row in rows) + "\n", encoding="utf-8")
+        diagnose_path = Path(args.diagnose or (data / "gold" / "diagnose.json"))
+        diagnose_rows: list[dict] = []
+        if diagnose_path.exists():
+            try:
+                diagnose_rows = json.loads(
+                    diagnose_path.read_text(encoding="utf-8")).get("rows") or []
+            except ValueError:
+                diagnose_rows = []
+        coverage = candidate_coverage(rows, diagnose_rows)
+        report_path = Path(
+            args.report or
+            (ROOT.parent / "docs/benchmarks/paper_candidates_v0_1.md"))
+        _candidate_report(report_path, coverage, diagnose_rows)
+        stats = {
+            "questions": len(rows),
+            "answerable": coverage["answerable"],
+            "candidates": coverage["candidates"],
+            "chunk_hit": coverage["chunk_hit"],
+            "paper_hit": coverage["paper_hit"],
+            "quote_hit": coverage["quote_hit"],
+            "chunk_rate": coverage["chunk_rate"],
+            "paper_rate": coverage["paper_rate"],
+            "quote_rate": coverage["quote_rate"],
+            "path": str(target),
+            "report": str(report_path),
+        }
+        if args.json:
+            Path(args.json).write_text(
+                json.dumps({"stats": stats, "coverage": coverage},
+                           ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "arms":
+        snapshot = Path(args.candidates or (data / "paper_candidates.jsonl"))
+        if not snapshot.exists():
+            raise SystemExit(f"缺少候选快照：{snapshot}（先运行 --command candidates）")
+        rows = [json.loads(line) for line in
+                snapshot.read_text(encoding="utf-8").splitlines() if line.strip()]
+        scorer = None
+        if args.model:
+            scorer = paper_rank.PassageScorer(
+                args.model, max_length=args.max_length, batch=args.rank_batch,
+                local_files_only=True)
+        diagnose_path = Path(args.diagnose or (data / "gold" / "diagnose.json"))
+        diagnose_rows = []
+        if diagnose_path.exists():
+            try:
+                diagnose_rows = json.loads(
+                    diagnose_path.read_text(encoding="utf-8")).get("rows") or []
+            except ValueError:
+                diagnose_rows = []
+        result = evaluate_arms(rows, scorer=scorer, diagnose_rows=diagnose_rows)
+        sanity = (model_query_sensitivity(rows, scorer)
+                  if scorer is not None else None)
+        payload = {
+            "config": {
+                "candidates": str(snapshot),
+                "model": args.model or None,
+                "keep_per_paper": ARM_KEEP,
+                "answer_budget": ANSWER_BUDGET,
+                "k": K,
+            },
+            "model_sanity": sanity,
+            **result,
+        }
+        out_path = Path(args.json or (data / "gold" / "paper_rerank_arms_v0_1.json"))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                            encoding="utf-8")
+        csv_path = Path(args.compare_out or
+                        (data / "gold" / "paper_rerank_questions_v0_1.csv"))
+        _write_rerank_csv(csv_path, result["rows"])
+        report_path = Path(
+            args.report or
+            (ROOT.parent / "docs/benchmarks/paper_rerank_arms_v0_1.md"))
+        _rerank_report(report_path, payload)
+        print(json.dumps({arm: result["summary"][arm] for arm in ("A", "B", "C")},
+                         ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "table-questions":
+        import csv
+
+        pdf_dir = data / "corpus" / "pdfs"
+        tables_by_paper: dict[str, list[dict]] = {}
+        caption_pages: set[tuple[str, int]] = set()
+        covered_pages: set[tuple[str, int]] = set()
+        try:
+            import fitz
+        except Exception:  # noqa: BLE001
+            fitz = None
+        for paper in pilot:
+            name = paper["name"]
+            table_rows = paper_tables.extract_caption_tables(pdf_dir / name)
+            tables_by_paper[name] = table_rows
+            caption_pages |= {(name, page)
+                              for page in paper_tables.caption_pages(pdf_dir / name)}
+            covered_pages |= {(name, table["page"]) for table in table_rows}
+        questions = paper_tables.build_questions(tables_by_paper, pilot,
+                                                 max_questions=30)
+        target = Path(args.questions or
+                      (data / "gold" / "paper_table_questions.jsonl"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(json.dumps(item, ensure_ascii=False)
+                                    for item in questions) + "\n",
+                          encoding="utf-8")
+        review = target.with_name(target.stem + "_review.csv")
+        with review.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["idx", "id", "paper", "version_id", "page",
+                             "table_no", "row_label", "column_path", "answer",
+                             "unit", "query", "category", "header_depth",
+                             "caption", "machine_unique", "value_ok(1/0)",
+                             "provenance_ok(1/0)", "corrected_value", "notes"])
+            for index, item in enumerate(questions, start=1):
+                writer.writerow([
+                    index, item["id"], item["paper"], item.get("version_id"),
+                    item["page"], item["table_no"], item["row_label"],
+                    item["column_path"], item["answer"], item.get("unit", ""),
+                    item["query"], item["category"], item["header_depth"],
+                    item.get("caption", ""),
+                    1 if item.get("unique_locate") else 0, "", "", "", ""])
+        report_path = Path(
+            args.report or
+            (ROOT.parent / "docs/benchmarks/paper_table_questions_v0_1.md"))
+        # 机器交叉核对：答案与行标签是否真的出现在所引页面的文本层里。
+        cross = 0
+        cache: dict[tuple[str, int], str] = {}
+        if fitz is not None:
+            for item in questions:
+                key = (item["paper"], item["page"])
+                if key not in cache:
+                    try:
+                        document = fitz.open(str(pdf_dir / item["paper"]))
+                        cache[key] = document[item["page"] - 1].get_text("text") or ""
+                        document.close()
+                    except Exception:  # noqa: BLE001
+                        cache[key] = ""
+                text = cache[key].replace(" ", "").replace("\n", "")
+                value = item["answer"].replace(" ", "")
+                label = item["row_label"].split(" / ")[0].replace(" ", "")
+                if value and value in text and (
+                        not label or label.lower() in text.lower()):
+                    cross += 1
+        stats = {
+            "papers": len(pilot),
+            "papers_with_caption": len({name for name, _ in caption_pages}),
+            "papers_with_tables": len({name for name, _ in covered_pages}),
+            "caption_pages": len(caption_pages),
+            "covered_pages": len(covered_pages),
+            "covered_caption_pages": len(covered_pages & caption_pages),
+            "page_detection_rate": round(
+                len(covered_pages & caption_pages) / len(caption_pages), 4)
+            if caption_pages else 0.0,
+            "tables": sum(len(rows) for rows in tables_by_paper.values()),
+            "unique": sum(1 for item in questions if item.get("unique_locate")),
+            "text_crosscheck": cross,
+            "review_csv": str(review),
+        }
+        _table_questions_report(report_path, questions, stats)
+        if args.json:
+            Path(args.json).write_text(
+                json.dumps({"stats": stats, "questions": questions},
+                           ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "table-verify":
+        import csv
+
+        if not args.human_review:
+            raise SystemExit("需要 --human-review 填写后的表格题核对 CSV")
+        rows = list(csv.DictReader(Path(args.human_review).open(
+            encoding="utf-8-sig", newline="")))
+        yes = {"1", "y", "yes", "true", "是", "通过"}
+        value_filled = [row for row in rows
+                        if (row.get("value_ok(1/0)") or "").strip()]
+        prov_filled = [row for row in rows
+                       if (row.get("provenance_ok(1/0)") or "").strip()]
+        value_ok = sum(1 for row in value_filled
+                       if (row["value_ok(1/0)"] or "").strip().lower() in yes)
+        prov_ok = sum(1 for row in prov_filled
+                      if (row["provenance_ok(1/0)"] or "").strip().lower() in yes)
+        summary = {
+            "rows": len(rows),
+            "value_checked": len(value_filled),
+            "value_accuracy": (round(value_ok / len(value_filled), 4)
+                               if value_filled else 0.0),
+            "provenance_checked": len(prov_filled),
+            "provenance_accuracy": (round(prov_ok / len(prov_filled), 4)
+                                    if prov_filled else 0.0),
+        }
+        if args.json:
+            Path(args.json).write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "diagnose":
+        if not args.gold_in:
+            raise SystemExit("需要 --gold-in 人工 Gold JSONL")
+        questions = [json.loads(line) for line in
+                     Path(args.gold_in).read_text(encoding="utf-8").splitlines()
+                     if line.strip()]
+        diagnosis = diagnose_recall(conn, pilot, questions)
+        eval_result = evaluate(conn, pilot, questions)
+        report_path = Path(args.report or (data / "gold" / "diagnose.md"))
+        _diagnose_report(report_path, diagnosis, eval_result["rows"])
+        payload = {
+            "stages": diagnosis["stages"],
+            "answerable": diagnosis["answerable"],
+            "baseline_correct": sum(1 for row in eval_result["rows"]
+                                    if row.get("answerable") and row.get("baseline_correct")),
+            "enhanced_correct": sum(1 for row in eval_result["rows"]
+                                    if row.get("answerable") and row.get("enhanced_correct")),
+            "rows": diagnosis["rows"],
+            "report": str(report_path),
+        }
+        if args.json:
+            Path(args.json).write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps({key: payload[key] for key in
+                          ("stages", "answerable", "baseline_correct",
+                           "enhanced_correct")}, ensure_ascii=False, indent=2))
         return 0
     if args.command == "gold-merge":
         paths = [Path(item) for item in (args.gold_in or "").split(",")

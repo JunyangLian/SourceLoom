@@ -526,7 +526,8 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
                 excluded_assets: set[str] | None = None,
                 path_index: dict[str, PathMatch] | None = None,
                 mtime_after_ns: int | None = None,
-                profile: dict | None = None) -> list[ChunkHit]:
+                profile: dict | None = None,
+                trace: dict | None = None) -> list[ChunkHit]:
     analysis = analysis or query.analyze(text)
     variants: list[str] = analysis["variants"]
     identifiers = query.query_identifiers(text)
@@ -657,6 +658,15 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             rows = list(merged.values())
     profiling.add_ms(profile, "short_term_fallback_ms", fallback_started)
 
+    target_chunk = (trace or {}).get("target")
+    if trace is not None:
+        trace["rows"] = len(rows)
+        trace["in_rows"] = bool(target_chunk) and any(
+            row["chunk_id"] == target_chunk for row in rows)
+        trace["rows_rank"] = next(
+            (index + 1 for index, row in enumerate(rows)
+             if row["chunk_id"] == target_chunk), 0) if target_chunk else 0
+
     postprocess_started = profiling.now()
     ascii_short = [unit for unit in variants
                    if re.fullmatch(r"[a-z0-9_]{2,3}", unit)]
@@ -672,6 +682,9 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             return any(pattern.search(lowered) for pattern in boundary)
 
         rows = [row for row in rows if row_ok(row["text"])]
+        if trace is not None and trace.get("in_rows"):
+            trace["boundary_dropped"] = not any(
+                row["chunk_id"] == target_chunk for row in rows)
 
     if allowed_assets is not None or excluded_assets:
         # 项目范围过滤放在候选召回之后：避免把 asset 集合塞进 FTS 的 WHERE，
@@ -722,8 +735,12 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             # 只有 gram 命中时：说明类问题允许命中一个词，其余问题要求至少两个。
             if analysis.get("howto"):
                 if concepts < 1:
+                    if trace is not None and row["chunk_id"] == target_chunk:
+                        trace["filtered"] = "howto_concepts"
                     continue
             elif concepts < raw_required:
+                if trace is not None and row["chunk_id"] == target_chunk:
+                    trace["filtered"] = "concepts<required"
                 continue
         hits.append(ChunkHit(
             chunk_id=row["chunk_id"],
@@ -749,6 +766,14 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             phrase_hits=phrase_hits,
             identifier_hits=hit_identifier_hits(text_value, row["path"], identifiers),
         ))
+
+    if trace is not None:
+        trace["hits"] = len(hits)
+        trace["in_hits"] = bool(target_chunk) and any(
+            hit.chunk_id == target_chunk for hit in hits)
+        trace["hits_rank"] = next(
+            (index + 1 for index, hit in enumerate(hits)
+             if hit.chunk_id == target_chunk), 0) if target_chunk else 0
 
     seen = {hit.location_id for hit in hits}
     extra_matches = sorted(
