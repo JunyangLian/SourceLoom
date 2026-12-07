@@ -25,7 +25,18 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['onnx', 'torch', 'paddle', 'openvino', 'tensorrt', 'jupyter_client', 'ipykernel', 'zmq', 'PyQt5', 'matplotlib', 'pandas', 'tkinter'],
+    excludes=[
+        'onnx', 'torch', 'paddle', 'openvino', 'tensorrt', 'jupyter_client',
+        'ipykernel', 'zmq', 'PyQt5', 'matplotlib', 'pandas', 'tkinter',
+        # 这些是开发/评测环境里的可选依赖：打包版只用 ONNX Runtime，
+        # 不带上 transformers/torch 及其拉进来的数据集与科学计算栈（会让产物膨胀 20 倍）。
+        'transformers', 'tokenizers', 'sentence_transformers', 'datasets',
+        'torchvision', 'torchaudio', 'bitsandbytes', 'sklearn', 'scipy',
+        'statsmodels', 'geopandas', 'pyproj', 'fiona', 'pyogrio', 'netCDF4',
+        'xarray', 'dask', 'numba', 'llvmlite', 'pyarrow', 'sqlalchemy',
+        'pytest', 'IPython', 'jedi', 'nbformat', 'altair', 'boto3', 'botocore',
+        'zarr', 'cv2.gapi', 'tensorflow',
+    ],
     noarchive=False,
     optimize=0,
 )
