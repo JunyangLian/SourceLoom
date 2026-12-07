@@ -1,8 +1,6 @@
 <div align="center">
 
-<h1 align="center">拾源 SourceLoom</h1>
-
-<img src="docs/assets/sourceloom-wordmark.png" width="520" alt="拾源 SourceLoom" />
+<img src="docs/assets/sourceloom-wordmark.svg" width="100%" alt="拾源 SourceLoom" />
 
 **随手收集，立即解析，按需入库 —— 本地优先的个人知识工作台。**
 
