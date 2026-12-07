@@ -1,0 +1,235 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { openFile } from "../tauri";
+
+const IMAGE_EXTS = new Set([
+  "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif",
+]);
+const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac"]);
+const VIDEO_EXTS = new Set(["mp4", "webm", "m4v", "ogv"]);
+// 这些 Office 格式由本地核心转成安全 HTML 预览。
+const OFFICE_EXTS = new Set([
+  "docx", "docm", "xlsx", "xlsm", "xltx", "pptx", "pptm", "ppsx",
+]);
+const TEXT_EXTS = new Set([
+  "md", "markdown", "txt", "log", "csv", "tsv", "json", "jsonc", "yaml",
+  "yml", "toml", "html", "htm", "xml", "css", "scss", "less", "py", "pyi",
+  "js", "jsx", "ts", "tsx", "vue", "svelte", "sql", "graphql", "gql",
+  "ini", "cfg", "conf", "properties", "gradle", "rst", "tex", "bib",
+  "sh", "bash", "zsh", "bat", "cmd", "ps1", "psm1",
+  "java", "c", "cc", "cpp", "cxx", "h", "hpp", "go", "rs", "rb", "php",
+  "swift", "kt", "kts", "scala", "r", "lua", "pl", "diff", "patch", "env",
+]);
+// 旧版二进制 Office / WPS 格式无法在浏览器里直接渲染。
+const LEGACY_OFFICE_EXTS = new Set([
+  "doc", "xls", "ppt", "wps", "et", "dps", "odt", "ods", "odp",
+]);
+
+export interface PreviewTarget {
+  name: string;
+  locationId: string;
+  path: string;
+  ext: string;
+}
+
+/** 左右分栏的文件预览内容，弹窗和贴屏窗口共用。 */
+export function DocumentPreviewContent({
+  target,
+  extractedHint = null,
+}: {
+  target: PreviewTarget;
+  extractedHint?: string | null;
+}) {
+  const ext = (target.ext || "").toLowerCase();
+  const [sourceMode, setSourceMode] = useState<
+    "loading" | "image" | "pdf" | "text" | "audio" | "video" | "office"
+    | "unsupported" | "error"
+  >("loading");
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
+  const [sourceText, setSourceText] = useState("");
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [officeHtml, setOfficeHtml] = useState("");
+  const [extractedText, setExtractedText] = useState("");
+  const [extractedError, setExtractedError] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setSourceMode("loading");
+    setSourceUrl(null);
+    setSourceText("");
+    setSourceError(null);
+    setOfficeHtml("");
+    setExtractedText("");
+    setExtractedError(null);
+
+    if (OFFICE_EXTS.has(ext)) {
+      setSourceMode("office");
+      api.documentPreview(target.locationId)
+        .then((data) => {
+          if (alive) setOfficeHtml(data.html || "");
+        })
+        .catch((err) => {
+          if (!alive) return;
+          setSourceMode("error");
+          setSourceError(err instanceof Error ? err.message : String(err));
+        });
+    } else {
+      api.documentSourceBlob(target.locationId)
+        .then(async (blob) => {
+          if (!alive) return;
+          if (IMAGE_EXTS.has(ext)) {
+            setSourceMode("image");
+            setSourceUrl(URL.createObjectURL(blob));
+          } else if (ext === "pdf") {
+            setSourceMode("pdf");
+            setSourceUrl(URL.createObjectURL(blob));
+          } else if (AUDIO_EXTS.has(ext)) {
+            setSourceMode("audio");
+            setSourceUrl(URL.createObjectURL(blob));
+          } else if (VIDEO_EXTS.has(ext)) {
+            setSourceMode("video");
+            setSourceUrl(URL.createObjectURL(blob));
+          } else if (TEXT_EXTS.has(ext)) {
+            setSourceMode("text");
+            const text = await blob.text();
+            if (alive) setSourceText(text.slice(0, 20_000));
+          } else {
+            setSourceMode("unsupported");
+          }
+        })
+        .catch((err) => {
+          if (!alive) return;
+          setSourceMode("error");
+          setSourceError(err instanceof Error ? err.message : String(err));
+        });
+    }
+
+    if (extractedHint) {
+      setExtractedError(extractedHint);
+      setExtracting(false);
+    } else {
+      setExtracting(true);
+      api.documentText(target.locationId, 20_000)
+        .then((data) => {
+          if (alive) setExtractedText(data.text || "");
+        })
+        .catch((err) => {
+          if (alive) setExtractedError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (alive) setExtracting(false);
+        });
+    }
+
+    return () => {
+      alive = false;
+    };
+  }, [target.locationId, target.ext, extractedHint]);
+
+  useEffect(() => () => {
+    if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+  }, [sourceUrl]);
+
+  return (
+    <div className="preview-split">
+      <section className="preview-pane">
+        <header>源文件</header>
+        <div className="preview-pane-body">
+          {sourceMode === "loading" && (
+            <p className="muted small-text">正在读取源文件…</p>
+          )}
+          {sourceMode === "error" && <div className="alert error">{sourceError}</div>}
+          {sourceMode === "image" && sourceUrl && (
+            <img src={sourceUrl} alt={target.name} />
+          )}
+          {sourceMode === "pdf" && sourceUrl && (
+            <iframe src={sourceUrl} title="PDF 预览" />
+          )}
+          {sourceMode === "audio" && sourceUrl && (
+            <audio controls src={sourceUrl}>
+              当前环境不支持播放这个音频。
+            </audio>
+          )}
+          {sourceMode === "video" && sourceUrl && (
+            <video controls src={sourceUrl}>
+              当前环境不支持播放这个视频。
+            </video>
+          )}
+          {sourceMode === "office" && (
+            officeHtml ? (
+              <div
+                className="office-preview"
+                // 内容由本地核心生成，所有文档文本已转义。
+                dangerouslySetInnerHTML={{ __html: officeHtml }}
+              />
+            ) : (
+              <p className="muted small-text">正在生成预览…</p>
+            )
+          )}
+          {sourceMode === "text" && <pre>{sourceText}</pre>}
+          {sourceMode === "unsupported" && (
+            <p className="muted small-text">
+              {LEGACY_OFFICE_EXTS.has(ext)
+                ? "旧版 Office / WPS 格式无法直接预览，可以点「打开原文件」，或另存为 docx / xlsx / pptx 后再试。"
+                : "这种格式无法直接预览，可以点右上角「打开原文件」查看。"}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="preview-pane">
+        <header>提取正文（Markdown）</header>
+        <div className="preview-pane-body">
+          {extracting ? (
+            <p className="muted small-text">正在读取提取结果…</p>
+          ) : extractedError ? (
+            <p className="muted small-text">{extractedError}</p>
+          ) : (
+            <pre>{extractedText || "没有可预览的正文。"}</pre>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export default function DocumentPreviewModal({
+  target,
+  extractedHint = null,
+  onClose,
+}: {
+  target: PreviewTarget;
+  /** 不会显示提取正文时的说明；为空表示读取解析结果。 */
+  extractedHint?: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <div className="family-modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="family-modal source-preview-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${target.name} 的预览`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="family-modal-head">
+          <div>
+            <h3>{target.name}</h3>
+            <p className="muted small-text">{target.path}</p>
+          </div>
+          <div className="preview-head-actions">
+            <button className="ghost small" onClick={() => void openFile(target.path)}>
+              打开原文件
+            </button>
+            <button className="ghost small" onClick={onClose}>
+              关闭
+            </button>
+          </div>
+        </div>
+
+        <DocumentPreviewContent target={target} extractedHint={extractedHint} />
+      </div>
+    </div>
+  );
+}

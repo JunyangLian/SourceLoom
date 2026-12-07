@@ -177,22 +177,28 @@ _SELECT = (
 _JOINS = (
     " JOIN chunks c ON c.rowid = chunk_fts.rowid"
     " LEFT JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
-    " LEFT JOIN content_versions cv ON cv.version_id = c.version_id"
-    " JOIN asset_locations l ON l.asset_id = c.asset_id"
+    " JOIN content_versions cv ON cv.version_id = c.version_id AND cv.is_current = 1"
+    " JOIN asset_locations l ON l.asset_id = c.asset_id AND l.selected = 1"
+    " JOIN assets ast ON ast.asset_id = c.asset_id"
+    "  AND (ast.superseded_by IS NULL OR ast.superseded_by = '')"
     " JOIN sources s ON s.source_id = l.source_id"
 )
 _JOINS_NO_FTS = (
     " FROM chunks c"
     " LEFT JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
-    " LEFT JOIN content_versions cv ON cv.version_id = c.version_id"
-    " JOIN asset_locations l ON l.asset_id = c.asset_id"
+    " JOIN content_versions cv ON cv.version_id = c.version_id AND cv.is_current = 1"
+    " JOIN asset_locations l ON l.asset_id = c.asset_id AND l.selected = 1"
+    " JOIN assets ast ON ast.asset_id = c.asset_id"
+    "  AND (ast.superseded_by IS NULL OR ast.superseded_by = '')"
     " JOIN sources s ON s.source_id = l.source_id"
 )
 _JOINS_BIGRAM = (
     " JOIN chunks c ON c.rowid = chunk_bigram.rowid"
     " LEFT JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
-    " LEFT JOIN content_versions cv ON cv.version_id = c.version_id"
-    " JOIN asset_locations l ON l.asset_id = c.asset_id"
+    " JOIN content_versions cv ON cv.version_id = c.version_id AND cv.is_current = 1"
+    " JOIN asset_locations l ON l.asset_id = c.asset_id AND l.selected = 1"
+    " JOIN assets ast ON ast.asset_id = c.asset_id"
+    "  AND (ast.superseded_by IS NULL OR ast.superseded_by = '')"
     " JOIN sources s ON s.source_id = l.source_id"
 )
 
@@ -433,7 +439,9 @@ def path_matches(conn: sqlite3.Connection, analysis: dict, *,
             if form not in terms:
                 terms.append(form)
 
-    clauses = ["s.state = 'active'", "l.availability = 'AVAILABLE'"]
+    clauses = ["s.state = 'active'", "l.availability = 'AVAILABLE'", "l.selected = 1",
+               "NOT EXISTS (SELECT 1 FROM assets a WHERE a.asset_id = l.asset_id"
+               " AND a.superseded_by IS NOT NULL AND a.superseded_by != '')"]
     params: list[object] = []
     if source_id:
         clauses.append("l.source_id = ?")

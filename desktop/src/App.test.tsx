@@ -18,18 +18,32 @@ const mocks = vi.hoisted(() => ({
   answerSettings: vi.fn(),
   saveAnswerSettings: vi.fn(),
   saveIngestSettings: vi.fn(),
+  ingestSettings: vi.fn(),
+  pickFiles: vi.fn(),
   embeddingSettings: vi.fn(),
   saveEmbeddingSettings: vi.fn(),
   querySettings: vi.fn(),
   saveQuerySettings: vi.fn(),
   ocrSettings: vi.fn(),
   saveOcrSettings: vi.fn(),
+  storageInfo: vi.fn(),
+  setStorageLocation: vi.fn(),
   events: vi.fn(),
   jobs: vi.fn(),
   maintenance: vi.fn(),
   retryJob: vi.fn(),
   externalClients: vi.fn(),
   inventoryFileTypes: vi.fn(),
+  inventoryFiles: vi.fn(),
+  inventoryFacets: vi.fn(),
+  selectFiles: vi.fn(),
+  versionCandidates: vi.fn(),
+  versionCandidate: vi.fn(),
+  versionAction: vi.fn(),
+  assetVersions: vi.fn(),
+  versionText: vi.fn(),
+  spriteCollect: vi.fn(),
+  spriteRecent: vi.fn(),
   sourceParseResults: vi.fn(),
   documentText: vi.fn(),
   updatesOverview: vi.fn(),
@@ -50,6 +64,15 @@ const mocks = vi.hoisted(() => ({
   addProjectSource: vi.fn(),
   removeProjectSource: vi.fn(),
   addProjectAssets: vi.fn(),
+  duplicates: vi.fn(),
+  decideDuplicates: vi.fn(),
+  libraries: vi.fn(),
+  createLibrary: vi.fn(),
+  renameLibrary: vi.fn(),
+  deleteLibrary: vi.fn(),
+  addLibraryFiles: vi.fn(),
+  importLibraryLocations: vi.fn(),
+  documentSourceBlob: vi.fn(),
 }));
 
 vi.mock("./api", () => ({
@@ -59,8 +82,10 @@ vi.mock("./api", () => ({
 }));
 
 vi.mock("./tauri", () => ({
+  isTauri: () => false,
   openFile: vi.fn(),
   pickDirectory: vi.fn(),
+  pickFiles: mocks.pickFiles,
 }));
 
 import App from "./App";
@@ -179,32 +204,21 @@ const GLOBAL_PROJECT = {
   excluded_count: 0,
 };
 
-const SOURCE_CARD = {
-  source_id: "src_1",
-  root_uri: "D:\\资料",
-  label: "资料",
-  state: "active" as const,
-  health: "ok",
-  last_scan_at: null,
-  l0_completed_at: null,
-  excludes: "[]",
-  stats: {
-    counts: {},
-    available: 4,
-    stale: 0,
-    missing: 0,
-    offline: 0,
-    last_run: null,
-  },
-  parse: { total: 10, parsed: 6, failed: 1, empty: 1, pending: 2, locked: 0, unsupported: 0 },
-  scanning: false,
-};
-
 beforeEach(() => {
   window.localStorage.clear();
   mocks.health.mockResolvedValue({ status: "ok", version: "0.1.0", db: "test.db" });
   mocks.stats.mockResolvedValue(STATS);
   mocks.sources.mockResolvedValue({ items: [] });
+  mocks.inventoryFiles.mockResolvedValue({ items: [], total: 0, limit: 400, offset: 0 });
+  mocks.inventoryFacets.mockResolvedValue({
+    exts: [], dirs: [], summary: { total: 0, selected: 0, discovered: 0 },
+  });
+  mocks.versionCandidates.mockResolvedValue({ items: [], counts: {} });
+  mocks.assetVersions.mockResolvedValue({
+    asset_id: "", superseded_by: null, path: null, versions: [],
+  });
+  mocks.versionText.mockResolvedValue({ version_id: "", text: "" });
+  mocks.spriteRecent.mockResolvedValue({ items: [], inbox: "" });
   mocks.search.mockResolvedValue({
     query: "",
     total: 0,
@@ -267,6 +281,28 @@ beforeEach(() => {
   });
   mocks.querySettings.mockResolvedValue({ custom: [], builtin_groups: 3 });
   mocks.ocrSettings.mockResolvedValue({ policy: "auto", engines: [] });
+  mocks.storageInfo.mockResolvedValue({
+    data_dir: "D:\\paper_pilot_data\\desktop_smoke",
+    default_dir: "D:\\paper_pilot_data\\desktop_smoke",
+    source: "default",
+    env_home: null,
+    pointer: "C:\\Users\\test\\AppData\\Local\\ShiyuanData\\data-location.txt",
+    packaged: false,
+    size_bytes: 1024,
+  });
+  mocks.ingestSettings.mockResolvedValue({
+    profile: "balanced",
+    paused: false,
+    auto_parse: true,
+    profiles: [
+      { key: "quiet", label: "安静" },
+      { key: "balanced", label: "平衡" },
+      { key: "fast", label: "快速" },
+    ],
+  });
+  mocks.pickFiles.mockResolvedValue([]);
+  mocks.duplicates.mockResolvedValue({ items: [], count: 0, threshold: 0.85 });
+  mocks.libraries.mockResolvedValue({ items: [], count: 0 });
   mocks.events.mockResolvedValue({ items: [] });
   mocks.jobs.mockResolvedValue({ items: [] });
   mocks.externalClients.mockResolvedValue({ items: [] });
@@ -305,20 +341,65 @@ async function renderApp() {
 }
 
 describe("页面整合", () => {
-  it("主导航包含检索与四个独立模块", async () => {
+  it("一级导航按检索、知识库、收件箱、更新、小精灵、设置排序", async () => {
     const { container } = await renderApp();
     const labels = [...container.querySelectorAll(".nav .nav-label")].map(
       (element) => element.textContent,
     );
-    expect(labels).toEqual(["检索", "知识库", "数据", "项目", "更新"]);
+    expect(labels).toEqual(["检索", "知识库", "收件箱", "更新", "小精灵", "设置"]);
   });
 
-  it("知识库页展示知识页章节且不再提供对话入口", async () => {
-    mocks.knowledgePage.mockResolvedValue({
-      project: null,
-      sections: [
-        { id: "facts", title: "已知事实", items: [{ atom_id: "kn_1", statement: "质控后保留 65 个样本" }] },
+  it("知识库可以列出多个知识库并打开文件预览", async () => {
+    mocks.libraries.mockResolvedValue({
+      items: [
+        {
+          library_id: "lib_1",
+          name: "研究甲",
+          kind: "library",
+          path: "D:\\ShiyuanData\\libraries\\lib_1",
+          is_default: false,
+          can_add: true,
+          can_delete: true,
+          file_count: 1,
+          char_count: 18,
+          updated_at: "2026-12-05T10:00:00+08:00",
+        },
       ],
+      count: 1,
+    });
+    mocks.inventoryFiles.mockResolvedValue({
+      items: [
+        {
+          location_id: "loc_1",
+          asset_id: "ast_1",
+          name: "报告.md",
+          path: "D:\\ShiyuanData\\libraries\\lib_1\\报告.md",
+          rel_path: "报告.md",
+          ext: "md",
+          size: 2048,
+          mtime: "2026-11-22T10:00:00+08:00",
+          first_seen_at: "2026-11-22T10:00:00+08:00",
+          status: "ingested",
+          selected: true,
+          char_count: 18,
+        },
+      ],
+      total: 1,
+      limit: 500,
+      offset: 0,
+    });
+    mocks.documentSourceBlob.mockResolvedValue({
+      text: async () => "# 原始报告\n\n样本量 42",
+    });
+    mocks.documentText.mockResolvedValue({
+      location_id: "loc_1",
+      name: "报告.md",
+      path: "D:\\ShiyuanData\\libraries\\lib_1\\报告.md",
+      rel_path: "报告.md",
+      ext: "md",
+      chars: 18,
+      truncated: false,
+      text: "# 报告\n\n样本量 42",
     });
 
     await renderApp();
@@ -326,19 +407,295 @@ describe("页面整合", () => {
     await settle();
 
     expect(await screen.findByRole("heading", { name: "知识库" })).toBeTruthy();
-    expect(await screen.findByText("已知事实")).toBeTruthy();
-    expect(await screen.findByText("质控后保留 65 个样本")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^对话/ })).toBeNull();
+    expect(await screen.findByText("研究甲")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "新建知识库" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await settle();
+
+    expect(await screen.findByRole("heading", { name: "研究甲" })).toBeTruthy();
+    expect((await screen.findAllByText("报告.md")).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "预览" }));
+    const splitDialog = await screen.findByRole("dialog", { name: "报告.md 的预览" });
+    expect(within(splitDialog).getByText("源文件")).toBeTruthy();
+    expect(within(splitDialog).getByText("提取正文（Markdown）")).toBeTruthy();
+    expect(await within(splitDialog).findByText(/原始报告/)).toBeTruthy();
+    expect((await within(splitDialog).findAllByText(/样本量 42/)).length).toBeGreaterThan(0);
+    fireEvent.click(within(splitDialog).getByRole("button", { name: "关闭" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    const dialog = await screen.findByRole("dialog", { name: "报告.md 的正文预览" });
+    expect(within(dialog).getByText(/样本量 42/)).toBeTruthy();
   });
 
-  it("项目页展示全局项目与项目内外部接口", async () => {
+  it("知识库可以新建并进入新库", async () => {
+    const created = {
+      library_id: "lib_2",
+      name: "研究乙",
+      kind: "library" as const,
+      path: "D:\\ShiyuanData\\libraries\\lib_2",
+      is_default: false,
+      can_add: true,
+      can_delete: true,
+      file_count: 0,
+      char_count: 0,
+      updated_at: null,
+    };
+    mocks.createLibrary.mockResolvedValue(created);
+
     await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^项目/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^知识库/ }));
     await settle();
-    expect(await screen.findByRole("heading", { name: "项目" })).toBeTruthy();
-    expect((await screen.findAllByText("全局项目")).length).toBeGreaterThan(0);
-    expect(await screen.findByText("外部接口")).toBeTruthy();
-    expect(await screen.findByText(/这里只读展示/)).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "新建知识库" }));
+    fireEvent.change(screen.getByLabelText("知识库名称"), {
+      target: { value: "研究乙" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建" }));
+    await settle();
+
+    expect(mocks.createLibrary).toHaveBeenCalledWith("研究乙");
+    expect(await screen.findByRole("heading", { name: "研究乙" })).toBeTruthy();
+  });
+
+  it("添加文件会保存到当前知识库并自动开始解析", async () => {
+    mocks.libraries.mockResolvedValue({
+      items: [
+        {
+          library_id: "lib_1",
+          name: "研究甲",
+          kind: "library",
+          path: "D:\\ShiyuanData\\libraries\\lib_1",
+          is_default: false,
+          can_add: true,
+          can_delete: true,
+          file_count: 0,
+          char_count: 0,
+          updated_at: null,
+        },
+      ],
+      count: 1,
+    });
+    mocks.pickFiles.mockResolvedValue(["D:\\扫描件.png"]);
+    mocks.addLibraryFiles.mockResolvedValue({
+      library_id: "lib_1",
+      collected: 1,
+      started: true,
+      items: [
+        {
+          name: "扫描件.png",
+          source_path: "D:\\扫描件.png",
+          path: "D:\\ShiyuanData\\libraries\\lib_1\\扫描件.png",
+          status: "collected",
+          message: "已保存到知识库",
+          location_id: "loc_9",
+        },
+      ],
+    });
+
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^知识库/ }));
+    await settle();
+    fireEvent.click(await screen.findByRole("button", { name: "打开" }));
+    await settle();
+
+    fireEvent.click(await screen.findByRole("button", { name: "添加文件" }));
+    await settle();
+
+    expect(await screen.findByText(/已保存并放入 1 个文件，正在自动深度解析/)).toBeTruthy();
+    expect(mocks.addLibraryFiles).toHaveBeenCalledWith(
+      "lib_1",
+      ["D:\\扫描件.png"],
+    );
+  });
+
+  it("收件箱可以挑选目标知识库再入库", async () => {
+    mocks.sources.mockResolvedValue({
+      items: [
+        {
+          source_id: "src_inbox",
+          root_uri: "D:\\inbox",
+          label: "拾源收件箱",
+          state: "active",
+          health: "ok",
+          last_scan_at: null,
+          l0_completed_at: null,
+          l1_completed_at: null,
+          l2_completed_at: null,
+          full_coverage_at: null,
+          excludes: "[]",
+          selection_mode: true,
+          kind: "inbox",
+          stats: { counts: {}, available: 0, stale: 0, missing: 0, offline: 0, last_run: null },
+          parse: { total: 0, parsed: 0, failed: 0, empty: 0, pending: 0, locked: 0, unsupported: 0 },
+          scanning: false,
+        },
+      ],
+    });
+    mocks.libraries.mockResolvedValue({
+      items: [
+        {
+          library_id: "lib_default",
+          name: "默认知识库",
+          kind: "inbox",
+          path: "D:\\inbox",
+          is_default: true,
+          can_add: true,
+          can_delete: false,
+          file_count: 0,
+          char_count: 0,
+          updated_at: null,
+        },
+        {
+          library_id: "lib_1",
+          name: "研究甲",
+          kind: "library",
+          path: "D:\\library\\lib_1",
+          is_default: false,
+          can_add: true,
+          can_delete: true,
+          file_count: 0,
+          char_count: 0,
+          updated_at: null,
+        },
+      ],
+      count: 2,
+    });
+    mocks.inventoryFiles.mockResolvedValue({
+      items: [
+        {
+          location_id: "loc_1",
+          asset_id: "ast_1",
+          name: "扫描件.png",
+          path: "D:\\inbox\\扫描件.png",
+          rel_path: "扫描件.png",
+          ext: "png",
+          size: 100,
+          mtime: null,
+          first_seen_at: "2026-12-05T10:00:00+08:00",
+          status: "discovered",
+          selected: false,
+          char_count: 0,
+        },
+      ],
+      total: 1,
+      limit: 400,
+      offset: 0,
+    });
+    mocks.importLibraryLocations.mockResolvedValue({
+      library_id: "lib_1",
+      library_name: "研究甲",
+      moved: 1,
+      skipped: 0,
+      started: true,
+    });
+
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^收件箱/ }));
+    await settle();
+
+    const checkbox = await screen.findByRole("checkbox", { name: "选择 扫描件.png" });
+    expect((checkbox as HTMLInputElement).checked).toBe(true);
+    await screen.findByRole("option", { name: "研究甲" });
+    fireEvent.change(screen.getByLabelText("选择知识库"), {
+      target: { value: "lib_1" },
+    });
+    const addButton = screen.getByRole("button", { name: /加入知识库/ });
+    await waitFor(() => expect((addButton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(addButton);
+    await settle();
+
+    expect(mocks.importLibraryLocations).toHaveBeenCalledWith("lib_1", ["loc_1"]);
+    expect(await screen.findByText(/已把 1 个文件移入「研究甲」/)).toBeTruthy();
+  });
+
+  it("收件箱预览左侧显示源文件右侧显示提取正文", async () => {
+    mocks.sources.mockResolvedValue({
+      items: [
+        {
+          source_id: "src_inbox",
+          root_uri: "D:\\inbox",
+          label: "拾源收件箱",
+          state: "active",
+          health: "ok",
+          last_scan_at: null,
+          l0_completed_at: null,
+          l1_completed_at: null,
+          l2_completed_at: null,
+          full_coverage_at: null,
+          excludes: "[]",
+          selection_mode: true,
+          kind: "inbox",
+          stats: { counts: {}, available: 0, stale: 0, missing: 0, offline: 0, last_run: null },
+          parse: { total: 0, parsed: 0, failed: 0, empty: 0, pending: 0, locked: 0, unsupported: 0 },
+          scanning: false,
+        },
+      ],
+    });
+    mocks.inventoryFiles.mockResolvedValue({
+      items: [
+        {
+          location_id: "loc_1",
+          asset_id: "ast_1",
+          name: "笔记.md",
+          path: "D:\\inbox\\笔记.md",
+          rel_path: "笔记.md",
+          ext: "md",
+          size: 100,
+          mtime: null,
+          first_seen_at: "2026-12-05T10:00:00+08:00",
+          status: "ingested",
+          selected: true,
+          char_count: 18,
+        },
+      ],
+      total: 1,
+      limit: 400,
+      offset: 0,
+    });
+    mocks.documentSourceBlob.mockResolvedValue({
+      text: async () => "# 原始标题\n\n样本量 42",
+    });
+    mocks.documentText.mockResolvedValue({
+      location_id: "loc_1",
+      name: "笔记.md",
+      path: "D:\\inbox\\笔记.md",
+      rel_path: "笔记.md",
+      ext: "md",
+      chars: 18,
+      truncated: false,
+      text: "# 提取后\n\n样本量 42",
+    });
+
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^收件箱/ }));
+    await settle();
+
+    fireEvent.click(await screen.findByRole("button", { name: "预览" }));
+    const dialog = await screen.findByRole("dialog", { name: "笔记.md 的预览" });
+    expect(within(dialog).getByText("源文件")).toBeTruthy();
+    expect(within(dialog).getByText("提取正文（Markdown）")).toBeTruthy();
+    expect(await within(dialog).findByText(/原始标题/)).toBeTruthy();
+    expect(await within(dialog).findByText(/提取后/)).toBeTruthy();
+  });
+
+  it("收件箱页展示待处理资料入口", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^收件箱/ }));
+    await settle();
+
+    expect(await screen.findByRole("heading", { name: "收件箱" })).toBeTruthy();
+    expect(await screen.findByText(/把图片或资料拖到桌面小精灵上/)).toBeTruthy();
+  });
+
+  it("小精灵页提供显示与位置管理", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^小精灵/ }));
+    await settle();
+
+    expect(await screen.findByRole("heading", { name: "小精灵" })).toBeTruthy();
+    expect(await screen.findByText(/浏览器预览模式/)).toBeTruthy();
   });
 
   it("默认进入检索工作台", async () => {
@@ -446,14 +803,47 @@ describe("页面整合", () => {
     expect(mocks.search).toHaveBeenCalledWith("样本量", {
       limit: 50,
       sourceId: undefined,
-      ext: undefined,
-      projectId: undefined,
-      scope: undefined,
-      mtimeDays: undefined,
     });
+
+    mocks.documentSourceBlob.mockResolvedValue({
+      text: async () => "# 原始报告\n\n样本量 42",
+    });
+    mocks.documentText.mockResolvedValue({
+      location_id: "loc_1",
+      name: "报告.md",
+      path: "D:\\资料\\报告.md",
+      rel_path: "资料/报告.md",
+      ext: "md",
+      chars: 12,
+      truncated: false,
+      text: "样本量 42",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "预览" }));
+    const previewDialog = await screen.findByRole("dialog", { name: "报告.md 的预览" });
+    expect(within(previewDialog).getByText("源文件")).toBeTruthy();
+    expect(within(previewDialog).getByText("提取正文（Markdown）")).toBeTruthy();
+    expect(await within(previewDialog).findByText(/原始报告/)).toBeTruthy();
+    fireEvent.click(within(previewDialog).getByRole("button", { name: "关闭" }));
   });
 
-  it("检索工作台支持时间过滤与按需加载更多", async () => {
+  it("检索工作台支持按知识库过滤与按需加载更多", async () => {
+    mocks.libraries.mockResolvedValue({
+      items: [
+        {
+          library_id: "lib_1",
+          name: "研究甲",
+          kind: "library",
+          path: "D:\\library\\lib_1",
+          is_default: false,
+          can_add: true,
+          can_delete: true,
+          file_count: 2,
+          char_count: 200,
+          updated_at: null,
+        },
+      ],
+      count: 1,
+    });
     const base = {
       index_level: "L1",
       content_hits: 1,
@@ -502,10 +892,11 @@ describe("页面整合", () => {
       .mockResolvedValueOnce({ ...base, query: "样本量", total: 2, strong: 2, items: [second] });
 
     await renderApp();
+    await screen.findByRole("option", { name: /研究甲/ });
+    fireEvent.change(screen.getByLabelText("知识库"), { target: { value: "lib_1" } });
     fireEvent.change(screen.getByPlaceholderText("搜索文件名、正文或语义…"), {
       target: { value: "样本量" },
     });
-    fireEvent.change(screen.getByLabelText("时间范围"), { target: { value: "30" } });
     fireEvent.click(screen.getByRole("button", { name: "检索" }));
     await settle();
 
@@ -513,11 +904,7 @@ describe("页面整合", () => {
     expect(screen.getByText("正文 10–20 字")).toBeTruthy();
     expect(mocks.search).toHaveBeenLastCalledWith("样本量", {
       limit: 50,
-      sourceId: undefined,
-      ext: undefined,
-      projectId: undefined,
-      scope: undefined,
-      mtimeDays: 30,
+      sourceId: "lib_1",
     });
 
     fireEvent.click(await screen.findByRole("button", { name: /加载更多/ }));
@@ -527,290 +914,163 @@ describe("页面整合", () => {
     expect(mocks.search).toHaveBeenLastCalledWith("样本量", {
       limit: 50,
       offset: 1,
-      sourceId: undefined,
-      ext: undefined,
-      projectId: undefined,
-      scope: undefined,
-      mtimeDays: 30,
+      sourceId: "lib_1",
     });
   });
 
-  it("数据页直接展示数据源", async () => {
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^数据/ }));
-    await settle();
-
-    expect(await screen.findByRole("heading", { name: "数据" })).toBeTruthy();
-    expect(await screen.findByText("添加文件夹")).toBeTruthy();
-  });
-
-  it("数据页展示文档家族并进入版本对比", async () => {
-    mocks.documentFamilies.mockResolvedValue({
-      items: [
-        {
-          family_id: "fam_1",
-          title: "毕业论文",
-          confidence: "high",
-          size: 2,
-          members: [
-            { asset_id: "ast_1", version_label: "初稿", similarity: 1, path: "D:\\论文初稿.md" },
-            { asset_id: "ast_2", version_label: "终稿", similarity: 0.9, path: "D:\\论文终稿.md" },
-          ],
-        },
-      ],
-    });
-    mocks.documentFamily.mockResolvedValue({
-      family: {
-        family_id: "fam_1",
-        title: "毕业论文",
-        confidence: "high",
-        rules_version: "family.v1",
-        created_at: "2026-11-22T10:00:00+08:00",
-        updated_at: "2026-11-22T10:00:00+08:00",
-      },
-      members: [
-        {
-          asset_id: "ast_1",
-          location_id: "loc_1",
-          path: "D:\\论文初稿.md",
-          name: "论文初稿.md",
-          rel_path: "论文初稿.md",
-          version_label: "初稿",
-        },
-        {
-          asset_id: "ast_2",
-          location_id: "loc_2",
-          path: "D:\\论文终稿.md",
-          name: "论文终稿.md",
-          rel_path: "论文终稿.md",
-          version_label: "终稿",
-        },
-      ],
-      content_groups: [],
-    });
-    mocks.familyDiff.mockResolvedValue({
-      family_id: "fam_1",
-      family_title: "毕业论文",
-      left: { asset_id: "ast_1", name: "论文初稿.md", path: "D:\\论文初稿.md", version_label: "初稿" },
-      right: { asset_id: "ast_2", name: "论文终稿.md", path: "D:\\论文终稿.md", version_label: "终稿" },
-      summary: { left_groups: 1, right_groups: 1, shared: 1, removed: 0, added: 0, modified: 0 },
-      shared: [
-        {
-          content_group_id: "fcg_1",
-          text: "研究背景",
-          sources: [
-            {
-              asset_id: "ast_1",
-              name: "论文初稿.md",
-              path: "D:\\论文初稿.md",
-              version_label: "初稿",
-            },
-          ],
-        },
-      ],
-      removed: [],
-      added: [],
-      modified: [],
-      truncated: { shared: false, removed: false, added: false, modified: false },
-    });
-
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^数据/ }));
-    await settle();
-
-    expect(await screen.findByText("毕业论文")).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "查看详情" }));
-    await settle();
-
-    expect(await screen.findByText("版本成员")).toBeTruthy();
-    expect(await screen.findByText("版本差异")).toBeTruthy();
-    await waitFor(() =>
-      expect(mocks.familyDiff).toHaveBeenCalledWith("fam_1", "ast_1", "ast_2"),
-    );
-  });
-
-  it("深度解析空闲时进入盘点与策略页", async () => {
-    mocks.sources.mockResolvedValue({ items: [SOURCE_CARD] });
-    mocks.inventoryFileTypes.mockResolvedValue({
-      items: [],
-      policies: {},
-      confirmed: false,
-      total_files: 0,
-      total_bytes: 0,
-      effective_files: 0,
-      effective_bytes: 0,
-      system_excluded_files: 0,
-      system_excluded_bytes: 0,
-      generated_at: "2026-11-22T10:00:00+08:00",
-      rules_version: "inventory.v1",
-    });
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^数据/ }));
-    await settle();
-
-    fireEvent.click(await screen.findByRole("button", { name: "深度解析" }));
-    expect(await screen.findByText("盘点与策略")).toBeTruthy();
-    expect(await screen.findByText(/返回数据源/)).toBeTruthy();
-  });
-
-  it("解析中悬停变为暂停并暂停数据源", async () => {
-    mocks.sources.mockResolvedValue({
-      items: [{ ...SOURCE_CARD, scanning: true }],
-    });
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^数据/ }));
-    await settle();
-
-    const button = await screen.findByRole("button", { name: "解析中" });
-    fireEvent.mouseEnter(button);
-    const stop = await screen.findByRole("button", { name: "暂停解析" });
-    fireEvent.click(stop);
-    await waitFor(() => expect(mocks.setState).toHaveBeenCalledWith("src_1", "paused"));
-  });
-
-  it("深度解析进度条显示在扫描图标左边", async () => {
-    mocks.sources.mockResolvedValue({ items: [SOURCE_CARD] });
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^数据/ }));
-    await settle();
-
-    const bar = await screen.findByRole("progressbar", { name: "深度解析进度" });
-    expect(bar.getAttribute("aria-valuenow")).toBe("80");
-    expect(bar.textContent).toContain("80%");
-    const scan = screen.getByRole("button", { name: "扫描" });
-    expect(bar.compareDocumentPosition(scan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("解析结果按钮打开该数据源的结果页", async () => {
-    mocks.sources.mockResolvedValue({ items: [SOURCE_CARD] });
-    mocks.sourceParseResults.mockResolvedValue({
-      source_id: "src_1",
-      summary: { total: 2, parsed: 1, failed: 1, empty: 0, pending: 0, locked: 0, unsupported: 0 },
-      items: [
-        {
-          location_id: "loc_1",
-          version_id: "ver_1",
-          name: "报告.md",
-          path: "D:\\资料\\报告.md",
-          rel_path: "资料/报告.md",
-          ext: "md",
-          size: 10,
-          status: "ok",
-          stage: "L1",
-          chars: 12,
-          pages: 0,
-          quality: "good",
-          message: null,
-          error: null,
-          attempts: 0,
-          updated_at: "2026-11-22T10:00:00+08:00",
-        },
-        {
-          location_id: "loc_2",
-          version_id: "ver_2",
-          name: "坏文档.docx",
-          path: "D:\\资料\\坏文档.docx",
-          rel_path: "资料/坏文档.docx",
-          ext: "docx",
-          size: 10,
-          status: "failed",
-          stage: "L1",
-          chars: 0,
-          pages: 0,
-          quality: null,
-          message: null,
-          error: "文件损坏，无法解析",
-          attempts: 3,
-          updated_at: "2026-11-22T10:01:00+08:00",
-        },
-      ],
-      total: 2,
-      limit: 100,
-      offset: 0,
-      generated_at: "2026-11-22T10:02:00+08:00",
-    });
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^数据/ }));
-    await settle();
-
-    fireEvent.click(await screen.findByRole("button", { name: "解析结果" }));
-    expect(await screen.findByText("报告.md")).toBeTruthy();
-    expect(await screen.findByText("坏文档.docx")).toBeTruthy();
-    expect(await screen.findByText("解析失败")).toBeTruthy();
-    expect(await screen.findByText(/返回数据源/)).toBeTruthy();
-  });
-
-  it("解析结果可应用内预览正文，不依赖系统文件关联", async () => {
-    mocks.sources.mockResolvedValue({ items: [SOURCE_CARD] });
-    mocks.sourceParseResults.mockResolvedValue({
-      source_id: "src_1",
-      summary: { total: 1, parsed: 1, failed: 0, empty: 0, pending: 0, locked: 0, unsupported: 0 },
-      items: [
-        {
-          location_id: "loc_1",
-          version_id: "ver_1",
-          name: "报告.md",
-          path: "D:\\资料\\报告.md",
-          rel_path: "资料/报告.md",
-          ext: "md",
-          size: 10,
-          status: "ok",
-          stage: "L1",
-          chars: 12,
-          pages: 0,
-          quality: "good",
-          message: null,
-          error: null,
-          attempts: 0,
-          updated_at: "2026-11-22T10:00:00+08:00",
-        },
-      ],
-      total: 1,
-      limit: 100,
-      offset: 0,
-      generated_at: "2026-11-22T10:02:00+08:00",
-    });
-    mocks.documentText.mockResolvedValue({
-      location_id: "loc_1",
-      name: "报告.md",
-      path: "D:\\资料\\报告.md",
-      rel_path: "资料/报告.md",
-      ext: "md",
-      chars: 18,
-      truncated: false,
-      text: "# 报告\n\n样本量 42",
-    });
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^数据/ }));
-    await settle();
-
-    fireEvent.click(await screen.findByRole("button", { name: "解析结果" }));
-    fireEvent.click(await screen.findByRole("button", { name: "预览" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "报告.md 的正文预览" });
-    expect(within(dialog).getByText(/样本量 42/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("更新作为独立模块", async () => {
+  it("更新页先展示疑似重复文件，再展示同步与索引", async () => {
     await renderApp();
     fireEvent.click(screen.getByRole("button", { name: /^更新/ }));
     await settle();
 
     expect(await screen.findByRole("heading", { name: "更新" })).toBeTruthy();
+    expect(await screen.findByText("疑似重复文件")).toBeTruthy();
     expect(await screen.findByText("持续自动解析")).toBeTruthy();
     expect(await screen.findByText("最近解析活动")).toBeTruthy();
   });
 
-  it("更新页可以关闭持续自动解析", async () => {
+  it("更新页可以只保留一份重复文件", async () => {
+    mocks.duplicates.mockResolvedValue({
+      count: 1,
+      threshold: 0.85,
+      items: [
+        {
+          signature: "dup_1",
+          similarity: 0.93,
+          reason: "similar",
+          items: [
+            {
+              location_id: "loc_1",
+              asset_id: "ast_1",
+              name: "材料方法.md",
+              path: "D:\\库\\材料方法.md",
+              ext: "md",
+              size: 1200,
+              date: "2026-12-05T10:00:00+08:00",
+              chars: 800,
+              source_label: "拾源收件箱",
+              managed: true,
+            },
+            {
+              location_id: "loc_2",
+              asset_id: "ast_2",
+              name: "材料方法-修订.md",
+              path: "D:\\库\\材料方法-修订.md",
+              ext: "md",
+              size: 1210,
+              date: "2026-12-05T11:00:00+08:00",
+              chars: 820,
+              source_label: "拾源收件箱",
+              managed: true,
+            },
+          ],
+        },
+      ],
+    });
+    mocks.decideDuplicates.mockResolvedValue({
+      signature: "dup_1",
+      decision: "keep_one",
+      keep_asset_id: "ast_1",
+      removed: 1,
+      deleted_files: 1,
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+
     await renderApp();
     fireEvent.click(screen.getByRole("button", { name: /^更新/ }));
+    await settle();
+
+    expect(await screen.findByText("材料方法.md")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "只保留一份" }));
+    await waitFor(() =>
+      expect(mocks.decideDuplicates).toHaveBeenCalledWith("dup_1", "keep_one", "ast_1"),
+    );
+    confirm.mockRestore();
+  });
+
+  it("更新页可以全部保留重复文件", async () => {
+    mocks.duplicates.mockResolvedValue({
+      count: 1,
+      threshold: 0.85,
+      items: [
+        {
+          signature: "dup_2",
+          similarity: 1,
+          reason: "identical",
+          items: [
+            {
+              location_id: "loc_3",
+              asset_id: "ast_3",
+              name: "报告.md",
+              path: "D:\\库\\报告.md",
+              ext: "md",
+              size: 500,
+              date: null,
+              chars: 300,
+              source_label: "拾源收件箱",
+              managed: true,
+            },
+            {
+              location_id: "loc_4",
+              asset_id: "ast_4",
+              name: "报告 (1).md",
+              path: "D:\\库\\报告 (1).md",
+              ext: "md",
+              size: 500,
+              date: null,
+              chars: 300,
+              source_label: "拾源收件箱",
+              managed: true,
+            },
+          ],
+        },
+      ],
+    });
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^更新/ }));
+    await settle();
+
+    expect(await screen.findByText("内容完全相同")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "全部保留" }));
+    await waitFor(() =>
+      expect(mocks.decideDuplicates).toHaveBeenCalledWith("dup_2", "keep_all", "ast_3"),
+    );
+  });
+
+  it("设置页收纳 OCR、大模型、自动解析与向量设置", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^设置/ }));
+    await settle();
+
+    expect(await screen.findByRole("heading", { name: "设置" })).toBeTruthy();
+    expect(await screen.findByText("智能增强（大模型）")).toBeTruthy();
+    expect(await screen.findByText("OCR 引擎")).toBeTruthy();
+    expect(await screen.findByText("持续自动解析与节奏")).toBeTruthy();
+    expect(await screen.findByText("嵌入与向量")).toBeTruthy();
+  });
+
+  it("设置页可以关闭持续自动解析", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^设置/ }));
     await settle();
 
     fireEvent.click(await screen.findByRole("switch", { name: "持续自动解析" }));
     await waitFor(() =>
       expect(mocks.saveIngestSettings).toHaveBeenCalledWith({ auto_parse: false }),
+    );
+  });
+
+  it("设置页可以保存 OCR 策略", async () => {
+    mocks.saveOcrSettings.mockResolvedValue({ policy: "windows", engines: [] });
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^设置/ }));
+    await settle();
+
+    const select = await screen.findByLabelText("识别引擎");
+    fireEvent.change(select, { target: { value: "windows" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存 OCR 策略" }));
+    await waitFor(() =>
+      expect(mocks.saveOcrSettings).toHaveBeenCalledWith({ policy: "windows" }),
     );
   });
 

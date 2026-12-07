@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .config import db_path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS sources (
     excludes     TEXT NOT NULL DEFAULT '[]',
     state        TEXT NOT NULL DEFAULT 'active',
     health       TEXT NOT NULL DEFAULT 'unknown',
+    -- 0 = 旧行为（加入即入库）；1 = 先盘点、由用户逐文件勾选入库
+    selection_mode INTEGER NOT NULL DEFAULT 0,
+    kind         TEXT NOT NULL DEFAULT 'folder',   -- folder / inbox
     last_scan_at TEXT,
     l0_completed_at TEXT,
     l1_completed_at TEXT,
@@ -35,6 +38,8 @@ CREATE TABLE IF NOT EXISTS assets (
     asset_id   TEXT PRIMARY KEY,
     kind       TEXT NOT NULL DEFAULT 'file',
     lifecycle  TEXT NOT NULL DEFAULT 'active',
+    -- 被同家族的新版取代后保留资产与历史，但检索不再把它当作当前事实
+    superseded_by TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -49,6 +54,9 @@ CREATE TABLE IF NOT EXISTS asset_locations (
     size           INTEGER NOT NULL DEFAULT 0,
     mtime_ns       INTEGER NOT NULL DEFAULT 0,
     ext            TEXT NOT NULL DEFAULT '',
+    -- 用户是否选择把该文件加入知识库；未选文件只做轻量盘点
+    selected       INTEGER NOT NULL DEFAULT 1,
+    selected_at    TEXT,
     first_seen_at  TEXT NOT NULL,
     last_seen_at   TEXT NOT NULL,
     UNIQUE (source_id, path)
@@ -110,10 +118,40 @@ CREATE TABLE IF NOT EXISTS content_versions (
     size        INTEGER NOT NULL,
     mtime_ns    INTEGER NOT NULL,
     observed_at TEXT NOT NULL,
-    is_current  INTEGER NOT NULL DEFAULT 1
+    is_current  INTEGER NOT NULL DEFAULT 1,
+    -- observed：未入库文件的观察版本；pending/preview：待确认新版；
+    -- confirming：用户已确认、等待解析成功；confirmed：知识库当前版本；failed：解析失败
+    state       TEXT NOT NULL DEFAULT 'confirmed'
 );
 
 CREATE INDEX IF NOT EXISTS idx_versions_asset ON content_versions(asset_id, is_current);
+
+-- 疑似新版：同路径覆盖（overwrite）或不同路径的相似文件（similar）。
+-- 用户确认后才会切换检索/引用使用的当前版。
+CREATE TABLE IF NOT EXISTS version_candidates (
+    candidate_id    TEXT PRIMARY KEY,
+    source_id       TEXT NOT NULL,
+    kind            TEXT NOT NULL,              -- overwrite / similar
+    asset_id        TEXT NOT NULL,              -- 新文件的资产
+    base_asset_id   TEXT,                       -- 原当前版资产（similar 时不同）
+    family_id       TEXT,
+    left_version_id TEXT,                       -- 原当前版本
+    right_version_id TEXT,                      -- 新版本
+    similarity      REAL,
+    reason          TEXT,
+    state           TEXT NOT NULL DEFAULT 'pending',
+                                                -- pending/later/confirming/awaiting_parse/failed/resolved
+    resolution      TEXT,                       -- current / independent
+    error           TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    UNIQUE (source_id, kind, asset_id, left_version_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_version_candidates_state
+    ON version_candidates(state, updated_at);
+CREATE INDEX IF NOT EXISTS idx_version_candidates_asset
+    ON version_candidates(asset_id);
 
 CREATE TABLE IF NOT EXISTS source_scan_runs (
     run_id        TEXT PRIMARY KEY,
@@ -436,6 +474,16 @@ CREATE TABLE IF NOT EXISTS family_content_sources (
 CREATE INDEX IF NOT EXISTS idx_content_sources_group
     ON family_content_sources(content_group_id);
 
+-- 近似重复审核：用户对一组高度相似文件的选择（全部保留 / 只保留一份）。
+-- signature 由组内资产 ID 排序后哈希得到；成员变化后会重新询问。
+CREATE TABLE IF NOT EXISTS duplicate_reviews (
+    signature     TEXT PRIMARY KEY,
+    asset_ids     TEXT NOT NULL,
+    decision      TEXT NOT NULL,             -- keep_all / keep_one
+    keep_asset_id TEXT,
+    created_at    TEXT NOT NULL
+);
+
 -- 外部 Agent 连接：Codex / Claude Code / DeepSeek Harness 等本机客户端。
 -- token 用 DPAPI 保护；列表接口永不回显明文，只有配置接口按需解密。
 CREATE TABLE IF NOT EXISTS external_clients (
@@ -652,6 +700,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_global
 CREATE INDEX IF NOT EXISTS idx_embeddings_asset ON chunk_embeddings(asset_id);
 CREATE INDEX IF NOT EXISTS idx_external_clients_project
     ON external_clients(project_id);
+CREATE INDEX IF NOT EXISTS idx_locations_selected
+    ON asset_locations(source_id, selected, availability);
+CREATE INDEX IF NOT EXISTS idx_versions_state
+    ON content_versions(asset_id, state);
+CREATE INDEX IF NOT EXISTS idx_assets_superseded
+    ON assets(superseded_by);
 """
 
 
@@ -675,6 +729,22 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
             "l1_completed_at": "TEXT",
             "l2_completed_at": "TEXT",
             "full_coverage_at": "TEXT",
+            "selection_mode": "INTEGER NOT NULL DEFAULT 0",
+            "kind": "TEXT NOT NULL DEFAULT 'folder'",
+        },
+        "assets": {
+            "superseded_by": "TEXT",
+        },
+        "asset_locations": {
+            "selected": "INTEGER NOT NULL DEFAULT 1",
+            "selected_at": "TEXT",
+        },
+        "content_versions": {
+            "state": "TEXT NOT NULL DEFAULT 'confirmed'",
+        },
+        "version_candidates": {
+            "resolution": "TEXT",
+            "error": "TEXT",
         },
         "source_scan_runs": {
             "files_skipped": "INTEGER NOT NULL DEFAULT 0",

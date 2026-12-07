@@ -6,14 +6,32 @@ declare global {
 
 export const isTauri = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-export async function pickDirectory(): Promise<string | null> {
+export async function pickDirectory(title = "选择要授权的文件夹"): Promise<string | null> {
   if (!isTauri()) {
     const typed = window.prompt("浏览器预览模式：请输入要授权的文件夹绝对路径（例如 D:\\科研资料）");
     return typed?.trim() ? typed.trim() : null;
   }
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const picked = await open({ directory: true, multiple: false, title: "选择要授权的文件夹" });
+  const picked = await open({ directory: true, multiple: false, title });
   return typeof picked === "string" ? picked : null;
+}
+
+export async function pickFiles(): Promise<string[]> {
+  if (!isTauri()) {
+    const typed = window.prompt(
+      "浏览器预览模式：请输入要放入知识库的文件绝对路径，多个用换行分隔",
+    );
+    if (!typed) return [];
+    return typed.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({
+    directory: false,
+    multiple: true,
+    title: "选择要放入知识库的文件",
+  });
+  if (Array.isArray(picked)) return picked;
+  return typeof picked === "string" ? [picked] : [];
 }
 
 export async function openFile(path: string): Promise<void> {

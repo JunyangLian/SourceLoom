@@ -729,6 +729,115 @@ def _print_table(report: dict) -> None:
             print(f"  {item['path']} :: {item['reason']}")
 
 
+def files(conn: sqlite3.Connection, source_id: str, *, query: str | None = None,
+          ext: str | None = None, subdir: str | None = None,
+                          selected: bool | None = None, limit: int = 200,
+          offset: int = 0) -> dict:
+    """逐文件盘点：已发现 / 已选 / 已入库状态，供勾选界面使用。"""
+    clauses = ["l.source_id = ?", "l.availability = 'AVAILABLE'"]
+    params: list = [source_id]
+    if query:
+        clauses.append("lower(l.path) LIKE ?")
+        params.append(f"%{query.strip().lower()}%")
+    if ext:
+        clauses.append("lower(l.ext) = ?")
+        params.append(ext.strip().lower().lstrip("."))
+    if subdir:
+        clauses.append("(l.rel_path = ? OR l.rel_path LIKE ?)")
+        params.extend([subdir, subdir.rstrip("/") + "/%"])
+    if selected is not None:
+        clauses.append("l.selected = ?")
+        params.append(1 if selected else 0)
+    where = " AND ".join(clauses)
+    total = conn.execute(
+        "SELECT COUNT(*) FROM asset_locations l WHERE " + where, params
+    ).fetchone()[0]
+    rows = conn.execute(
+        "SELECT l.location_id, l.asset_id, l.path, l.rel_path, l.ext, l.size,"
+        " l.mtime_ns, l.selected, l.selected_at, l.first_seen_at,"
+        " v.version_id, v.state AS version_state, v.is_current,"
+        " a.state AS parse_state, a.char_count, a.message,"
+        " j.status AS job_status, j.error AS job_error"
+        " FROM asset_locations l"
+        " LEFT JOIN content_versions v ON v.version_id = ("
+        "   SELECT version_id FROM content_versions WHERE asset_id = l.asset_id"
+        "   ORDER BY is_current DESC, observed_at DESC LIMIT 1)"
+        " LEFT JOIN parse_artifacts a ON a.artifact_id = ("
+        "   SELECT artifact_id FROM parse_artifacts WHERE version_id = v.version_id"
+        "   ORDER BY CASE state WHEN 'ok' THEN 0 ELSE 1 END, created_at DESC LIMIT 1)"
+        " LEFT JOIN index_jobs j ON j.job_id = ("
+        "   SELECT job_id FROM index_jobs WHERE version_id = v.version_id"
+        "   AND status = 'failed' ORDER BY updated_at DESC LIMIT 1)"
+        " WHERE " + where +
+        " ORDER BY l.selected DESC, l.path LIMIT ? OFFSET ?",
+        [*params, max(1, min(limit, 1000)), max(0, offset)],
+    ).fetchall()
+    items = []
+    for row in rows:
+        if not row["selected"]:
+            status = "discovered"
+        elif row["parse_state"] == "ok":
+            status = "ingested"
+        elif row["parse_state"] in {"failed", "empty"} or row["job_status"] == "failed":
+            status = "failed"
+        else:
+            status = "queued"
+        items.append({
+            "location_id": row["location_id"],
+            "asset_id": row["asset_id"],
+            "name": Path(row["path"]).name,
+            "path": row["path"],
+            "rel_path": row["rel_path"],
+            "ext": row["ext"],
+            "size": int(row["size"] or 0),
+            "mtime": datetime.fromtimestamp(
+                row["mtime_ns"] / 1e9).astimezone().isoformat(timespec="seconds")
+            if row["mtime_ns"] else None,
+            "selected": bool(row["selected"]),
+            "selected_at": row["selected_at"],
+            "first_seen_at": row["first_seen_at"],
+            "status": status,
+            "version_id": row["version_id"],
+            "version_state": row["version_state"],
+            "chars": int(row["char_count"] or 0),
+            "message": row["message"] or row["job_error"],
+        })
+    return {
+        "items": items,
+        "total": total,
+        "limit": max(1, min(limit, 1000)),
+        "offset": max(0, offset),
+    }
+
+
+def file_facets(conn: sqlite3.Connection, source_id: str) -> dict:
+    rows = conn.execute(
+        "SELECT rel_path, ext, selected FROM asset_locations"
+        " WHERE source_id = ? AND availability = 'AVAILABLE'", (source_id,),
+    ).fetchall()
+    exts: dict[str, int] = {}
+    dirs: dict[str, int] = {}
+    summary = {"total": 0, "selected": 0, "discovered": 0}
+    for row in rows:
+        summary["total"] += 1
+        if row["selected"]:
+            summary["selected"] += 1
+        else:
+            summary["discovered"] += 1
+        key = (row["ext"] or "").lower() or "none"
+        exts[key] = exts.get(key, 0) + 1
+        rel = row["rel_path"] or ""
+        folder = rel.split("/", 1)[0] if "/" in rel else ""
+        dirs[folder] = dirs.get(folder, 0) + 1
+    return {
+        "exts": [{"ext": key, "count": value}
+                 for key, value in sorted(exts.items(), key=lambda item: -item[1])],
+        "dirs": [{"dir": key, "count": value}
+                 for key, value in sorted(dirs.items(), key=lambda item: -item[1])],
+        "summary": summary,
+    }
+
+
 def main() -> int:
     from . import db
 

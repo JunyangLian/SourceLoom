@@ -580,3 +580,23 @@ def test_unlabeled_duplicate_family_has_unknown_latest(conn, tmp_path):
     assert item["has_versions"] is False
     assert item["latest_version_label"] is None
     assert item["newest_asset_id"]
+
+
+def test_unselected_files_stay_out_of_families(conn, tmp_path):
+    """没勾选入库的文件不能通过文档家族出现在检索/版本结果里。"""
+    _seed_versions(conn, tmp_path)
+    row = conn.execute(
+        "SELECT location_id, asset_id FROM asset_locations"
+        " WHERE path LIKE '%论文修改版.md'").fetchone()
+    store.set_locations_selected(conn, [row["location_id"]], False)
+    conn.commit()
+
+    families.rebuild(conn)
+    mapping = families.family_map(conn)
+    assert row["asset_id"] not in mapping
+    names = [
+        member["name"]
+        for info in mapping.values()
+        for member in families.family_members(conn, info["family_id"])
+    ]
+    assert "论文修改版.md" not in names

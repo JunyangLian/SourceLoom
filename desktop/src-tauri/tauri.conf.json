@@ -13,16 +13,34 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "拾源 SourceLoom",
         "width": 1180,
         "height": 780,
         "minWidth": 960,
         "minHeight": 640,
-        "center": true
+        "center": true,
+        "alwaysOnTop": false
+      },
+      {
+        "label": "sprite",
+        "title": "拾源小精灵",
+        "url": "index.html?sprite=1",
+        "width": 196,
+        "height": 210,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "focus": false,
+        "visible": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; media-src 'self' blob: data:; frame-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:8737; object-src 'none'; base-uri 'self'",
+      "devCsp": "default-src 'self' http://localhost:1420 ws://localhost:1420; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:1420; style-src 'self' 'unsafe-inline' http://localhost:1420; img-src 'self' data: blob: http://localhost:1420; media-src 'self' blob: data:; frame-src 'self' blob: data:; font-src 'self' data: http://localhost:1420; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:8737 http://localhost:1420 ws://localhost:1420; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {

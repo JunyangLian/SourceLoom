@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 export type IconName =
   | "search"
   | "library"
+  | "inbox"
+  | "spark"
   | "chat"
   | "external"
   | "updates"
@@ -29,6 +31,18 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" />
       <path d="M3.5 10h17" />
+    </>
+  ),
+  inbox: (
+    <>
+      <path d="M4 5.5h16l-1.6 11a2 2 0 0 1-2 1.7H7.6a2 2 0 0 1-2-1.7Z" />
+      <path d="M4 13h4l1.5 2.5h5L16 13h4" />
+    </>
+  ),
+  spark: (
+    <>
+      <path d="M12 3c.7 4.3 2.7 6.3 7 7-4.3.7-6.3 2.7-7 7-.7-4.3-2.7-6.3-7-7 4.3-.7 6.3-2.7 7-7Z" />
+      <path d="M18.5 15.5c.3 1.8 1.2 2.7 3 3-1.8.3-2.7 1.2-3 3-.3-1.8-1.2-2.7-3-3 1.8-.3 2.7-1.2 3-3Z" />
     </>
   ),
   chat: (

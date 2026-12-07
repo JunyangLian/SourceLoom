@@ -101,7 +101,8 @@ def _run_pipeline(source_id: str, force_parse: bool = False) -> None:
                 store.mark_ingest_stage(conn, source_id, "l0")
 
             first_ingest = source["full_coverage_at"] is None
-            if first_ingest and not inventory.is_confirmed(conn, source_id):
+            selection_mode = bool(source["selection_mode"]) if "selection_mode" in source.keys() else False
+            if first_ingest and not selection_mode and not inventory.is_confirmed(conn, source_id):
                 store.log_event(
                     conn, "inventory_ready", source_id,
                     detail=json.dumps({"state": result.get("state")}, ensure_ascii=False),
@@ -109,7 +110,15 @@ def _run_pipeline(source_id: str, force_parse: bool = False) -> None:
                 )
                 conn.commit()
                 return
-            allowed_exts = inventory.allowed_exts(conn, source_id)
+            # 逐文件选择模式：勾选状态是唯一门槛，不再由扩展名策略决定是否入库。
+            allowed_exts = None if selection_mode else inventory.allowed_exts(conn, source_id)
+            if selection_mode:
+                try:
+                    from . import versioning
+                    versioning.discover_similar(conn, source_id)
+                    conn.commit()
+                except Exception:  # noqa: BLE001 - 疑似新版发现失败不应阻断扫描
+                    pass
             settings = ingest.load(conn)
             pause = lambda: ingest.paused(conn)
             delay = ingest.delay_for(settings["profile"])
@@ -337,7 +346,8 @@ def _plan_ops(records: list[dict], existing: list[sqlite3.Row], counters: dict,
 
 
 def _apply_ops(conn: sqlite3.Connection, source_id: str,
-               ops: list[tuple[str, sqlite3.Row | None, dict, str | None]]) -> None:
+               ops: list[tuple[str, sqlite3.Row | None, dict, str | None]],
+               *, default_selected: bool = True) -> None:
     pending = 0
     for kind, location, record, digest in ops:
         if kind == "restore":
@@ -353,6 +363,7 @@ def _apply_ops(conn: sqlite3.Connection, source_id: str,
                 mtime_ns=record["mtime_ns"],
                 ext=record["ext"],
                 content_hash=digest,
+                selected=default_selected,
             )
         else:
             store.update_location(
@@ -433,7 +444,8 @@ def scan_source(conn: sqlite3.Connection, source_id: str) -> dict:
 
     existing = store.list_locations(conn, source_id)
     ops, seen = _plan_ops(records, existing, counters, errors)
-    _apply_ops(conn, source_id, ops)
+    _apply_ops(conn, source_id, ops,
+               default_selected=not bool(source["selection_mode"]))
     counters["errors"] = len(errors)
     # 新发现的资产自动进入引用该数据源的项目，不复制资产、不重复解析。
     try:
@@ -511,7 +523,8 @@ def sync_paths(conn: sqlite3.Connection, source_id: str, paths: Iterable[str]) -
         counters["missing"] = store.mark_paths_missing(conn, source_id, deleted)
     existing = store.list_locations(conn, source_id)
     ops, _ = _plan_ops(records, existing, counters, errors)
-    _apply_ops(conn, source_id, ops)
+    _apply_ops(conn, source_id, ops,
+               default_selected=not bool(source["selection_mode"]))
     try:
         projects.sync_source_assets(conn, source_id)
     except Exception:  # noqa: BLE001 - 项目联动失败不应让增量同步失败

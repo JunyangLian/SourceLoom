@@ -1,27 +1,36 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { isTauri } from "./tauri";
 import logoMark from "./assets/sourceloom-mark.png";
-import KnowledgeView from "./views/KnowledgeView";
 import LibraryView from "./views/LibraryView";
-import HealthView from "./views/HealthView";
-import ProjectsView from "./views/ProjectsView";
+import InboxView from "./views/InboxView";
+import UpdatesView from "./views/UpdatesView";
+import SpriteManagerView from "./views/SpriteManagerView";
+import SettingsView from "./views/SettingsView";
 import SearchView from "./views/SearchView";
 import Icon, { type IconName } from "./Icon";
 
-type View = "search" | "knowledge" | "projects" | "library" | "health";
+export type View = "search" | "library" | "inbox" | "updates" | "sprite" | "settings";
 
 const SIDEBAR_COLLAPSED_KEY = "shiyuan.sidebar.collapsed";
 
 const NAV: { key: View; label: string; hint: string; icon: IconName }[] = [
   { key: "search", label: "检索", hint: "全文 · 证据定位", icon: "search" },
-  { key: "knowledge", label: "知识库", hint: "知识页 · 知识包", icon: "library" },
-  { key: "library", label: "数据", hint: "授权 · 同步", icon: "library" },
-  { key: "projects", label: "项目", hint: "知识空间 · 外部接口", icon: "library" },
-  { key: "health", label: "更新", hint: "索引 · 覆盖", icon: "updates" },
+  { key: "library", label: "知识库", hint: "放入 · 解析 · 打开", icon: "library" },
+  { key: "inbox", label: "收件箱", hint: "待处理 · 入库", icon: "inbox" },
+  { key: "updates", label: "更新", hint: "版本 · 索引", icon: "updates" },
+  { key: "sprite", label: "小精灵", hint: "显示 · 位置", icon: "spark" },
+  { key: "settings", label: "设置", hint: "OCR · 模型 · 向量", icon: "settings" },
 ];
 
+const VIEW_KEYS = new Set<string>(NAV.map((item) => item.key));
+
 export default function App() {
-  const [view, setView] = useState<View>("search");
+  const [view, setView] = useState<View>(() => {
+    // 小精灵重建主窗口时会带上 ?view=inbox / ?view=sprite，直接落到对应页面。
+    const requested = new URLSearchParams(window.location.search).get("view");
+    return requested && VIEW_KEYS.has(requested) ? (requested as View) : "search";
+  });
   const [online, setOnline] = useState<boolean | null>(null);
   const [version, setVersion] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -37,6 +46,26 @@ export default function App() {
   useEffect(() => {
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? "1" : "0");
   }, [sidebarCollapsed]);
+
+  // 小精灵通过 Tauri 事件请求主窗口切换页面（例如「打开收件箱」）。
+  useEffect(() => {
+    if (!isTauri()) return undefined;
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<string>("shiyuan:navigate", (event) => {
+        if (!alive) return;
+        if (VIEW_KEYS.has(event.payload)) changeView(event.payload as View);
+      }).then((dispose) => {
+        if (alive) unlisten = dispose;
+        else dispose();
+      }),
+    );
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -115,21 +144,25 @@ export default function App() {
           <div className="page">
             <SearchView ready={online === true} />
           </div>
-        ) : view === "knowledge" ? (
-          <div className="page">
-            <KnowledgeView />
-          </div>
-        ) : view === "projects" ? (
-          <div className="page">
-            <ProjectsView />
-          </div>
         ) : view === "library" ? (
           <div className="page">
             <LibraryView />
           </div>
+        ) : view === "inbox" ? (
+          <div className="page">
+            <InboxView />
+          </div>
+        ) : view === "updates" ? (
+          <div className="page">
+            <UpdatesView />
+          </div>
+        ) : view === "sprite" ? (
+          <div className="page">
+            <SpriteManagerView />
+          </div>
         ) : (
           <div className="page">
-            <HealthView />
+            <SettingsView />
           </div>
         )}
       </main>

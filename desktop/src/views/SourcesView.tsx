@@ -147,7 +147,9 @@ export default function SourcesView({
               : "解析中"
             : paused
               ? "继续解析"
-              : "深度解析";
+              : source.selection_mode
+                ? "盘点与选择"
+                : "深度解析";
           return (
             <li key={source.source_id} className="source-card">
               <div className="source-main">
@@ -163,6 +165,9 @@ export default function SourcesView({
                 </div>
                 <div className="source-stats">
                   <span>可检索 {source.stats.available}</span>
+                  {(source.stats.discovered ?? 0) > 0 && (
+                    <span>待选 {source.stats.discovered}</span>
+                  )}
                   {source.stats.stale > 0 && <span>待刷新 {source.stats.stale}</span>}
                   <span>失联 {source.stats.missing}</span>
                   <span>离线 {source.stats.offline}</span>
@@ -187,7 +192,7 @@ export default function SourcesView({
                     <div
                       className={`source-progress${source.scanning ? " active" : ""}`}
                       role="progressbar"
-                      aria-label="深度解析进度"
+                      aria-label={source.selection_mode ? "入库进度" : "深度解析进度"}
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={percent}
@@ -229,7 +234,9 @@ export default function SourcesView({
                       ? "暂停当前解析"
                       : paused
                         ? "继续解析"
-                        : "选择文件类型与策略，然后开始深度解析"
+                        : source.selection_mode
+                          ? "盘点目录文件，按文件选择入库"
+                          : "选择文件类型与策略，然后开始深度解析"
                   }
                   onMouseEnter={() => setHoveredSource(source.source_id)}
                   onMouseLeave={() => setHoveredSource(null)}

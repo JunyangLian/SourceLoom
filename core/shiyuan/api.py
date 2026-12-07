@@ -7,24 +7,27 @@ from __future__ import annotations
 
 import hmac
 import json
+import mimetypes
 import os
 import secrets
 import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import (__version__, config, db, embeddings, external, families,
+from . import (__version__, config, db, duplicates, embeddings, external, families,
                indexer, ingest, intelligence, inventory, knowledge,
-               knowledge_governance, knowledge_pack, maintenance,
-               model_settings, ocr, projects, query, scanner, search,
-               secrets_store, store, updates, upgrade, watcher)
+               knowledge_governance, knowledge_pack, libraries, maintenance,
+               model_settings, ocr, preview, projects, query, scanner, search,
+               secrets_store, sprite, storage, store, updates, upgrade, versioning,
+               watcher)
 from .config import db_path
 
 
@@ -290,6 +293,48 @@ class InventoryPoliciesPayload(BaseModel):
     policies: dict[str, str]
 
 
+class InventorySelectPayload(BaseModel):
+    source_id: str = Field(min_length=1)
+    location_ids: list[str] = Field(min_length=1)
+    selected: bool = True
+
+
+class VersionActionPayload(BaseModel):
+    action: str = Field(pattern="^(current|independent|later)$")
+
+
+class DuplicateDecisionPayload(BaseModel):
+    signature: str = Field(min_length=1)
+    decision: str = Field(pattern="^(keep_all|keep_one)$")
+    keep_asset_id: str | None = None
+
+
+class SpriteCollectPayload(BaseModel):
+    paths: list[str] = Field(min_length=1)
+
+
+class StorageLocationPayload(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
+class LibraryNamePayload(BaseModel):
+    name: str = Field(min_length=1, max_length=30)
+
+
+class LibraryFilesPayload(BaseModel):
+    paths: list[str] = Field(min_length=1)
+
+
+class LibraryImportPayload(BaseModel):
+    location_ids: list[str] = Field(min_length=1)
+
+
+class SpriteWindowPayload(BaseModel):
+    x: int | None = None
+    y: int | None = None
+    visible: bool | None = None
+
+
 class ExternalClientPayload(BaseModel):
     name: str | None = Field(default=None, max_length=40)
     preset: str
@@ -325,6 +370,8 @@ def list_sources(request: Request,
             "l2_completed_at": row["l2_completed_at"],
             "full_coverage_at": row["full_coverage_at"],
             "excludes": row["excludes"],
+            "selection_mode": bool(row["selection_mode"]),
+            "kind": row["kind"],
             "stats": store.source_stats(conn, row["source_id"]),
             "parse": indexer.parse_progress(conn, row["source_id"]),
             "scanning": scanner.is_running(row["source_id"]),
@@ -334,6 +381,7 @@ def list_sources(request: Request,
 
 @app.post("/api/sources", status_code=201)
 def create_source(payload: SourceCreate, request: Request,
+                  selection_mode: bool = Query(False),
                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     try:
         plan = store.plan_source_add(conn, payload.root)
@@ -341,7 +389,9 @@ def create_source(payload: SourceCreate, request: Request,
         if busy:
             raise HTTPException(status_code=409,
                                 detail="目录内的数据源正在扫描，请稍后再添加上级目录")
-        result = store.add_source_merged(conn, payload.root, payload.label, payload.excludes)
+        result = store.add_source_merged(conn, payload.root, payload.label,
+                                         payload.excludes,
+                                         selection_mode=selection_mode)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     row = result["source"]
@@ -873,6 +923,20 @@ def put_ingest_settings(payload: IngestSettingsPayload,
     return ingest.public_settings(conn)
 
 
+@app.get("/api/settings/storage")
+def get_storage_settings() -> dict:
+    """数据目录：数据库、收件箱、知识库副本与令牌都存放在这里。"""
+    return storage.info()
+
+
+@app.put("/api/settings/storage")
+def put_storage_settings(payload: StorageLocationPayload) -> dict:
+    try:
+        return storage.migrate(payload.path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/updates/overview")
 def updates_overview(request: Request,
                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
@@ -1009,6 +1073,223 @@ def diff_document_family(family_id: str,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/inventory/files")
+def inventory_files(source_id: str, q: str | None = None, ext: str | None = None,
+                    subdir: str | None = None, selected: str | None = None,
+                    limit: int = 200, offset: int = 0,
+                    conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """逐文件盘点：已发现 / 已选 / 已入库，供勾选界面使用。"""
+    if store.get_source(conn, source_id) is None:
+        raise HTTPException(status_code=404, detail="数据源不存在")
+    flag = None if selected in (None, "", "all") else selected in {"1", "true", "yes"}
+    return inventory.files(
+        conn, source_id, query=q, ext=ext, subdir=subdir, selected=flag,
+        limit=max(1, min(limit, 1000)), offset=max(0, offset),
+    )
+
+
+@app.get("/api/inventory/files/facets")
+def inventory_file_facets(source_id: str,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    if store.get_source(conn, source_id) is None:
+        raise HTTPException(status_code=404, detail="数据源不存在")
+    return inventory.file_facets(conn, source_id)
+
+
+@app.post("/api/inventory/select")
+def inventory_select(payload: InventorySelectPayload,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """批量勾选入库；选择写入数据库，重启、重扫和监听后仍然有效。"""
+    if store.get_source(conn, payload.source_id) is None:
+        raise HTTPException(status_code=404, detail="数据源不存在")
+    valid = {
+        row["location_id"] for row in conn.execute(
+            "SELECT location_id FROM asset_locations WHERE source_id = ?",
+            (payload.source_id,))
+    }
+    location_ids = [item for item in payload.location_ids if item in valid]
+    if not location_ids:
+        raise HTTPException(status_code=400, detail="没有可更新的文件")
+    result = store.set_locations_selected(conn, location_ids, payload.selected)
+    conn.commit()
+    started = False
+    if payload.selected and result["changed"]:
+        started = scanner.scan_in_background(payload.source_id, force_parse=True)
+    return {**result, "source_id": payload.source_id,
+            "selected": payload.selected, "started": started}
+
+
+@app.get("/api/versions/candidates")
+def list_version_candidates(state: str | None = None, limit: int = 100,
+                            conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    states = None
+    if state and state != "active":
+        states = tuple(part for part in state.split(",") if part)
+    return versioning.list_candidates(conn, states=states,
+                                      limit=max(1, min(limit, 500)))
+
+
+@app.get("/api/versions/candidates/{candidate_id}")
+def get_version_candidate(candidate_id: str,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return versioning.candidate_detail(conn, candidate_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+
+
+@app.post("/api/versions/candidates/{candidate_id}/action")
+def version_candidate_action(candidate_id: str, payload: VersionActionPayload,
+                             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        result = versioning.act(conn, candidate_id, payload.action)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
+
+
+@app.get("/api/assets/{asset_id}/versions")
+def asset_version_history(asset_id: str,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return versioning.history(conn, asset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+
+
+@app.get("/api/duplicates")
+def list_duplicate_files(limit: int = Query(50, ge=1, le=200),
+                         offset: int = Query(0, ge=0),
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """用户放入的资料里，内容高度相似的文件分组（分页返回）。"""
+    return duplicates.list_groups(conn, limit, offset)
+
+
+@app.post("/api/duplicates/decide")
+def decide_duplicate_files(payload: DuplicateDecisionPayload,
+                           conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return duplicates.decide(conn, payload.signature, payload.decision,
+                                 payload.keep_asset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/document/version-text")
+def document_version_text(version_id: str = Query(min_length=1),
+                          max_chars: int = 200_000,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return {"version_id": version_id,
+            "text": versioning.version_text(
+                conn, version_id, max(1000, min(max_chars, 1_000_000)))}
+
+
+@app.post("/api/sprite/collect")
+def sprite_collect(payload: SpriteCollectPayload,
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return sprite.collect(conn, payload.paths)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/sprite/paste")
+def sprite_paste(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """把剪贴板里的文本、图片或文件收进收件箱。"""
+    try:
+        return sprite.paste(conn)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/sprite/window")
+def sprite_window(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """小精灵窗口位置与可见性；主窗口与悬浮窗共享同一份设置。"""
+    return sprite.window_state(conn)
+
+
+@app.put("/api/sprite/window")
+def save_sprite_window(payload: SpriteWindowPayload,
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return sprite.save_window_state(
+        conn, x=payload.x, y=payload.y, visible=payload.visible)
+
+
+@app.get("/api/sprite/recent")
+def sprite_recent(limit: int = 20,
+                  conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return sprite.recent(conn, limit=limit)
+
+
+@app.get("/api/libraries")
+def list_libraries(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """知识库列表：默认知识库、用户新建的知识库与历史资料（只读）。"""
+    return libraries.list_libraries(conn)
+
+
+@app.post("/api/libraries", status_code=201)
+def create_library(payload: LibraryNamePayload,
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return libraries.create_library(conn, payload.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.patch("/api/libraries/{library_id}")
+def rename_library(library_id: str, payload: LibraryNamePayload,
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return libraries.rename_library(conn, library_id, payload.name)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/libraries/{library_id}")
+def delete_library(library_id: str, request: Request,
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        result = libraries.delete_library(conn, library_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    manager = _watcher(request)
+    if manager is not None:
+        manager.unschedule(library_id)
+    return result
+
+
+@app.post("/api/libraries/{library_id}/files")
+def add_library_files(library_id: str, payload: LibraryFilesPayload,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """把选中文件复制保存到该知识库，并立即开始深度解析。"""
+    try:
+        return libraries.add_files(conn, library_id, payload.paths)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/libraries/{library_id}/import")
+def import_library_locations(library_id: str, payload: LibraryImportPayload,
+                             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """把收件箱里已收集的文件移入指定知识库（默认知识库则原地勾选）。"""
+    try:
+        return libraries.import_locations(conn, library_id, payload.location_ids)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/events")
 def list_events(limit: int = 20, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     rows = conn.execute(
@@ -1055,6 +1336,35 @@ def document_text(location_id: str = Query(min_length=1),
         raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/document/preview")
+def document_preview(location_id: str = Query(min_length=1),
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """办公文档的源文件预览：docx / xlsx / pptx 转成安全的静态 HTML。"""
+    try:
+        return preview.location_preview(conn, location_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/document/source")
+def document_source(location_id: str = Query(min_length=1),
+                    conn: sqlite3.Connection = Depends(get_conn)):
+    """原始文件预览：图片、PDF 与文本由前端按类型展示。"""
+    row = conn.execute(
+        "SELECT path, ext FROM asset_locations WHERE location_id = ?",
+        (location_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="文件不存在")
+    path = Path(row["path"])
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="文件不在磁盘上")
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return FileResponse(path, media_type=media_type, filename=path.name)
 
 
 @app.post("/api/jobs/{job_id}/retry")

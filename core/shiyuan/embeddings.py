@@ -862,7 +862,10 @@ def semantic_chunks(conn: sqlite3.Connection, text: str, *, source_id: str | Non
         "JOIN content_versions v ON v.version_id = c.version_id",
         "JOIN asset_locations l ON l.asset_id = c.asset_id",
         "JOIN sources s ON s.source_id = l.source_id",
+        "JOIN assets ast ON ast.asset_id = c.asset_id",
         "WHERE e.model = ? AND v.is_current = 1"
+        " AND l.selected = 1"
+        " AND (ast.superseded_by IS NULL OR ast.superseded_by = '')"
         " AND l.availability = 'AVAILABLE' AND s.state = 'active'",
     ]
     params: list = [settings["model"]]
@@ -949,7 +952,10 @@ def semantic_chunks(conn: sqlite3.Connection, text: str, *, source_id: str | Non
         "JOIN content_versions v ON v.version_id = c.version_id",
         "JOIN asset_locations l ON l.asset_id = c.asset_id",
         "JOIN sources s ON s.source_id = l.source_id",
+        "JOIN assets ast ON ast.asset_id = c.asset_id",
         f"WHERE c.chunk_id IN ({placeholders}) AND v.is_current = 1"
+        " AND l.selected = 1"
+        " AND (ast.superseded_by IS NULL OR ast.superseded_by = '')"
         " AND l.availability = 'AVAILABLE' AND s.state = 'active'",
     ]
     meta_params: list = [*ids]

@@ -110,7 +110,8 @@ def list_incomplete_sources(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 
 
 def add_source(conn: sqlite3.Connection, root: str | Path, label: str | None = None,
-               excludes: list[str] | None = None) -> sqlite3.Row:
+               excludes: list[str] | None = None, *, selection_mode: bool = False,
+               kind: str = "folder") -> sqlite3.Row:
     resolved = validate_root(root)
     existing = list_sources(conn)
     target = resolved.as_posix().lower()
@@ -123,13 +124,16 @@ def add_source(conn: sqlite3.Connection, root: str | Path, label: str | None = N
 
     source_id = new_id("src")
     conn.execute(
-        "INSERT INTO sources (source_id, root_uri, label, policy, excludes, state, health, created_at)"
-        " VALUES (?, ?, ?, 'readonly', ?, 'active', 'unknown', ?)",
+        "INSERT INTO sources (source_id, root_uri, label, policy, excludes, state, health,"
+        " selection_mode, kind, created_at)"
+        " VALUES (?, ?, ?, 'readonly', ?, 'active', 'unknown', ?, ?, ?)",
         (
             source_id,
             str(resolved),
             label or resolved.name or str(resolved),
             json.dumps(excludes or [], ensure_ascii=False),
+            1 if selection_mode else 0,
+            kind,
             now_iso(),
         ),
     )
@@ -200,7 +204,8 @@ def _merge_child_source(conn: sqlite3.Connection, child: sqlite3.Row,
 
 
 def add_source_merged(conn: sqlite3.Connection, root: str | Path, label: str | None = None,
-                      excludes: list[str] | None = None) -> dict:
+                      excludes: list[str] | None = None, *, selection_mode: bool = False,
+                      kind: str = "folder") -> dict:
     """新增数据源；若与现有目录存在包含关系，自动合并为上层目录。"""
     plan = plan_source_add(conn, root)
     if plan["kind"] in {"existing", "covered"}:
@@ -218,13 +223,16 @@ def add_source_merged(conn: sqlite3.Connection, root: str | Path, label: str | N
 
     source_id = new_id("src")
     conn.execute(
-        "INSERT INTO sources (source_id, root_uri, label, policy, excludes, state, health, created_at)"
-        " VALUES (?, ?, ?, 'readonly', ?, 'active', 'unknown', ?)",
+        "INSERT INTO sources (source_id, root_uri, label, policy, excludes, state, health,"
+        " selection_mode, kind, created_at)"
+        " VALUES (?, ?, ?, 'readonly', ?, 'active', 'unknown', ?, ?, ?)",
         (
             source_id,
             str(resolved),
             label or resolved.name or str(resolved),
             json.dumps(merged_excludes, ensure_ascii=False),
+            1 if selection_mode else 0,
+            kind,
             now_iso(),
         ),
     )
@@ -356,6 +364,8 @@ def drop_locations(conn: sqlite3.Connection, location_ids: list[str]) -> int:
             conn.execute("DELETE FROM project_assets WHERE asset_id = ?", (asset_id,))
             _purge_asset_derived(conn, asset_id)
             conn.execute("DELETE FROM content_versions WHERE asset_id = ?", (asset_id,))
+            conn.execute("DELETE FROM version_candidates WHERE asset_id = ?"
+                         " OR base_asset_id = ?", (asset_id, asset_id))
             conn.execute("DELETE FROM assets WHERE asset_id = ?", (asset_id,))
         _purge_empty_families(conn)
     return len(location_ids)
@@ -383,6 +393,8 @@ def remove_source(conn: sqlite3.Connection, source_id: str) -> dict[str, int]:
                 conn.execute("DELETE FROM project_assets WHERE asset_id = ?", (asset_id,))
                 _purge_asset_derived(conn, asset_id)
                 conn.execute("DELETE FROM content_versions WHERE asset_id = ?", (asset_id,))
+                conn.execute("DELETE FROM version_candidates WHERE asset_id = ?"
+                             " OR base_asset_id = ?", (asset_id, asset_id))
                 conn.execute("DELETE FROM assets WHERE asset_id = ?", (asset_id,))
         _purge_empty_families(conn)
         conn.execute("DELETE FROM source_scan_runs WHERE source_id = ?", (source_id,))
@@ -399,13 +411,23 @@ def source_stats(conn: sqlite3.Connection, source_id: str) -> dict:
         (source_id,),
     ).fetchall()
     counts = {row["availability"]: row["n"] for row in totals}
+    selected = conn.execute(
+        "SELECT COUNT(*) FROM asset_locations WHERE source_id = ? AND selected = 1"
+        " AND availability = 'AVAILABLE'", (source_id,)
+    ).fetchone()[0]
+    discovered = conn.execute(
+        "SELECT COUNT(*) FROM asset_locations WHERE source_id = ? AND selected = 0"
+        " AND availability = 'AVAILABLE'", (source_id,)
+    ).fetchone()[0]
     last_run = conn.execute(
         "SELECT * FROM source_scan_runs WHERE source_id = ? ORDER BY started_at DESC LIMIT 1",
         (source_id,),
     ).fetchone()
     return {
         "counts": counts,
-        "available": counts.get("AVAILABLE", 0),
+        "available": selected,
+        "selected": selected,
+        "discovered": discovered,
         "stale": counts.get("STALE", 0),
         "missing": counts.get("MISSING", 0),
         "offline": counts.get("OFFLINE", 0),
@@ -422,23 +444,52 @@ def list_locations(conn: sqlite3.Connection, source_id: str) -> list[sqlite3.Row
 
 
 def _new_version(conn: sqlite3.Connection, asset_id: str, content_hash: str,
-                 size: int, mtime_ns: int) -> str:
+                 size: int, mtime_ns: int, *, is_current: bool = True,
+                 state: str = "confirmed") -> str:
     version_id = new_id("ver")
+    if is_current:
+        conn.execute(
+            "UPDATE content_versions SET is_current = 0 WHERE asset_id = ? AND is_current = 1",
+            (asset_id,),
+        )
     conn.execute(
-        "UPDATE content_versions SET is_current = 0 WHERE asset_id = ? AND is_current = 1",
-        (asset_id,),
-    )
-    conn.execute(
-        "INSERT INTO content_versions (version_id, asset_id, hash, size, mtime_ns, observed_at, is_current)"
-        " VALUES (?, ?, ?, ?, ?, ?, 1)",
-        (version_id, asset_id, content_hash, size, mtime_ns, now_iso()),
+        "INSERT INTO content_versions (version_id, asset_id, hash, size, mtime_ns,"
+        " observed_at, is_current, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (version_id, asset_id, content_hash, size, mtime_ns, now_iso(),
+         1 if is_current else 0, state),
     )
     return version_id
 
 
+def _current_version(conn: sqlite3.Connection, asset_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT version_id, hash FROM content_versions"
+        " WHERE asset_id = ? AND is_current = 1 ORDER BY observed_at DESC LIMIT 1",
+        (asset_id,),
+    ).fetchone()
+
+
+def _record_overwrite_candidate(conn: sqlite3.Connection, *, source_id: str,
+                                asset_id: str, left_version_id: str,
+                                right_version_id: str) -> None:
+    stamp = now_iso()
+    conn.execute(
+        "INSERT INTO version_candidates (candidate_id, source_id, kind, asset_id,"
+        " base_asset_id, family_id, left_version_id, right_version_id, similarity,"
+        " reason, state, created_at, updated_at)"
+        " VALUES (?, ?, 'overwrite', ?, ?, NULL, ?, ?, 1.0, 'same_path_changed',"
+        " 'pending', ?, ?)"
+        " ON CONFLICT(source_id, kind, asset_id, left_version_id) DO UPDATE SET"
+        " right_version_id = excluded.right_version_id, state = 'pending',"
+        " error = NULL, updated_at = excluded.updated_at",
+        (new_id("vc"), source_id, asset_id, asset_id, left_version_id,
+         right_version_id, stamp, stamp),
+    )
+
+
 def insert_location(conn: sqlite3.Connection, *, source_id: str, path: str, rel_path: str,
                     native_file_id: str | None, size: int, mtime_ns: int, ext: str,
-                    content_hash: str) -> str:
+                    content_hash: str, selected: bool = True) -> str:
     asset_id = new_id("ast")
     location_id = new_id("loc")
     stamp = now_iso()
@@ -448,30 +499,182 @@ def insert_location(conn: sqlite3.Connection, *, source_id: str, path: str, rel_
     )
     conn.execute(
         "INSERT INTO asset_locations (location_id, asset_id, source_id, path, rel_path,"
-        " native_file_id, availability, size, mtime_ns, ext, first_seen_at, last_seen_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, ?, ?, ?, ?)",
+        " native_file_id, availability, size, mtime_ns, ext, selected, selected_at,"
+        " first_seen_at, last_seen_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, ?, ?, ?, ?, ?, ?)",
         (location_id, asset_id, source_id, path, rel_path, native_file_id,
-         size, mtime_ns, ext, stamp, stamp),
+         size, mtime_ns, ext, 1 if selected else 0, stamp if selected else None,
+         stamp, stamp),
     )
-    _new_version(conn, asset_id, content_hash, size, mtime_ns)
+    if selected:
+        _new_version(conn, asset_id, content_hash, size, mtime_ns,
+                     is_current=True, state="confirmed")
+    else:
+        # 未入库文件只保留观察版本，不参与解析；用户勾选后再激活。
+        _new_version(conn, asset_id, content_hash, size, mtime_ns,
+                     is_current=False, state="observed")
     return location_id
+
+
+def _purge_other_versions(conn: sqlite3.Connection, asset_id: str,
+                          keep_version_id: str) -> None:
+    """旧行为（非逐文件选择）下切换版本时清掉旧版本缓存，避免双份正文。
+
+    版本行本身保留（用于“发现过几个版本”），只删除不再参与检索的派生内容。
+    """
+    rows = conn.execute(
+        "SELECT version_id FROM content_versions WHERE asset_id = ? AND version_id != ?",
+        (asset_id, keep_version_id),
+    ).fetchall()
+    for row in rows:
+        version_id = row["version_id"]
+        conn.execute(
+            "DELETE FROM chunk_embeddings WHERE chunk_id IN"
+            " (SELECT chunk_id FROM chunks WHERE version_id = ?)", (version_id,)
+        )
+        conn.execute("DELETE FROM chunk_fts WHERE version_id = ?", (version_id,))
+        conn.execute("DELETE FROM chunks WHERE version_id = ?", (version_id,))
+        conn.execute("DELETE FROM document_sections WHERE version_id = ?", (version_id,))
+        conn.execute("DELETE FROM parse_artifacts WHERE version_id = ?", (version_id,))
+        conn.execute("DELETE FROM index_jobs WHERE version_id = ?", (version_id,))
 
 
 def update_location(conn: sqlite3.Connection, location: sqlite3.Row, *, path: str, rel_path: str,
                     native_file_id: str | None, size: int, mtime_ns: int, ext: str,
-                    content_hash: str) -> None:
+                    content_hash: str) -> dict:
     moved = path != location["path"]
+    selected = bool(location["selected"])
+    selected_at = location["selected_at"] if selected else None
     conn.execute(
         "UPDATE asset_locations SET path = ?, rel_path = ?, native_file_id = ?,"
-        " availability = 'AVAILABLE', size = ?, mtime_ns = ?, ext = ?, last_seen_at = ?"
+        " availability = 'AVAILABLE', size = ?, mtime_ns = ?, ext = ?,"
+        " selected = ?, selected_at = ?, last_seen_at = ?"
         " WHERE location_id = ?",
         (path, rel_path, native_file_id or location["native_file_id"], size, mtime_ns, ext,
-         now_iso(), location["location_id"]),
+         1 if selected else 0, selected_at, now_iso(), location["location_id"]),
     )
     if moved:
         log_event(conn, "location_moved", location["source_id"],
                   detail=f"{location['path']} -> {path}", outcome="ok")
-    _new_version(conn, location["asset_id"], content_hash, size, mtime_ns)
+
+    if not selected:
+        # 未入库文件：只更新观察版本，不生成待确认项。
+        conn.execute(
+            "DELETE FROM content_versions WHERE asset_id = ? AND is_current = 0"
+            " AND state = 'observed'",
+            (location["asset_id"],),
+        )
+        version_id = _new_version(conn, location["asset_id"], content_hash, size, mtime_ns,
+                                  is_current=False, state="observed")
+        return {"version_id": version_id, "kind": "observed", "previous": None}
+
+    current = _current_version(conn, location["asset_id"])
+    if current is None:
+        version_id = _new_version(conn, location["asset_id"], content_hash, size, mtime_ns,
+                                  is_current=True, state="confirmed")
+        return {"version_id": version_id, "kind": "adopted", "previous": None}
+    if current["hash"] == content_hash:
+        return {"version_id": current["version_id"], "kind": "unchanged", "previous": None}
+
+    source = conn.execute(
+        "SELECT selection_mode FROM sources WHERE source_id = ?",
+        (location["source_id"],),
+    ).fetchone()
+    selection_mode = bool(source["selection_mode"]) if source is not None else False
+    if not selection_mode:
+        # 旧行为：覆盖即替换当前版，不进入确认队列（升级后的老数据源保持原体验）。
+        version_id = _new_version(conn, location["asset_id"], content_hash, size, mtime_ns,
+                                  is_current=True, state="confirmed")
+        _purge_other_versions(conn, location["asset_id"], version_id)
+        return {"version_id": version_id, "kind": "adopted",
+                "previous": current["version_id"]}
+
+    # 已入库文件被覆盖：新版本先进入待确认，旧版本继续作为知识库当前版。
+    conn.execute(
+        "DELETE FROM content_versions WHERE asset_id = ? AND is_current = 0"
+        " AND state IN ('pending', 'preview', 'preview_ready', 'failed')",
+        (location["asset_id"],),
+    )
+    version_id = _new_version(conn, location["asset_id"], content_hash, size, mtime_ns,
+                              is_current=False, state="pending")
+    _record_overwrite_candidate(
+        conn, source_id=location["source_id"], asset_id=location["asset_id"],
+        left_version_id=current["version_id"], right_version_id=version_id,
+    )
+    return {"version_id": version_id, "kind": "pending",
+            "previous": current["version_id"]}
+
+
+def activate_version(conn: sqlite3.Connection, version_id: str,
+                     state: str = "confirmed") -> None:
+    """把某个内容版本设为知识库当前版；其余版本降为非当前，历史仍保留。"""
+    row = conn.execute(
+        "SELECT asset_id FROM content_versions WHERE version_id = ?", (version_id,)
+    ).fetchone()
+    if row is None:
+        raise KeyError(version_id)
+    conn.execute(
+        "UPDATE content_versions SET is_current = 0 WHERE asset_id = ? AND version_id != ?",
+        (row["asset_id"], version_id),
+    )
+    conn.execute(
+        "UPDATE content_versions SET is_current = 1, state = ? WHERE version_id = ?",
+        (state, version_id),
+    )
+
+
+def set_version_state(conn: sqlite3.Connection, version_id: str, state: str,
+                      error: str | None = None) -> None:
+    conn.execute(
+        "UPDATE content_versions SET state = ? WHERE version_id = ?", (state, version_id)
+    )
+    conn.execute(
+        "UPDATE version_candidates SET state = ?, error = ?, updated_at = ?"
+        " WHERE right_version_id = ? AND state NOT IN ('resolved',)",
+        (state, error, now_iso(), version_id),
+    )
+
+
+def set_locations_selected(conn: sqlite3.Connection, location_ids: list[str],
+                           selected: bool = True) -> dict:
+    """批量勾选/取消入库；勾选时激活观察版本并进入解析队列。"""
+    changed = 0
+    activated = 0
+    stamp = now_iso()
+    for location_id in location_ids:
+        row = conn.execute(
+            "SELECT location_id, asset_id FROM asset_locations WHERE location_id = ?",
+            (location_id,),
+        ).fetchone()
+        if row is None:
+            continue
+        conn.execute(
+            "UPDATE asset_locations SET selected = ?, selected_at = ? WHERE location_id = ?",
+            (1 if selected else 0, stamp if selected else None, location_id),
+        )
+        if selected:
+            current = _current_version(conn, row["asset_id"])
+            if current is None:
+                observed = conn.execute(
+                    "SELECT version_id FROM content_versions WHERE asset_id = ?"
+                    " ORDER BY observed_at DESC LIMIT 1", (row["asset_id"],)
+                ).fetchone()
+                if observed is not None:
+                    activate_version(conn, observed["version_id"], state="confirming")
+                    activated += 1
+            else:
+                conn.execute(
+                    "UPDATE content_versions SET state = 'confirmed' WHERE version_id = ?",
+                    (current["version_id"],),
+                )
+        changed += 1
+    return {"changed": changed, "activated": activated}
+
+
+def mark_superseded(conn: sqlite3.Connection, asset_id: str,
+                    superseded_by: str | None) -> None:
+    conn.execute("UPDATE assets SET superseded_by = ? WHERE asset_id = ?",
+                 (superseded_by, asset_id))
 
 
 def mark_missing(conn: sqlite3.Connection, location_ids: list[str]) -> int:

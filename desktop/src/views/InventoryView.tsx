@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatSize } from "../api";
 import type { ContentPolicy, InventoryFileTypes } from "../api";
 import Icon from "../Icon";
+import SelectFilesPanel from "./SelectFilesPanel";
 
 const POLICY_LABEL: Record<ContentPolicy, string> = {
   deep_parse: "深度解析",
@@ -21,6 +22,7 @@ export interface InventorySource {
   source_id: string;
   label: string;
   root_uri: string;
+  selection_mode?: boolean;
 }
 
 export default function InventoryView({
@@ -38,6 +40,7 @@ export default function InventoryView({
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const selectionMode = Boolean(source.selection_mode);
 
   const mounted = useRef(true);
   const booted = useRef(false);
@@ -158,16 +161,18 @@ export default function InventoryView({
             <Icon name="arrow-left" size={15} />
             返回数据源
           </button>
-          <div className="inventory-kicker">盘点与策略</div>
+          <div className="inventory-kicker">{selectionMode ? "盘点与入库" : "盘点与策略"}</div>
           <h2>{source.label}</h2>
           <p className="sub">
             {source.root_uri}
             <br />
-            该数据源的轻量盘点结果。扫描策略只对本数据源生效，不影响其他数据源。
+            {selectionMode
+              ? "先轻量盘点目录，再逐文件勾选入库；未勾选的文件只保留发现记录，不解析正文。"
+              : "该数据源的轻量盘点结果。扫描策略只对本数据源生效，不影响其他数据源。"}
           </p>
         </div>
         <div className="chip-row">
-          {data && (
+          {data && !selectionMode && (
             <span className={`chip ${data.confirmed ? "ok" : "warn"}`}>
               {data.confirmed ? "策略已保存" : "待确认策略"}
             </span>
@@ -195,25 +200,31 @@ export default function InventoryView({
 
       {data && (
         <>
-          <div className="inventory-summary">
-            <div>
-              <span>全部文件</span>
-              <strong>{totalFiles}</strong>
+          {!selectionMode && (
+            <div className="inventory-summary">
+              <div>
+                <span>全部文件</span>
+                <strong>{totalFiles}</strong>
+              </div>
+              <div>
+                <span>参与建库</span>
+                <strong>{includedFiles}</strong>
+              </div>
+              <div>
+                <span>跳过内容</span>
+                <strong>{excludedFiles}</strong>
+              </div>
+              <div>
+                <span>数据体积</span>
+                <strong>{formatSize(totalBytes)}</strong>
+              </div>
             </div>
-            <div>
-              <span>参与建库</span>
-              <strong>{includedFiles}</strong>
-            </div>
-            <div>
-              <span>跳过内容</span>
-              <strong>{excludedFiles}</strong>
-            </div>
-            <div>
-              <span>数据体积</span>
-              <strong>{formatSize(totalBytes)}</strong>
-            </div>
-          </div>
+          )}
 
+          <SelectFilesPanel sourceId={source.source_id} sourceLabel={source.label} />
+
+          {!selectionMode && (
+            <>
           <section className="panel inventory-panel">
             <div className="inventory-panel-head">
               <h3>选择要建库的类型</h3>
@@ -313,6 +324,8 @@ export default function InventoryView({
           </div>
 
           {note && <div className="notice">{note}</div>}
+            </>
+          )}
         </>
       )}
     </div>

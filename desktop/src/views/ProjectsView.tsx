@@ -17,7 +17,7 @@ const SCOPE_LABEL: Record<string, string> = {
   global: "全局",
 };
 
-export default function ProjectsView() {
+export default function ProjectsView({ embedded = false }: { embedded?: boolean }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Project | null>(null);
@@ -234,20 +234,32 @@ export default function ProjectsView() {
 
   return (
     <section className="view-section projects-view">
-      <div className="inventory-head">
-        <div>
-          <div className="inventory-kicker">项目知识空间</div>
-          <h2>项目</h2>
-          <p className="sub">
-            数据页录入的文件夹自动属于全局项目；子项目按需拉取资料。文件留在原位置，
-            同一份内容只解析一次，可被多个项目共享。每个项目可单独创建只读外部接口。
-          </p>
+      {embedded ? (
+        <div className="section-toolbar">
+          <span className="muted small-text">
+            文件夹录入后自动属于全局项目；子项目按需拉取资料。每个项目可单独创建只读外部接口。
+          </span>
+          <button className="primary small icon-label" onClick={() => setShowCreate((value) => !value)}>
+            <Icon name="plus" size={14} />
+            {showCreate ? "收起" : "新建项目"}
+          </button>
         </div>
-        <button className="primary small icon-label" onClick={() => setShowCreate((value) => !value)}>
-          <Icon name="plus" size={14} />
-          {showCreate ? "收起" : "新建项目"}
-        </button>
-      </div>
+      ) : (
+        <div className="inventory-head">
+          <div>
+            <div className="inventory-kicker">项目知识空间</div>
+            <h2>项目</h2>
+            <p className="sub">
+              「知识库 · 资料」录入的文件夹自动属于全局项目；子项目按需拉取资料。文件留在原位置，
+              同一份内容只解析一次，可被多个项目共享。每个项目可单独创建只读外部接口。
+            </p>
+          </div>
+          <button className="primary small icon-label" onClick={() => setShowCreate((value) => !value)}>
+            <Icon name="plus" size={14} />
+            {showCreate ? "收起" : "新建项目"}
+          </button>
+        </div>
+      )}
 
       {error && <div className="alert error">{error}</div>}
       {note && <div className="alert ok">{note}</div>}
@@ -355,7 +367,7 @@ export default function ProjectsView() {
                   {isGlobal ? (
                     <div className="project-policy-static">
                       <span>检索范围</span>
-                      <strong>全部资料（自动包含数据页所有文件夹）</strong>
+                      <strong>全部资料（自动包含资料页所有文件夹）</strong>
                     </div>
                   ) : (
                     <label>
@@ -390,7 +402,7 @@ export default function ProjectsView() {
                 </div>
                 {isGlobal ? (
                   <p className="muted small-text">
-                    数据页录入的文件夹会自动属于全局项目。这里只读展示；增加或撤销授权请到「数据」页。
+                    资料页录入的文件夹会自动属于全局项目。这里只读展示；增加或撤销授权请到「知识库 · 资料」。
                   </p>
                 ) : (
                   <div className="inline-field">
@@ -420,7 +432,7 @@ export default function ProjectsView() {
                   ))}
                   {(detail.sources ?? []).length === 0 && (
                     <li className="muted small-text">
-                      {isGlobal ? "数据页还没有授权文件夹。" : "还没有项目文件夹，可以从下方全局项目拉取。"}
+                      {isGlobal ? "资料页还没有授权文件夹。" : "还没有项目文件夹，可以从下方全局项目拉取。"}
                     </li>
                   )}
                 </ul>

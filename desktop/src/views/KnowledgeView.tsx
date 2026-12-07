@@ -19,7 +19,7 @@ function itemText(item: Record<string, unknown>): string {
   return "";
 }
 
-export default function KnowledgeView() {
+export default function KnowledgeView({ embedded = false }: { embedded?: boolean }) {
   const [page, setPage] = useState<KnowledgePage | null>(null);
   const [pack, setPack] = useState<KnowledgePack | null>(null);
   const [query, setQuery] = useState("");
@@ -95,12 +95,14 @@ export default function KnowledgeView() {
 
   return (
     <div className="view">
-      <header className="view-head view-head-stack">
-        <h1>知识库</h1>
-        <p className="muted">
-          浏览确定性知识页，或按问题取回知识包；每条结论都带可回溯的原子知识与原文证据。
-        </p>
-      </header>
+      {!embedded && (
+        <header className="view-head view-head-stack">
+          <h1>知识库</h1>
+          <p className="muted">
+            浏览确定性知识页，或按问题取回知识包；每条结论都带可回溯的原子知识与原文证据。
+          </p>
+        </header>
+      )}
 
       {settings ? (
         <section className="panel" aria-label="智能增强设置">

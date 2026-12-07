@@ -336,7 +336,7 @@ export default function ExternalView({
 
       <div className="notice">
         MCP 与 HTTP 都只读取「{projectName}」项目内已建库内容：不会扫描目录、不会修改原文件。
-        新文件仍需先在「数据」模块里完成扫描与策略建库。
+        新文件仍需先在「知识库 · 资料」里完成扫描与入库。
       </div>
     </section>
   );

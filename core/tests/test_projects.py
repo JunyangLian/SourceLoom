@@ -338,7 +338,7 @@ def test_migration_is_idempotent_and_backs_up(tmp_path):
     db.init_db(conn)
 
     assert conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == "4"
+        "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == str(db.SCHEMA_VERSION)
     assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 1
     assert conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'projects'"
@@ -370,7 +370,7 @@ def test_v3_to_v4_migration_keeps_data_and_adds_knowledge_tables(tmp_path):
     db.init_db(conn)
 
     assert conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == "4"
+        "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == str(db.SCHEMA_VERSION)
     assert conn.execute(
         "SELECT COUNT(*) FROM sources WHERE source_id = ?",
         (source["source_id"],)).fetchone()[0] == 1

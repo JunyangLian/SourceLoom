@@ -1,0 +1,128 @@
+"""知识库：新建、放入文件、重命名与删除。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from shiyuan import config, db, indexer, libraries, scanner, sprite
+
+
+def _open(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHIYUAN_HOME", str(tmp_path / "home"))
+    conn = db.connect(tmp_path / "libraries.db")
+    db.init_db(conn)
+    return conn
+
+
+def _write(root: Path, name: str, text: str) -> Path:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_create_add_rename_delete_library(tmp_path, monkeypatch):
+    conn = _open(tmp_path, monkeypatch)
+    monkeypatch.setattr(scanner, "scan_in_background", lambda *a, **k: True)
+
+    listing = libraries.list_libraries(conn)
+    default = next(item for item in listing["items"] if item["is_default"])
+    assert default["name"] == "默认知识库"
+
+    created = libraries.create_library(conn, "研究甲")
+    assert created["kind"] == "library"
+    assert created["file_count"] == 0
+    assert Path(created["path"]).is_dir()
+
+    source = _write(tmp_path / "src", "笔记.md", "样本量 42，质控后保留 40 例。" * 12)
+    result = libraries.add_files(conn, created["library_id"], [str(source)])
+    assert result["collected"] == 1
+    copied = Path(result["items"][0]["path"])
+    assert copied.exists()
+    assert copied.parent.parent == config.app_home() / "libraries"
+
+    indexer.index_pending(conn, created["library_id"], ignore_budget=True)
+    item = next(
+        entry for entry in libraries.list_libraries(conn)["items"]
+        if entry["library_id"] == created["library_id"]
+    )
+    assert item["file_count"] == 1
+    assert item["char_count"] > 0
+
+    renamed = libraries.rename_library(conn, created["library_id"], "研究乙")
+    assert renamed["name"] == "研究乙"
+    with pytest.raises(ValueError):
+        libraries.create_library(conn, "研究乙")
+
+    libraries.delete_library(conn, created["library_id"])
+    assert not Path(created["path"]).exists()
+    assert all(
+        entry["library_id"] != created["library_id"]
+        for entry in libraries.list_libraries(conn)["items"]
+    )
+    with pytest.raises(ValueError):
+        libraries.delete_library(conn, default["library_id"])
+    conn.close()
+
+
+def test_delete_library_refuses_path_outside_management(tmp_path, monkeypatch):
+    """root_uri 被改写时不能递归删除拾源管理目录之外的东西。"""
+    conn = _open(tmp_path, monkeypatch)
+    created = libraries.create_library(conn, "研究丙")
+    outside = tmp_path / "重要资料"
+    outside.mkdir()
+    (outside / "原始数据.txt").write_text("不要删我", encoding="utf-8")
+    conn.execute(
+        "UPDATE sources SET root_uri = ? WHERE source_id = ?",
+        (str(outside), created["library_id"]),
+    )
+    conn.commit()
+
+    with pytest.raises(ValueError):
+        libraries.delete_library(conn, created["library_id"])
+    assert (outside / "原始数据.txt").exists()
+    conn.close()
+
+
+def test_import_inbox_file_into_library(tmp_path, monkeypatch):
+    conn = _open(tmp_path, monkeypatch)
+    monkeypatch.setattr(scanner, "scan_in_background", lambda *a, **k: True)
+
+    source = _write(tmp_path / "src", "收件.md", "样本量 66，质控后保留 60 例。" * 10)
+    collected = sprite.collect(conn, [str(source)])
+    location_id = collected["items"][0]["location_id"]
+    inbox_path = collected["items"][0]["inbox_path"]
+    assert Path(inbox_path).exists()
+
+    created = libraries.create_library(conn, "研究丙")
+    result = libraries.import_locations(conn, created["library_id"], [location_id])
+    assert result["moved"] == 1
+
+    row = conn.execute(
+        "SELECT source_id, path, selected, availability FROM asset_locations"
+        " WHERE location_id = ?", (location_id,),
+    ).fetchone()
+    assert row["source_id"] == created["library_id"]
+    assert row["selected"] == 1
+    assert row["availability"] == "AVAILABLE"
+    assert Path(row["path"]).exists()
+    assert Path(row["path"]).parent == Path(created["path"])
+    assert not Path(inbox_path).exists()
+
+    listing = libraries.list_libraries(conn)["items"]
+    item = next(entry for entry in listing
+                if entry["library_id"] == created["library_id"])
+    assert item["file_count"] == 1
+
+    default = next(entry for entry in listing if entry["is_default"])
+    again = sprite.collect(conn, [str(source)])
+    inbox_location = again["items"][0]["location_id"]
+    libraries.import_locations(conn, default["library_id"], [inbox_location])
+    selected = conn.execute(
+        "SELECT selected FROM asset_locations WHERE location_id = ?",
+        (inbox_location,),
+    ).fetchone()["selected"]
+    assert selected == 1
+    conn.close()

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-from shiyuan import db, extractors, indexer, scanner, search, store
+from shiyuan import db, extractors, indexer, preview, scanner, search, store
 
 
 @pytest.fixture()
@@ -578,3 +578,103 @@ def test_locked_file_is_retried_on_next_round(conn, tmp_path, monkeypatch):
     monkeypatch.setattr(extractors, "extract", original)
     again = indexer.index_pending(conn, source["source_id"])
     assert again["indexed"] == 1
+
+
+def _location_id(conn, name: str) -> str:
+    row = conn.execute(
+        "SELECT location_id FROM asset_locations WHERE path LIKE ?", (f"%{name}",),
+    ).fetchone()
+    assert row is not None
+    return row["location_id"]
+
+
+def test_document_preview_renders_docx_xlsx_pptx(conn, tmp_path):
+    import docx
+    import openpyxl
+    from PIL import Image
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    root = tmp_path / "办公"
+    root.mkdir()
+    dot = root / "dot.png"
+    Image.new("RGB", (4, 4), "red").save(dot)
+
+    document = docx.Document()
+    document.add_heading("项目报告", level=1)
+    paragraph = document.add_paragraph("结果：")
+    paragraph.add_run("<5 & >3").bold = True
+    table = document.add_table(rows=1, cols=2)
+    table.rows[0].cells[0].text = "样本"
+    table.rows[0].cells[1].text = "42"
+    document.add_picture(str(dot))
+    document.add_paragraph("图片后的文字")
+    document.save(str(root / "报告.docx"))
+
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "数据表"
+    sheet["A1"] = "样本量"
+    sheet["B1"] = 42
+    sheet["B2"] = 8
+    sheet["A2"] = "<脚本>"
+    # openpyxl 保存的公式没有缓存值，预览应回退显示公式原文。
+    sheet["A3"] = "=SUM(B1:B2)"
+    workbook.save(root / "数据.xlsx")
+
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(1))
+    box.text_frame.text = "第一页内容"
+    slide.shapes.add_picture(str(dot), Inches(1), Inches(2))
+    presentation.save(root / "汇报.pptx")
+
+    (root / "普通.txt").write_text("hello", encoding="utf-8")
+    _scan_and_index(conn, root)
+
+    docx_preview = preview.location_preview(conn, _location_id(conn, "报告.docx"))
+    assert docx_preview["kind"] == "office"
+    assert "<h1>项目报告</h1>" in docx_preview["html"]
+    assert "<strong>&lt;5 &amp; &gt;3</strong>" in docx_preview["html"]
+    assert "<td>样本</td>" in docx_preview["html"]
+    assert "<img src=\"data:image/png;base64," in docx_preview["html"]
+    assert "图片后的文字" in docx_preview["html"]
+
+    xlsx_preview = preview.location_preview(conn, _location_id(conn, "数据.xlsx"))
+    assert "数据表" in xlsx_preview["html"]
+    assert "<td>42</td>" in xlsx_preview["html"]
+    assert "&lt;脚本&gt;" in xlsx_preview["html"]
+    assert "=SUM(B1:B2)" in xlsx_preview["html"]
+
+    pptx_preview = preview.location_preview(conn, _location_id(conn, "汇报.pptx"))
+    assert "第 1 页" in pptx_preview["html"]
+    assert "第一页内容" in pptx_preview["html"]
+    assert "<img src=\"data:image/png;base64," in pptx_preview["html"]
+
+    text_preview = preview.location_preview(conn, _location_id(conn, "普通.txt"))
+    assert text_preview["kind"] == "text"
+    assert '<pre class="office-text">hello</pre>' in text_preview["html"]
+
+    # 图片等二进制格式仍不走网页预览。
+    with pytest.raises(ValueError):
+        preview.location_preview(conn, _location_id(conn, "dot.png"))
+
+
+def test_text_preview_falls_back_to_disk(conn, tmp_path):
+    """收件箱里还没扫描的纯文本也要能直接预览正文。"""
+    root = tmp_path / "资料"
+    root.mkdir()
+    (root / "笔记.md").write_text("# 标题\n还没有解析的正文\n", encoding="utf-8")
+    source = store.add_source(conn, root)
+    scanner.scan_source(conn, source["source_id"])
+    row = conn.execute("SELECT location_id FROM asset_locations").fetchone()
+
+    result = indexer.location_text(conn, row["location_id"])
+    assert "还没有解析的正文" in result["text"]
+    assert result["ext"] == "md"
+    assert result["truncated"] is False
+
+
+def test_document_preview_api_rejects_missing_location(client):
+    response = client.get("/api/document/preview", params={"location_id": "missing"})
+    assert response.status_code == 404

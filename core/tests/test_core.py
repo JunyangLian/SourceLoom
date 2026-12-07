@@ -608,6 +608,8 @@ def test_app_home_prefers_override(tmp_path, monkeypatch):
 def test_app_home_follows_install_dir_when_frozen(tmp_path, monkeypatch):
     """安装版把数据写在 <安装根>\\data，跟随安装位置而不是固定到 LOCALAPPDATA。"""
     monkeypatch.delenv("SHIYUAN_HOME", raising=False)
+    # 固定引导目录也要隔离，否则真实机器上的 data-location.txt 会干扰断言。
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     install = tmp_path / "SourceLoom"
     exe = install / "binaries" / "shiyuan-core" / "shiyuan-core.exe"
     exe.parent.mkdir(parents=True)

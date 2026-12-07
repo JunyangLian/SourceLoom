@@ -251,7 +251,7 @@ def _load_assets(conn: sqlite3.Connection) -> list[dict]:
     locations: dict[str, sqlite3.Row] = {}
     for row in conn.execute(
         "SELECT * FROM asset_locations WHERE availability = 'AVAILABLE'"
-        " ORDER BY asset_id, path"
+        " AND selected = 1 ORDER BY asset_id, path"
     ):
         locations.setdefault(row["asset_id"], row)
 
@@ -590,8 +590,10 @@ def _family_records(conn: sqlite3.Connection, family_id: str | None = None) -> l
         " FROM document_family_members m"
         " JOIN document_families f ON f.family_id = m.family_id"
         " LEFT JOIN asset_locations l ON l.asset_id = m.asset_id"
+        "  AND l.selected = 1"
         "  AND l.location_id = (SELECT l2.location_id FROM asset_locations l2"
         "   WHERE l2.asset_id = m.asset_id AND l2.availability = 'AVAILABLE'"
+        "   AND l2.selected = 1"
         "   ORDER BY l2.path LIMIT 1)"
     )
     params: list = []
@@ -740,7 +742,11 @@ def family_map(conn: sqlite3.Connection) -> dict[str, dict]:
     sizes = {
         row["family_id"]: row["n"]
         for row in conn.execute(
-            "SELECT family_id, COUNT(*) AS n FROM document_family_members GROUP BY family_id"
+            "SELECT m.family_id, COUNT(DISTINCT m.asset_id) AS n"
+            " FROM document_family_members m"
+            " JOIN asset_locations l ON l.asset_id = m.asset_id"
+            "  AND l.selected = 1 AND l.availability = 'AVAILABLE'"
+            " GROUP BY m.family_id"
         )
     }
     records = _family_records(conn)

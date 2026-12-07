@@ -638,9 +638,11 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
         marks = ",".join("?" for _ in missing)
         location_ids = [
             row["location_id"] for row in conn.execute(
-                f"SELECT MIN(location_id) AS location_id FROM asset_locations"
-                f" WHERE asset_id IN ({marks}) AND availability = 'AVAILABLE'"
-                " GROUP BY asset_id", missing)
+                f"SELECT MIN(l.location_id) AS location_id FROM asset_locations l"
+                f" JOIN assets a ON a.asset_id = l.asset_id"
+                f" WHERE l.asset_id IN ({marks}) AND l.availability = 'AVAILABLE'"
+                " AND l.selected = 1 AND a.superseded_by IS NULL"
+                " GROUP BY l.asset_id", missing)
         ]
         ext_filter = ext.lower().lstrip(".") if ext else None
         for row in _fetch_locations(conn, location_ids).values():
@@ -926,7 +928,7 @@ def index_freshness(conn: sqlite3.Connection,
         "SELECT l.source_id, COUNT(*) AS n FROM asset_locations l"
         " JOIN content_versions v ON v.asset_id = l.asset_id AND v.is_current = 1"
         + project_join +
-        " WHERE l.availability = 'AVAILABLE' AND l.mtime_ns > v.mtime_ns"
+        " WHERE l.availability = 'AVAILABLE' AND l.selected = 1 AND l.mtime_ns > v.mtime_ns"
         " GROUP BY l.source_id", params).fetchall()
     stale_by_source = {row["source_id"]: int(row["n"]) for row in stale_rows}
 
@@ -1002,20 +1004,23 @@ def stats(conn: sqlite3.Connection, project_id: str | None = None) -> dict:
     availability = {
         row["availability"]: row["n"]
         for row in conn.execute(
-            "SELECT availability, COUNT(*) AS n FROM asset_locations GROUP BY availability"
+            "SELECT availability, COUNT(*) AS n FROM asset_locations"
+            " WHERE selected = 1 GROUP BY availability"
         )
     }
     by_ext = [
         {"ext": row["ext"], "count": row["n"]}
         for row in conn.execute(
             "SELECT ext, COUNT(*) AS n FROM asset_locations"
-            " WHERE availability = 'AVAILABLE' GROUP BY ext ORDER BY n DESC LIMIT 8"
+            " WHERE availability = 'AVAILABLE' AND selected = 1"
+            " GROUP BY ext ORDER BY n DESC LIMIT 8"
         )
     ]
     sources = []
     for row in conn.execute(
         "SELECT s.*, (SELECT COUNT(*) FROM asset_locations l"
-        "  WHERE l.source_id = s.source_id AND l.availability = 'AVAILABLE') AS available,"
+        "  WHERE l.source_id = s.source_id AND l.availability = 'AVAILABLE'"
+        "  AND l.selected = 1) AS available,"
         " (SELECT COUNT(*) FROM asset_locations l"
         "  WHERE l.source_id = s.source_id AND l.availability = 'STALE') AS stale"
         " FROM sources s ORDER BY s.created_at"

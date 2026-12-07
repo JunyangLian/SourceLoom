@@ -17,6 +17,8 @@ export interface ScanRun {
 export interface SourceStats {
   counts: Record<string, number>;
   available: number;
+  selected?: number;
+  discovered?: number;
   stale: number;
   missing: number;
   offline: number;
@@ -42,9 +44,113 @@ export interface Source {
   last_scan_at: string | null;
   l0_completed_at: string | null;
   excludes: string;
+  selection_mode?: boolean;
+  kind?: string;
   stats: SourceStats;
   parse: SourceParseProgress;
   scanning: boolean;
+}
+
+export interface InventoryFile {
+  location_id: string;
+  asset_id: string;
+  name: string;
+  path: string;
+  rel_path: string;
+  ext: string;
+  size: number;
+  mtime: string | null;
+  selected: boolean;
+  selected_at: string | null;
+  first_seen_at: string | null;
+  status: "discovered" | "queued" | "ingested" | "failed";
+  version_id: string | null;
+  version_state: string | null;
+  chars: number;
+  message: string | null;
+}
+
+export interface InventoryFiles {
+  items: InventoryFile[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface InventoryFacets {
+  exts: { ext: string; count: number }[];
+  dirs: { dir: string; count: number }[];
+  summary: { total: number; selected: number; discovered: number };
+}
+
+export interface VersionSide {
+  asset_id: string;
+  location_id: string | null;
+  name: string | null;
+  path: string | null;
+  date: string | null;
+  size: number;
+  version_id: string | null;
+  is_current: boolean;
+  version_state: string | null;
+  selected: boolean;
+  parse_state: string | null;
+  chars: number;
+}
+
+export interface VersionCandidate {
+  candidate_id: string;
+  source_id: string;
+  kind: "overwrite" | "similar";
+  state: string;
+  resolution: string | null;
+  similarity: number | null;
+  reason: string | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+  left: VersionSide;
+  right: VersionSide;
+  latest_disk: VersionSide;
+  kb_current: VersionSide;
+  has_preview: boolean;
+  diff?: VersionDiff;
+}
+
+export interface VersionDiff {
+  available: boolean;
+  reason?: string;
+  summary?: {
+    left_chunks: number;
+    right_chunks: number;
+    shared: number;
+    removed: number;
+    added: number;
+    modified: number;
+  };
+  added?: { chunk_id: string; page: number | null; text: string }[];
+  removed?: { chunk_id: string; page: number | null; text: string }[];
+  modified?: {
+    similarity: number;
+    left: { chunk_id: string; page: number | null; text: string };
+    right: { chunk_id: string; page: number | null; text: string };
+  }[];
+}
+
+export interface SpriteRecentItem {
+  location_id: string;
+  asset_id: string;
+  name: string;
+  path: string;
+  ext: string;
+  size: number;
+  status: "pending" | "processing" | "searchable" | "failed";
+  selected?: boolean;
+  message: string | null;
+  chars: number;
+  snippet: string;
+  collected_at: string;
+  version_id: string | null;
 }
 
 export interface SearchItem {
@@ -699,6 +805,7 @@ export interface EmbeddingSettings {
   top_k: number;
   has_key: boolean;
   last_error: string | null;
+  api_key?: string;
 }
 
 export interface QuerySettings {
@@ -719,6 +826,18 @@ export interface OcrSettings {
   engines: OcrEngineInfo[];
 }
 
+export interface StorageInfo {
+  data_dir: string;
+  default_dir: string;
+  source: "default" | "custom" | "env";
+  env_home: string | null;
+  pointer: string;
+  packaged: boolean;
+  size_bytes: number;
+  restart_required?: boolean;
+  copied_entries?: number;
+}
+
 export interface MaintenanceEvent {
   event_id: number;
   type: string;
@@ -726,6 +845,39 @@ export interface MaintenanceEvent {
   detail: string | null;
   outcome: string | null;
   timestamp: string;
+}
+
+export interface DuplicateFile {
+  location_id: string;
+  asset_id: string;
+  name: string;
+  path: string;
+  ext: string;
+  size: number;
+  date: string | null;
+  chars: number;
+  source_label: string;
+  managed: boolean;
+}
+
+export interface DuplicateGroup {
+  signature: string;
+  similarity: number;
+  reason: "identical" | "similar";
+  items: DuplicateFile[];
+}
+
+export interface KnowledgeLibrary {
+  library_id: string;
+  name: string;
+  kind: "library" | "inbox" | "legacy";
+  path: string;
+  is_default: boolean;
+  can_add: boolean;
+  can_delete: boolean;
+  file_count: number;
+  char_count: number;
+  updated_at: string | null;
 }
 
 export interface DocumentFamilySummary {
@@ -864,20 +1016,69 @@ async function readApiToken(): Promise<string> {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
+const REQUEST_TIMEOUT_MS = 30_000;
+// 文档预览/正文可能要读取大文件，给更宽的超时，但不允许无限挂起。
+const DOCUMENT_TIMEOUT_MS = 60_000;
+
+function timeoutFor(path: string): number {
+  return path.startsWith("/api/document/") ? DOCUMENT_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  path: string,
+): Promise<Response> {
+  const signal = init.signal ?? AbortSignal.timeout(timeoutFor(path));
+  try {
+    return await fetch(url, { ...init, signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("请求超时，请稍后再试");
+    }
+    throw err;
+  }
+}
+
+async function requestBlob(path: string, retry = true): Promise<Blob> {
   const token = await readApiToken();
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...(init?.headers ?? {}),
+  const response = await fetchWithTimeout(
+    `${API_BASE}${path}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+    path,
+  );
+  if (response.status === 401 && retry) {
+    apiToken = null;
+    return requestBlob(path, false);
+  }
+  if (!response.ok) {
+    throw new Error(`${response.status} ${response.statusText}`);
+  }
+  return response.blob();
+}
+
+// 各视图有自己的轮询定时器；同一路径上一轮还没返回时复用同一个请求，
+// 避免核心变慢时 pending 请求越堆越多（配合超时一起兜底）。
+const inflightReads = new Map<string, Promise<unknown>>();
+
+async function requestOnce<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
+  const token = await readApiToken();
+  const response = await fetchWithTimeout(
+    `${API_BASE}${path}`,
+    {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        ...(init?.headers ?? {}),
+      },
     },
-  });
+    path,
+  );
   if (response.status === 401 && retry) {
     // 核心重启后令牌会变；清缓存并重取一次。
     apiToken = null;
-    return request<T>(path, init, false);
+    return requestOnce<T>(path, init, false);
   }
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
@@ -892,6 +1093,21 @@ async function request<T>(path: string, init?: RequestInit, retry = true): Promi
   return (await response.json()) as T;
 }
 
+// 只读请求（GET）合并同一路径的在途调用；带自定义 signal 或写操作保持原样。
+function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (method !== "GET" || init?.signal) {
+    return requestOnce<T>(path, init, retry);
+  }
+  const pending = inflightReads.get(path) as Promise<T> | undefined;
+  if (pending) return pending;
+  const task = requestOnce<T>(path, init, retry).finally(() => {
+    inflightReads.delete(path);
+  });
+  inflightReads.set(path, task);
+  return task;
+}
+
 export const api = {
   health: () => request<{ status: string; version: string; db: string }>("/api/health"),
   sources: () => request<{ items: Source[] }>("/api/sources"),
@@ -903,7 +1119,7 @@ export const api = {
       created: boolean;
       covered_by: string | null;
       merged: { source_id: string; label: string; root_uri: string }[];
-    }>("/api/sources", { method: "POST", body: JSON.stringify({ root }) }),
+    }>("/api/sources?selection_mode=1", { method: "POST", body: JSON.stringify({ root }) }),
   scan: (id: string) => request<{ state: string }>(`/api/sources/${id}/scan`, { method: "POST" }),
   ocr: (id: string) =>
     request<{ state: string; pending: number }>(`/api/sources/${id}/ocr`, { method: "POST" }),
@@ -1068,6 +1284,12 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+  storageInfo: () => request<StorageInfo>("/api/settings/storage"),
+  setStorageLocation: (path: string) =>
+    request<StorageInfo>("/api/settings/storage", {
+      method: "PUT",
+      body: JSON.stringify({ path }),
+    }),
   updatesOverview: () => request<UpdateOverview>("/api/updates/overview"),
   checkUpdates: () =>
     request<{ started: string[] }>("/api/updates/check", { method: "POST" }),
@@ -1118,6 +1340,162 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ source_id: sourceId, policies }),
     }),
+  inventoryFiles: (
+    sourceId: string,
+    options: { q?: string; ext?: string; subdir?: string; selected?: string;
+      limit?: number; offset?: number } = {},
+  ) => {
+    const params = new URLSearchParams({
+      source_id: sourceId,
+      limit: String(options.limit ?? 200),
+      offset: String(options.offset ?? 0),
+    });
+    if (options.q) params.set("q", options.q);
+    if (options.ext) params.set("ext", options.ext);
+    if (options.subdir) params.set("subdir", options.subdir);
+    if (options.selected) params.set("selected", options.selected);
+    return request<InventoryFiles>(`/api/inventory/files?${params.toString()}`);
+  },
+  inventoryFacets: (sourceId: string) =>
+    request<InventoryFacets>(
+      `/api/inventory/files/facets?source_id=${encodeURIComponent(sourceId)}`,
+    ),
+  selectFiles: (sourceId: string, locationIds: string[], selected: boolean) =>
+    request<{ changed: number; activated: number; started: boolean }>(
+      "/api/inventory/select",
+      {
+        method: "POST",
+        body: JSON.stringify({ source_id: sourceId, location_ids: locationIds, selected }),
+      },
+    ),
+  versionCandidates: (state = "active") =>
+    request<{ items: VersionCandidate[]; counts: Record<string, number> }>(
+      `/api/versions/candidates?state=${encodeURIComponent(state)}`,
+    ),
+  duplicates: (limit = 50, offset = 0) =>
+    request<{ items: DuplicateGroup[]; count: number; threshold: number }>(
+      `/api/duplicates?limit=${limit}&offset=${offset}`,
+    ),
+  decideDuplicates: (
+    signature: string,
+    decision: "keep_all" | "keep_one",
+    keepAssetId?: string,
+  ) =>
+    request<{
+      signature: string;
+      decision: string;
+      keep_asset_id: string;
+      removed: number;
+      deleted_files: number;
+    }>("/api/duplicates/decide", {
+      method: "POST",
+      body: JSON.stringify({
+        signature,
+        decision,
+        ...(keepAssetId ? { keep_asset_id: keepAssetId } : {}),
+      }),
+    }),
+  versionCandidate: (candidateId: string) =>
+    request<VersionCandidate>(
+      `/api/versions/candidates/${encodeURIComponent(candidateId)}`,
+    ),
+  versionAction: (candidateId: string, action: "current" | "independent" | "later") =>
+    request<{ state: string; needs_parse?: boolean; message?: string }>(
+      `/api/versions/candidates/${encodeURIComponent(candidateId)}/action`,
+      { method: "POST", body: JSON.stringify({ action }) },
+    ),
+  assetVersions: (assetId: string) =>
+    request<{
+      asset_id: string;
+      superseded_by: string | null;
+      path: string | null;
+      versions: {
+        version_id: string; date: string; size: number; is_current: boolean;
+        state: string; parse_state: string | null; chars: number;
+      }[];
+    }>(`/api/assets/${encodeURIComponent(assetId)}/versions`),
+  versionText: (versionId: string) =>
+    request<{ version_id: string; text: string }>(
+      `/api/document/version-text?version_id=${encodeURIComponent(versionId)}`,
+    ),
+  libraries: () =>
+    request<{ items: KnowledgeLibrary[]; count: number }>("/api/libraries"),
+  createLibrary: (name: string) =>
+    request<KnowledgeLibrary>("/api/libraries", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  renameLibrary: (libraryId: string, name: string) =>
+    request<KnowledgeLibrary>(`/api/libraries/${encodeURIComponent(libraryId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  deleteLibrary: (libraryId: string) =>
+    request<{ library_id: string; assets_cleared: number }>(
+      `/api/libraries/${encodeURIComponent(libraryId)}`,
+      { method: "DELETE" },
+    ),
+  addLibraryFiles: (libraryId: string, paths: string[]) =>
+    request<{
+      library_id: string;
+      collected: number;
+      started: boolean;
+      items: {
+        name: string; source_path: string; path?: string;
+        status: string; message: string; location_id?: string | null;
+      }[];
+    }>(`/api/libraries/${encodeURIComponent(libraryId)}/files`, {
+      method: "POST",
+      body: JSON.stringify({ paths }),
+    }),
+  importLibraryLocations: (libraryId: string, locationIds: string[]) =>
+    request<{
+      library_id: string;
+      library_name: string;
+      moved: number;
+      skipped?: number;
+      started: boolean;
+    }>(`/api/libraries/${encodeURIComponent(libraryId)}/import`, {
+      method: "POST",
+      body: JSON.stringify({ location_ids: locationIds }),
+    }),
+  spriteCollect: (paths: string[]) =>
+    request<{
+      source_id: string;
+      inbox: string;
+      collected: number;
+      items: {
+        name: string; source_path: string; inbox_path?: string;
+        status: string; message: string; location_id?: string;
+      }[];
+    }>("/api/sprite/collect", {
+      method: "POST",
+      body: JSON.stringify({ paths }),
+    }),
+  spritePaste: () =>
+    request<{
+      kind: "text" | "image" | "files";
+      source_id: string;
+      inbox: string;
+      collected: number;
+      items: {
+        name: string; source_path: string; inbox_path?: string;
+        status: string; message: string; location_id?: string | null;
+      }[];
+    }>("/api/sprite/paste", { method: "POST" }),
+  spriteRecent: (limit = 12) =>
+    request<{ items: SpriteRecentItem[]; inbox: string }>(
+      `/api/sprite/recent?limit=${limit}`,
+    ),
+  spriteWindow: () =>
+    request<{ x: number | null; y: number | null; visible: boolean }>(
+      "/api/sprite/window",
+    ),
+  saveSpriteWindow: (payload: { x?: number; y?: number; visible?: boolean }) =>
+    request<{ x: number | null; y: number | null; visible: boolean }>(
+      "/api/sprite/window",
+      { method: "PUT", body: JSON.stringify(payload) },
+    ),
   sourceParseResults: (
     sourceId: string,
     options: { status?: string; limit?: number; offset?: number } = {},
@@ -1138,6 +1516,14 @@ export const api = {
     });
     return request<DocumentText>(`/api/document/text?${params.toString()}`);
   },
+  documentSourceBlob: (locationId: string) =>
+    requestBlob(
+      `/api/document/source?location_id=${encodeURIComponent(locationId)}`,
+    ),
+  documentPreview: (locationId: string) =>
+    request<{ kind: string; ext: string; html: string }>(
+      `/api/document/preview?location_id=${encodeURIComponent(locationId)}`,
+    ),
   externalClients: (projectId?: string) =>
     request<{ items: ExternalClient[] }>(
       `/api/external/clients${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`,

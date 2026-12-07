@@ -28,13 +28,27 @@ fn core_executable(app: &tauri::AppHandle) -> Option<PathBuf> {
     candidate.exists().then_some(candidate)
 }
 
+/// 读取设置页保存的数据目录指针；固定放在 %LOCALAPPDATA%\ShiyuanData\data-location.txt。
+/// 目录不存在（例如外接盘未接回）时视为未设置，回退到默认位置。
+fn custom_data_dir() -> Option<PathBuf> {
+    let local = std::env::var("LOCALAPPDATA").ok()?;
+    let raw = std::fs::read_to_string(
+        PathBuf::from(local).join("ShiyuanData").join("data-location.txt"),
+    )
+    .ok()?;
+    let path = PathBuf::from(raw.trim_start_matches('\u{feff}').trim());
+    path.is_dir().then_some(path)
+}
+
 /// 读取核心启动时写入的进程级访问令牌，交给前端放进 Authorization 头。
 /// 数据目录规则与核心 config.app_home() 保持一致：
-/// SHIYUAN_HOME > 安装目录 data\（release）> %LOCALAPPDATA%\ShiyuanData（源码调试）。
+/// SHIYUAN_HOME > 设置页指针 > 安装目录 data\（release）> %LOCALAPPDATA%\ShiyuanData（源码调试）。
 #[tauri::command]
 fn api_token(app: tauri::AppHandle) -> Result<String, String> {
     let base = if let Ok(home) = std::env::var("SHIYUAN_HOME") {
         PathBuf::from(home)
+    } else if let Some(custom) = custom_data_dir() {
+        custom
     } else if !cfg!(debug_assertions) {
         app.path()
             .resource_dir()

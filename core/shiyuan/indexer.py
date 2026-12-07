@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import (budget, db, derived, extractors, ingest, inventory, knowledge,
-               knowledge_atoms, ocr, store, shortwords)
+               knowledge_atoms, ocr, preview, store, shortwords)
 from . import sections as section_index
 
 # 解析器与切块策略的版本签名；改动提取逻辑或分块参数时必须同步升级。
@@ -108,17 +108,14 @@ def chunk_sections(sections) -> list[Chunk]:
     return chunks
 
 
-def _purge_old_versions(conn: sqlite3.Connection, asset_id: str, keep_version: str) -> None:
-    rows = conn.execute(
-        "SELECT version_id FROM content_versions WHERE asset_id = ? AND version_id != ?",
-        (asset_id, keep_version),
-    ).fetchall()
-    for row in rows:
-        version_id = row["version_id"]
-        conn.execute("DELETE FROM chunk_fts WHERE version_id = ?", (version_id,))
-        conn.execute("DELETE FROM chunks WHERE version_id = ?", (version_id,))
-        conn.execute("DELETE FROM parse_artifacts WHERE version_id = ?", (version_id,))
-        section_index.purge_version(conn, version_id)
+def _notify_versioning(conn: sqlite3.Connection, version_id: str, state: str,
+                       stage: str = "l1") -> None:
+    """解析结束后的版本确认回调：成功才切换当前版，失败保留旧版。"""
+    try:
+        from . import versioning
+        versioning.on_version_indexed(conn, version_id, state, stage)
+    except Exception:  # noqa: BLE001 - 回调失败不能破坏解析结果
+        pass
 
 
 def _write_artifact(conn: sqlite3.Connection, row: sqlite3.Row, *, state: str, quality: str,
@@ -247,12 +244,12 @@ def index_version(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
         else:
             state, quality, message = "failed", "empty", str(exc)[:400]
 
-    _purge_old_versions(conn, row["asset_id"], row["version_id"])
     _write_artifact(conn, row, state=state, quality=quality, sections=sections,
                     message=message, chunks=chunks,
                     page_count=page_count, text_pages=text_pages,
                     image_count=image_count)
     _job_update(conn, row, "l1", "done" if state != "failed" else "failed", error=message)
+    _notify_versioning(conn, row["version_id"], state)
     if state == "ok":
         # 解析完成即入队：文档级摘要（OCR 阶段完成时会再次重置任务，
         # 用合并后的完整内容重新生成）。
@@ -273,11 +270,12 @@ def pending_rows(conn: sqlite3.Connection, source_id: str | None = None,
     exts = sorted(extractors.SUPPORTED_EXTS)
     placeholders = ",".join("?" for _ in exts)
     sql = [
-        "SELECT v.version_id, v.asset_id, l.path, l.ext, l.source_id",
+        "SELECT v.version_id, v.asset_id, v.state AS version_state, l.path, l.ext, l.source_id",
         "FROM content_versions v",
         "JOIN asset_locations l ON l.asset_id = v.asset_id",
         "JOIN sources s ON s.source_id = l.source_id",
-        "WHERE v.is_current = 1 AND l.availability = 'AVAILABLE' AND s.state = 'active'",
+        "WHERE (v.is_current = 1 OR v.state IN ('pending', 'preview', 'confirming'))",
+        "AND l.selected = 1 AND l.availability = 'AVAILABLE' AND s.state = 'active'",
         f"AND l.ext IN ({placeholders})",
         "AND NOT EXISTS (SELECT 1 FROM parse_artifacts a"
         " WHERE a.version_id = v.version_id AND a.parser_signature = ?)",
@@ -306,7 +304,8 @@ def pending_count(conn: sqlite3.Connection, source_id: str | None = None,
         "SELECT COUNT(*) FROM content_versions v",
         "JOIN asset_locations l ON l.asset_id = v.asset_id",
         "JOIN sources s ON s.source_id = l.source_id",
-        "WHERE v.is_current = 1 AND l.availability = 'AVAILABLE' AND s.state = 'active'",
+        "WHERE (v.is_current = 1 OR v.state IN ('pending', 'preview', 'confirming'))",
+        "AND l.selected = 1 AND l.availability = 'AVAILABLE' AND s.state = 'active'",
         f"AND l.ext IN ({placeholders})",
         "AND NOT EXISTS (SELECT 1 FROM parse_artifacts a"
         " WHERE a.version_id = v.version_id AND a.parser_signature = ?)",
@@ -504,7 +503,8 @@ def _ocr_query(conn: sqlite3.Connection, source_id: str | None,
     if engine_expr is None or sig_expr is None:
         return [], plan
     where = [
-        "v.is_current = 1",
+        "(v.is_current = 1 OR v.state = 'confirming')",
+        "l.selected = 1",
         "l.availability = 'AVAILABLE'",
         "s.state = 'active'",
         eligible,
@@ -652,10 +652,10 @@ def index_ocr_version(conn: sqlite3.Connection, row, engine: str | None = None) 
         else:
             state, quality, message = "failed", "empty", str(exc)[:400]
 
-    _purge_old_versions(conn, row["asset_id"], row["version_id"])
     _write_artifact(conn, row, state=state, quality=quality, sections=sections,
                     message=message, chunks=chunks, signature=signature)
     _job_update(conn, row, "l2", "done" if state != "failed" else "failed", error=message)
+    _notify_versioning(conn, row["version_id"], state, "l2")
     if state == "ok":
         # OCR 追加了新的 chunk：重建层级，让扫描页也能按章节定位。
         section_index.rebuild_version(conn, row["version_id"], force=True)
@@ -897,7 +897,8 @@ def parse_results(conn: sqlite3.Connection, source_id: str, *,
         "    SUM(CASE WHEN state = 'ok' THEN char_count ELSE 0 END) AS ocr_chars"
         "   FROM parse_artifacts WHERE parser_signature LIKE 'l2.%'"
         "   GROUP BY version_id) o ON o.version_id = v.version_id"
-        " WHERE v.is_current = 1 AND l.source_id = ? AND l.availability = 'AVAILABLE'"
+        " WHERE v.is_current = 1 AND l.selected = 1 AND l.source_id = ?"
+        " AND l.availability = 'AVAILABLE'"
         " ORDER BY l.path",
         (PARSER_SIGNATURE, source_id),
     ).fetchall()
@@ -959,6 +960,31 @@ def parse_results(conn: sqlite3.Connection, source_id: str, *,
 PREVIEW_MAX_CHARS = 200_000
 
 
+def _text_preview(row: sqlite3.Row, max_chars: int) -> dict:
+    """纯文本的回退预览：直接从磁盘读，不依赖解析分块。"""
+    path = Path(row["path"])
+    try:
+        if path.stat().st_size > preview.MAX_PREVIEW_BYTES:
+            raise ValueError(
+                f"文件超过 {preview.MAX_PREVIEW_BYTES // (1024 * 1024)}MB，"
+                "暂不支持预览正文",
+            )
+        full = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise KeyError("文件不在磁盘上") from exc
+    truncated = len(full) > max_chars
+    return {
+        "location_id": row["location_id"],
+        "name": path.name,
+        "path": row["path"],
+        "rel_path": row["rel_path"],
+        "ext": (row["ext"] or "").lower(),
+        "chars": len(full),
+        "truncated": truncated,
+        "text": full[:max_chars] if truncated else full,
+    }
+
+
 def location_text(conn: sqlite3.Connection, location_id: str,
                   max_chars: int = PREVIEW_MAX_CHARS) -> dict:
     """读取单个文件的解析正文，供桌面端预览。
@@ -984,15 +1010,21 @@ def location_text(conn: sqlite3.Connection, location_id: str,
         " ORDER BY observed_at DESC LIMIT 1",
         (row["asset_id"],),
     ).fetchone()
-    if version is None:
-        raise KeyError("该文件还没有内容版本，请先扫描")
-    chunks = conn.execute(
-        "SELECT page, sheet, ordinal, text, char_start, char_end FROM chunks"
-        " WHERE version_id = ?"
-        " ORDER BY COALESCE(page, 0), COALESCE(sheet, ''), ordinal",
-        (version["version_id"],),
-    ).fetchall()
+    chunks = []
+    if version is not None:
+        chunks = conn.execute(
+            "SELECT page, sheet, ordinal, text, char_start, char_end FROM chunks"
+            " WHERE version_id = ?"
+            " ORDER BY COALESCE(page, 0), COALESCE(sheet, ''), ordinal",
+            (version["version_id"],),
+        ).fetchall()
     if not chunks:
+        # 纯文本不必等解析入库：收件箱里还没扫描的文件也能直接看源文件正文。
+        ext = (row["ext"] or "").lower().lstrip(".")
+        if ext in extractors.TEXT_EXTS:
+            return _text_preview(row, max_chars)
+        if version is None:
+            raise KeyError("该文件还没有内容版本，请先扫描")
         raise KeyError("该文件还没有可预览的正文")
 
     parts: list[str] = []
@@ -1080,7 +1112,8 @@ def coverage(conn: sqlite3.Connection) -> dict:
         " JOIN sources s ON s.source_id = l.source_id"
         " LEFT JOIN parse_artifacts a ON a.version_id = v.version_id"
         "  AND a.parser_signature = ?"
-        " WHERE v.is_current = 1 AND l.availability = 'AVAILABLE' AND s.state = 'active'",
+        " WHERE v.is_current = 1 AND l.selected = 1"
+        " AND l.availability = 'AVAILABLE' AND s.state = 'active'",
         (PARSER_SIGNATURE,),
     ).fetchall()
     counts = {"indexed": 0, "empty": 0, "failed": 0, "locked": 0,

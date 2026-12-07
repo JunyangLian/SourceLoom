@@ -2,30 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatTime } from "../api";
 import type {
   IndexFreshness,
-  Project,
-  RetrievalScope,
+  KnowledgeLibrary,
   SearchItem,
   SearchResponse,
-  Source,
 } from "../api";
 import { openFile } from "../tauri";
 import Icon from "../Icon";
+import DocumentPreviewModal, { type PreviewTarget } from "./DocumentPreviewModal";
 
-const LIMITS = [20, 50, 100];
-
-const TIME_OPTIONS: { value: string; label: string }[] = [
-  { value: "", label: "不限时间" },
-  { value: "7", label: "近 7 天" },
-  { value: "30", label: "近 30 天" },
-  { value: "90", label: "近 90 天" },
-  { value: "365", label: "近 1 年" },
-];
-
-const SCOPE_TEXT: Record<RetrievalScope, string> = {
-  project: "项目主资料",
-  expanded: "项目 + 关联",
-  global: "全局资料",
-};
+const SEARCH_LIMIT = 50;
 
 const MATCH_LABEL: Record<SearchItem["match"], string> = {
   name: "文件名",
@@ -37,10 +22,6 @@ const MATCH_LABEL: Record<SearchItem["match"], string> = {
 interface AppliedFilters {
   limit: number;
   sourceId: string;
-  ext: string;
-  projectId: string;
-  scope: RetrievalScope;
-  mtimeDays: number | null;
 }
 
 function rangeLabel(item: SearchItem): string | null {
@@ -75,14 +56,8 @@ function evidenceText(query: string, items: SearchItem[]): string {
 export default function SearchView({ ready = true }: { ready?: boolean }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
-  const [limit, setLimit] = useState(50);
-  const [sourceId, setSourceId] = useState("");
-  const [ext, setExt] = useState("");
-  const [projectId, setProjectId] = useState("");
-  const [scope, setScope] = useState<RetrievalScope>("project");
-  const [mtimeDays, setMtimeDays] = useState("");
-  const [showWeak, setShowWeak] = useState(false);
-  const [groupFamilies, setGroupFamilies] = useState(true);
+  const [libraryId, setLibraryId] = useState("");
+  const [showWeak] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,22 +65,18 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
   const [items, setItems] = useState<SearchItem[]>([]);
   const [applied, setApplied] = useState<AppliedFilters | null>(null);
   const [copied, setCopied] = useState(false);
-  const [sources, setSources] = useState<Source[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [libraries, setLibraries] = useState<KnowledgeLibrary[]>([]);
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [freshness, setFreshness] = useState<IndexFreshness | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const groupFamilies = true;
 
   useEffect(() => {
     if (!ready) return;
     let alive = true;
-    api.sources()
+    api.libraries()
       .then((data) => {
-        if (alive) setSources(data.items);
-      })
-      .catch(() => undefined);
-    api.projects()
-      .then((data) => {
-        if (alive) setProjects(data.items);
+        if (alive) setLibraries(data.items);
       })
       .catch(() => undefined);
     return () => {
@@ -120,7 +91,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
   useEffect(() => {
     if (!ready) return;
     let alive = true;
-    api.freshness(projectId || undefined)
+    api.freshness()
       .then((data) => {
         if (alive) setFreshness(data);
       })
@@ -128,23 +99,12 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
     return () => {
       alive = false;
     };
-  }, [projectId, ready]);
-
-  const activeProject = projects.find((project) => project.project_id === projectId);
-  const globalSelected = activeProject?.kind === "global";
-
-  useEffect(() => {
-    if (globalSelected && scope !== "global") setScope("global");
-  }, [globalSelected, scope]);
+  }, [ready]);
 
   const filters = useCallback((): AppliedFilters => ({
-    limit,
-    sourceId: sourceId.trim(),
-    ext: ext.trim(),
-    projectId,
-    scope: globalSelected ? "global" : scope,
-    mtimeDays: mtimeDays ? Number(mtimeDays) : null,
-  }), [limit, sourceId, ext, projectId, scope, globalSelected, mtimeDays]);
+    limit: SEARCH_LIMIT,
+    sourceId: libraryId.trim(),
+  }), [libraryId]);
 
   const runSearch = useCallback(async (text: string) => {
     const value = text.trim();
@@ -157,10 +117,6 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
       const data = await api.search(value, {
         limit: next.limit,
         sourceId: next.sourceId || undefined,
-        ext: next.ext || undefined,
-        projectId: next.projectId || undefined,
-        scope: next.projectId ? next.scope : undefined,
-        mtimeDays: next.mtimeDays ?? undefined,
       });
       setSubmitted(value);
       setResult(data);
@@ -182,10 +138,6 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
         limit: applied.limit,
         offset: items.length,
         sourceId: applied.sourceId || undefined,
-        ext: applied.ext || undefined,
-        projectId: applied.projectId || undefined,
-        scope: applied.projectId ? applied.scope : undefined,
-        mtimeDays: applied.mtimeDays ?? undefined,
       });
       const known = new Set(items.map(itemKey));
       const fresh = data.items.filter((item) => !known.has(itemKey(item)));
@@ -279,95 +231,19 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
 
           <div className="search-filters">
             <label>
-              项目
-              <select value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-                <option value="">不限定项目（全局）</option>
-                {projects.map((project) => (
-                  <option key={project.project_id} value={project.project_id}>
-                    {project.kind === "global" ? `${project.name}（全部资料）` : project.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              范围
+              知识库
               <select
-                value={globalSelected ? "global" : scope}
-                disabled={!projectId || globalSelected}
-                aria-label="检索范围"
-                onChange={(event) => setScope(event.target.value as RetrievalScope)}
+                aria-label="知识库"
+                value={libraryId}
+                onChange={(event) => setLibraryId(event.target.value)}
               >
-                {Object.entries(SCOPE_TEXT).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
+                <option value="">全部知识库</option>
+                {libraries.map((library) => (
+                  <option key={library.library_id} value={library.library_id}>
+                    {library.name}（{library.file_count} 个文件）
                   </option>
                 ))}
               </select>
-            </label>
-            <label>
-              数据源
-              <select value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
-                <option value="">全部数据源</option>
-                {sources.map((source) => (
-                  <option key={source.source_id} value={source.source_id}>
-                    {source.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              类型
-              <input
-                type="text"
-                value={ext}
-                placeholder="如 pdf"
-                aria-label="文件类型"
-                onChange={(event) => setExt(event.target.value)}
-              />
-            </label>
-            <label>
-              时间
-              <select
-                value={mtimeDays}
-                aria-label="时间范围"
-                onChange={(event) => setMtimeDays(event.target.value)}
-              >
-                {TIME_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              数量
-              <select
-                value={limit}
-                aria-label="结果数量"
-                onChange={(event) => setLimit(Number(event.target.value))}
-              >
-                {LIMITS.map((value) => (
-                  <option key={value} value={value}>
-                    {value} 条
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="search-check">
-              <input
-                type="checkbox"
-                checked={showWeak}
-                onChange={(event) => setShowWeak(event.target.checked)}
-              />
-              显示弱相关
-            </label>
-            <label className="search-check">
-              <input
-                type="checkbox"
-                checked={groupFamilies}
-                onChange={(event) => setGroupFamilies(event.target.checked)}
-              />
-              按文档家族归并
             </label>
           </div>
         </form>
@@ -427,8 +303,8 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
               </div>
               <p>
                 {result.total === 0
-                  ? "换个说法，或去掉项目、数据源与类型限制再试一次。"
-                  : "这些结果与问题的相关度较低，勾选「显示弱相关」后再查看。"}
+                  ? "换个说法，或切换到其他知识库再试一次。"
+                  : "这些结果与问题的相关度较低，暂时没有更贴合的段落。"}
               </p>
             </div>
           ) : (
@@ -469,6 +345,18 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
                           {item.source_label}
                           {item.mtime ? ` · ${formatTime(item.mtime)}` : ""}
                         </span>
+                        <button
+                          className="ghost small icon-label"
+                          type="button"
+                          onClick={() => setPreviewTarget({
+                            name: item.name,
+                            locationId: item.location_id,
+                            path: item.path,
+                            ext: (item.ext || "").toLowerCase(),
+                          })}
+                        >
+                          预览
+                        </button>
                         <button
                           className="ghost small icon-label"
                           type="button"
@@ -540,6 +428,13 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
             </div>
           )}
         </section>
+      )}
+
+      {previewTarget && (
+        <DocumentPreviewModal
+          target={previewTarget}
+          onClose={() => setPreviewTarget(null)}
+        />
       )}
     </div>
   );

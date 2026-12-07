@@ -206,11 +206,20 @@ def _apply(conn: sqlite3.Connection, kind: str, source_id: str) -> dict:
     ids = []
     for artifact_id in _artifact_ids(conn, source_id):
         row = conn.execute(
-            "SELECT v.is_current FROM parse_artifacts a"
+            "SELECT v.is_current, v.state, s.selection_mode"
+            " FROM parse_artifacts a"
             " JOIN content_versions v ON v.version_id = a.version_id"
+            " JOIN asset_locations l ON l.asset_id = v.asset_id"
+            " JOIN sources s ON s.source_id = l.source_id"
             " WHERE a.artifact_id = ?", (artifact_id,)).fetchone()
-        if row is not None and not row["is_current"]:
-            ids.append(artifact_id)
+        if row is None or row["is_current"]:
+            continue
+        # 逐文件选择模式保留旧确认版本，供版本对比与历史查看；
+        # 旧数据源仍按原行为清掉非当前缓存。
+        if row["selection_mode"] and row["state"] in (
+                "confirmed", "pending", "preview", "preview_ready", "confirming"):
+            continue
+        ids.append(artifact_id)
     removed = _delete_artifacts(conn, ids)
     conn.execute(
         "DELETE FROM chunks WHERE version_id NOT IN (SELECT version_id FROM content_versions)")
