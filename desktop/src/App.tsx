@@ -99,7 +99,10 @@ export default function App() {
           <img className="brand-mark" src={logoMark} alt="拾源 SourceLoom" title="拾源 SourceLoom" />
           <div className="brand-text">
             <div className="brand-name">拾源</div>
-            <div className="brand-sub">SourceLoom</div>
+            <div className="brand-sub" aria-label="SourceLoom">
+              <span className="brand-sub-bold">Source</span>
+              <span className="brand-sub-light">Loom</span>
+            </div>
           </div>
           <button
             className="sidebar-toggle"

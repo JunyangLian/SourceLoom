@@ -5,7 +5,7 @@ import type {
 } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { isTauri } from "./tauri";
-import { PIN_BASE_H, PIN_BASE_W, PIN_PAD } from "./spritePrefs";
+import { PIN_BASE_H, PIN_BASE_W } from "./spritePrefs";
 import {
   DocumentPreviewContent,
   type PreviewTarget,
@@ -15,16 +15,18 @@ import {
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2.4;
 const ZOOM_STEP = 0.15;
+/** 面板把新预览目标推给已存在的窗口（窗口复用，不重建 WebView）。 */
+const PIN_TARGET_EVENT = "shiyuan:pin-target";
 
 export default function PinApp() {
   const params = new URLSearchParams(window.location.search);
-  const target: PreviewTarget = {
+  const [target, setTarget] = useState<PreviewTarget>({
     name: params.get("name") || "预览",
     locationId: params.get("location_id") || "",
     path: params.get("path") || "",
     ext: (params.get("ext") || "").toLowerCase(),
-  };
-  const hint = params.get("hint");
+  });
+  const [hint, setHint] = useState<string | null>(params.get("hint"));
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -32,6 +34,48 @@ export default function PinApp() {
   useEffect(() => {
     document.body.classList.add("pin-window");
     return () => document.body.classList.remove("pin-window");
+  }, []);
+
+  // 窗口是复用的：面板点另一个文件时推新目标过来，这里换掉即可，
+  // 不必销毁重建 WebView（那要重新拉进程并加载 248KB JS）。
+  useEffect(() => {
+    if (!isTauri()) return undefined;
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<{
+        name?: string;
+        location_id?: string;
+        path?: string;
+        ext?: string;
+        hint?: string;
+      }>(PIN_TARGET_EVENT, (event) => {
+        if (!alive) return;
+        const next = event.payload;
+        setTarget({
+          name: next.name || "预览",
+          locationId: next.location_id || "",
+          path: next.path || "",
+          ext: (next.ext || "").toLowerCase(),
+        });
+        setHint(next.hint ?? null);
+        // 换文件时回到原始大小，避免上一个文件的缩放带过来。
+        zoomRef.current = 1;
+        setZoom(1);
+        if (isTauri()) {
+          void getCurrentWindow()
+            .setSize(new LogicalSize(PIN_BASE_W, PIN_BASE_H))
+            .catch(() => undefined);
+        }
+      }).then((dispose) => {
+        if (alive) unlisten = dispose;
+        else dispose();
+      }),
+    );
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
   }, []);
 
   const applyZoom = useCallback(async (next: number) => {
@@ -43,10 +87,13 @@ export default function PinApp() {
     zoomRef.current = value;
     setZoom(value);
     if (!isTauri()) return;
+    // 窗口尺寸 = 卡片尺寸 × zoom。卡片已贴满窗口四边（.pin-shell 无 padding、
+    // .pin-card 无 border/box-shadow），不能再加 PIN_PAD，否则右侧和底部会多出
+    // 一道透明带。
     await getCurrentWindow()
       .setSize(new LogicalSize(
-        Math.round(PIN_BASE_W * value + PIN_PAD * 2),
-        Math.round(PIN_BASE_H * value + PIN_PAD * 2),
+        Math.round(PIN_BASE_W * value),
+        Math.round(PIN_BASE_H * value),
       ))
       .catch(() => undefined);
   }, []);
@@ -100,6 +147,14 @@ export default function PinApp() {
             <strong title={target.path}>{target.name}</strong>
             <span>拖动可移动 · 滚轮缩放 · 右键更多</span>
           </div>
+          <button
+            className="pin-close"
+            onClick={() => void closePin()}
+            aria-label="关闭预览"
+            title="关闭预览"
+          >
+            ×
+          </button>
         </header>
         <DocumentPreviewContent target={target} extractedHint={hint} />
       </div>

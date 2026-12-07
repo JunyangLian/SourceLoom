@@ -1,34 +1,69 @@
-/* Stripe-style system: cool-white canvas, midnight-ink type, one indigo accent. */
+/* Pa'lais-inspired warm editorial system: cream paper canvas, deep-indigo type,
+   warm accents reserved for decoration — with the sprite's honey/fur palette. */
+/* MiSans：随应用分发的 UI 字体（小米 MiSans，可免费商用）。 */
+@font-face {
+  font-family: "MiSans";
+  src: url("./assets/fonts/MiSans-Regular.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  /* Stripe-style ledger: cool white canvas, navy ink, one indigo accent. */
-  --parchment: #ffffff;
+  /* Surfaces: cream paper canvas → white card → warm washes (no neutral grays). */
+  --parchment: #fbf9f6;
   --soft-paper: #ffffff;
-  --warm-mist: #e5edf5;
-  --ash: #64748d;
-  --graphite: #50617a;
-  --ink: #061b31;
-  --pure-black: #061b31;
-  --teal: #533afd;
-  --teal-hover: #7389ff;
-  --teal-wash: #e8e9ff;
-  --teal-line: #b9b9f9;
-  --teal-line-soft: #d6d9fc;
+  --warm-mist: #efe6d6;
+  --sidebar-bg: #fdf6ea;
+  --hairline: #eadfcd;
 
-  --sidebar-bg: #f8fafd;
-  --hairline: #e5edf5;
-  --red: #b42318;
-  --red-soft: #fef3f2;
-  --warn-bg: #fdf6ec;
-  --warn-text: #7a4a24;
+  /* Type: Deep Indigo is the only cool saturated hue; it owns all structure. */
+  --ink: #234386;
+  --pure-black: #1b356b;
+  --graphite: #54689a;
+  --ash: #8a98b8;
 
-  --radius-card: 4px;
-  --radius-input: 4px;
-  --radius-button: 4px;
+  /* Action color = Deep Indigo (filled CTA), honey/terracotta only as accents. */
+  --teal: #234386;
+  --teal-hover: #2f56ab;
+  --teal-wash: #eef1f9;
+  --teal-line: #b9c5e4;
+  --teal-line-soft: #d9e0f1;
+
+  /* Warm accents — decoration and status only, never filled buttons. */
+  --honey: #ffc400;
+  --terracotta: #ed7328;
+  --mint-sage: #a2d3a6;
+  --sky-blue: #6aa8dc;
+  --warm-sand: #d2b68c;
+
+  /* Sprite fur palette, reused so the UI and the creature feel like one family. */
+  --fur-light: #ffe9c4;
+  --fur-mid: #ffd08e;
+  --fur-deep: #f3ae63;
+  --fur-ink: #7a4a24;
+  --blush: #ff8fa3;
+
+  --red: #c44536;
+  --red-soft: #fdf1ee;
+  --warn-bg: #fff5dc;
+  --warn-text: #8a5a12;
+  --ok: #3d8f58;
+  --ok-soft: #eaf6ec;
+
+  /* Shape: soft 8px cards vs 32px pill buttons — the radius contrast is intentional. */
+  --radius-card: 8px;
+  --radius-input: 8px;
+  --radius-button: 32px;
   --radius-pill: 9999px;
-  --shadow-subtle: none;
+  --shadow-subtle: 0 2px 10px rgba(35, 67, 134, 0.06);
+  --shadow-card: rgba(0, 0, 0, 0.05) 0 10px 24px 0;
 
-  --font-ui: "Inter Tight", "Inter", "Segoe UI", "Microsoft YaHei", system-ui,
-    -apple-system, sans-serif;
+  --font-ui: "MiSans", "Inter Tight", "Inter", "Segoe UI", "Microsoft YaHei",
+    system-ui, -apple-system, sans-serif;
+  /* Display voice for headings: heavy, rounded, friendly. */
+  --font-display: "MiSans", "Baloo 2", "Nunito", "Inter Tight", "Microsoft YaHei",
+    system-ui, sans-serif;
 
   /* Aliases kept so the view code can stay on a small set of names. */
   --bg: var(--parchment);
@@ -40,7 +75,7 @@
   --text-soft: var(--graphite);
   --text-muted: var(--ash);
   --accent: var(--teal);
-  --accent-soft: rgba(83, 58, 253, 0.06);
+  --accent-soft: rgba(35, 67, 134, 0.07);
   --accent-line: var(--teal-line-soft);
   --radius: var(--radius-card);
 
@@ -63,11 +98,44 @@ body {
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: 14px;
-  line-height: 1.43;
+  line-height: 1.5;
   font-weight: 400;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   font-feature-settings: "ss01" on, "tnum" on;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Display voice: rounded, friendly headings — matches the sprite's soft shapes.
+   品牌字标（.brand-name/.brand-sub）单独定义，不走这里。 */
+h1,
+h2,
+h3,
+h4,
+.page-title,
+.panel-head h2 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+/* Editorial eyebrow labels: wide tracking, uppercase — the system's signature. */
+.eyebrow,
+.nav-hint,
+.chip,
+.page-sub,
+.muted.small-text {
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Hairline ink dividers, as in the reference system. */
+hr {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  margin: 16px 0;
 }
 
 button {
@@ -89,7 +157,7 @@ strong {
 }
 
 ::selection {
-  background: rgba(83, 58, 253, 0.16);
+  background: rgba(35, 67, 134, 0.16);
   color: var(--ink);
 }
 
@@ -120,7 +188,11 @@ a:focus-visible {
   gap: 28px;
   padding: 24px 16px 20px;
   background: var(--sidebar-bg);
-  border-right: 1px solid var(--warm-mist);
+  /* Honey wash at the top, mint at the bottom — mirrors the sprite's fur tones. */
+  background-image:
+    radial-gradient(22rem 16rem at 0% 0%, rgba(255, 196, 0, 0.14), transparent 62%),
+    radial-gradient(22rem 16rem at 0% 100%, rgba(162, 211, 166, 0.18), transparent 60%);
+  border-right: 1px solid var(--hairline);
   min-width: 0;
 }
 
@@ -163,17 +235,35 @@ a:focus-visible {
   border-radius: 8px;
 }
 
+/* 品牌字标：中文「拾源」用细体，与英文 Loom 的细体呼应；
+   Source 用粗体 + logo 宝石蓝做视觉锚点 —— 粗细对比即 RAGFlow 式的语义分层。 */
 .brand-name {
-  font-size: 17px;
-  font-weight: 500;
+  font-family: var(--font-ui);
+  font-size: 19px;
+  font-weight: 300;
   line-height: 1.2;
+  letter-spacing: 0.04em;
+  color: var(--ink);
 }
 
 .brand-sub {
-  margin-top: 2px;
-  font-size: 11px;
+  margin-top: 3px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
   line-height: 1.3;
-  color: var(--ash);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.brand-sub .brand-sub-bold {
+  font-weight: 800;
+  color: #1278e2;
+}
+
+.brand-sub .brand-sub-light {
+  font-weight: 300;
+  color: var(--ink);
 }
 
 .nav {
@@ -189,15 +279,17 @@ a:focus-visible {
   gap: 10px;
   padding: 11px 12px;
   border: none;
-  border-radius: var(--radius-button);
+  border-radius: var(--radius-card);
   background: transparent;
   color: var(--graphite);
   text-align: left;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
 }
 
 .nav-item:hover {
   background: var(--warm-mist);
   color: var(--ink);
+  transform: translateX(2px);
 }
 
 .nav-item.active {
@@ -327,6 +419,13 @@ a:focus-visible {
 .main {
   overflow-y: auto;
   background: var(--parchment);
+  /* Warm organic washes bleeding from the corners — the reference system's
+     signature decoration. Kept soft so content stays the focus. */
+  background-image:
+    radial-gradient(42rem 28rem at 104% -6%, rgba(255, 196, 0, 0.20), transparent 60%),
+    radial-gradient(38rem 26rem at -8% 102%, rgba(162, 211, 166, 0.24), transparent 58%),
+    radial-gradient(28rem 20rem at 92% 98%, rgba(237, 115, 40, 0.12), transparent 56%);
+  background-attachment: fixed;
 }
 
 .page {
@@ -462,26 +561,37 @@ a:focus-visible {
 
 .primary,
 .ghost {
-  height: 36px;
-  padding: 0 14px;
+  height: 38px;
+  padding: 0 20px;
   border: 1px solid transparent;
   border-radius: var(--radius-button);
   font-size: 13px;
-  font-weight: 400;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease,
+    transform 0.16s ease, box-shadow 0.16s ease;
 }
 
+/* Filled CTA: the only saturated fill in the system — Deep Indigo. */
 .primary {
   background: var(--teal);
   border-radius: var(--radius-button);
   color: #ffffff;
-  font-weight: 400;
+  box-shadow: 0 4px 12px rgba(35, 67, 134, 0.22);
 }
 
 .primary:hover:not(:disabled) {
   background: var(--teal-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(35, 67, 134, 0.28);
 }
 
+.primary:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 2px 8px rgba(35, 67, 134, 0.22);
+}
+
+/* Outlined secondary: hairline indigo, warm wash on hover. */
 .ghost {
   background: transparent;
   border-color: var(--teal-line);
@@ -490,25 +600,30 @@ a:focus-visible {
 
 .ghost:hover:not(:disabled) {
   background: var(--teal-wash);
+  border-color: var(--teal);
   color: var(--teal);
 }
 
 .ghost.strong {
   color: var(--teal);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .ghost.danger {
   color: var(--red);
+  border-color: rgba(196, 69, 54, 0.35);
 }
 
 .ghost.danger:hover:not(:disabled) {
   background: var(--red-soft);
+  border-color: var(--red);
 }
 
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 .small {
@@ -795,7 +910,7 @@ button:disabled {
 .settings-grid select:focus {
   outline: none;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(83, 58, 253, 0.16);
+  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.16);
 }
 
 .settings-divider {
@@ -821,7 +936,7 @@ button:disabled {
 
 .synonym-input:focus {
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(83, 58, 253, 0.16);
+  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.16);
 }
 
 .checkbox-line {
@@ -895,7 +1010,7 @@ button:disabled {
 
 .chip.ok {
   border-color: transparent;
-  background: rgba(83, 58, 253, 0.06);
+  background: rgba(35, 67, 134, 0.06);
   color: var(--ink);
 }
 
@@ -1063,7 +1178,7 @@ button:disabled {
 
 .deep-parse.running {
   border-color: var(--teal);
-  background: rgba(83, 58, 253, 0.06);
+  background: rgba(35, 67, 134, 0.06);
   color: var(--teal);
 }
 
@@ -1111,7 +1226,7 @@ button:disabled {
 
 .parse-filter.active {
   border-color: var(--teal);
-  background: rgba(83, 58, 253, 0.06);
+  background: rgba(35, 67, 134, 0.06);
   color: var(--teal);
 }
 
@@ -1743,7 +1858,7 @@ button:disabled {
 
 .composer-box:focus-within {
   border-color: var(--teal);
-  box-shadow: 0 0 0 4px rgba(83, 58, 253, 0.14);
+  box-shadow: 0 0 0 4px rgba(35, 67, 134, 0.14);
 }
 
 .composer-box textarea {
@@ -1911,7 +2026,7 @@ button:disabled {
 
 .ext-chip.selected {
   border-color: var(--teal);
-  background: rgba(83, 58, 253, 0.06);
+  background: rgba(35, 67, 134, 0.06);
   color: var(--ink);
 }
 
@@ -2017,7 +2132,7 @@ button:disabled {
 .inbox-target select:focus {
   outline: none;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(83, 58, 253, 0.16);
+  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.16);
 }
 
 /* ---------- External agents ---------- */
@@ -2245,9 +2360,15 @@ button:disabled {
 .panel {
   padding: 20px;
   background: var(--soft-paper);
-  border: 1px solid var(--warm-mist);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-subtle);
   overflow-x: auto;
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.panel:hover {
+  box-shadow: var(--shadow-card);
 }
 
 .panel-head {
@@ -2981,7 +3102,7 @@ button:disabled {
 .create-modal-body input:focus {
   outline: none;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(83, 58, 253, 0.16);
+  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.16);
 }
 
 .create-modal-actions {
@@ -3031,7 +3152,6 @@ body.pin-window {
 .pin-shell {
   position: fixed;
   inset: 0;
-  padding: 12px;
   background: transparent;
   user-select: none;
   -webkit-user-select: none;
@@ -3042,14 +3162,20 @@ body.pin-window {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid rgba(18, 59, 63, 0.18);
-  border-radius: 10px;
+  /* 贴满窗口四边：不留外圈透明边，也不要半透明投影——透明窗口上这两样
+     会在卡片外形成一圈「框」，盖住后面的内容。 */
+  border: 0;
+  border-radius: 0;
   background: var(--parchment);
-  box-shadow: 0 18px 44px rgba(6, 27, 49, 0.26);
+  box-shadow: none;
 }
 
 .pin-head {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--hairline);
   background: var(--sidebar-bg);
@@ -3058,6 +3184,31 @@ body.pin-window {
 
 .pin-head:active {
   cursor: grabbing;
+}
+
+/* 右上角关闭按钮：与标题同排，hover 时变红，避免误触。 */
+.pin-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink, #234386);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.pin-close:hover {
+  background: rgba(196, 69, 54, 0.1);
+  border-color: rgba(196, 69, 54, 0.3);
+  color: #b23a2c;
 }
 
 /* 贴屏窗口里允许选中并复制正文，虽然窗口本身禁用了文本选择。 */
@@ -3069,7 +3220,8 @@ body.pin-window {
 
 /* 贴屏窗口固定左右分栏，缩小时也不改成上下排列。 */
 .pin-card .preview-split {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  /* 源文件 7 : 提取正文 3 —— 源文件是主内容，正文只作对照。 */
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
 }
 
 .pin-card .preview-pane + .preview-pane {
@@ -3624,7 +3776,7 @@ body.pin-window {
 
 .search-input-row:focus-within {
   border-color: var(--teal);
-  box-shadow: 0 0 0 4px rgba(83, 58, 253, 0.12);
+  box-shadow: 0 0 0 4px rgba(35, 67, 134, 0.12);
 }
 
 .search-input-row > svg {
@@ -3681,7 +3833,7 @@ body.pin-window {
 .search-filters input:focus {
   outline: none;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(83, 58, 253, 0.14);
+  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.14);
 }
 
 .search-check {
@@ -3819,6 +3971,69 @@ html.sprite-window,
 html.sprite-window body {
   background: transparent !important;
   overflow: hidden;
+}
+
+/* 「最近收集」独立窗口：透明底 + 面板自己画圆角。 */
+body.sprite-panel-window,
+html.sprite-panel-window,
+html.sprite-panel-window body {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.sprite-panel-window {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font-ui);
+}
+
+/* 独立窗口里面板占满可视区，不再依赖 flex: 1 的父容器。 */
+.sprite-panel.standalone {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  /* 独立窗口里不要外圈留白与投影：窗口本身是透明的，留白和半透明阴影会在
+     面板外形成一圈「框」，盖住后面的内容。 */
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+/* 文件拖到「最近收集」面板上时的落点提示（内阴影，不改变布局尺寸）。 */
+.sprite-panel.dragging {
+  background: rgba(255, 255, 255, 0.99);
+  box-shadow: inset 0 0 0 2px rgba(35, 67, 134, 0.38);
+}
+
+/* 小精灵下方的即时反馈条：面板改成独立窗口后，拖放/粘贴结果仍要看得见。 */
+.sprite-hint {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 2px;
+  margin: 0;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(210, 182, 140, 0.28);
+  color: #234386;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sprite-hint.error {
+  border-color: rgba(196, 69, 54, 0.4);
+  color: #8f2d22;
 }
 
 .sprite-shell {
@@ -3982,8 +4197,8 @@ html.sprite-window body {
   min-height: 0;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.97);
-  border: 1px solid rgba(79, 184, 173, 0.22);
-  box-shadow: 0 18px 40px rgba(18, 59, 63, 0.22);
+  border: 1px solid rgba(210, 182, 140, 0.22);
+  box-shadow: 0 18px 40px rgba(35, 67, 134, 0.22);
   overflow: hidden;
 }
 
@@ -3992,18 +4207,18 @@ html.sprite-window body {
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px 8px;
-  border-bottom: 1px solid rgba(18, 59, 63, 0.08);
+  border-bottom: 1px solid rgba(35, 67, 134, 0.08);
 }
 
 .sprite-panel header strong {
   display: block;
   font-size: 14px;
-  color: #123b3f;
+  color: #234386;
 }
 
 .sprite-panel header span {
   font-size: 11px;
-  color: #5c7778;
+  color: #54689a;
 }
 
 .sprite-close {
@@ -4011,7 +4226,7 @@ html.sprite-window body {
   height: 26px;
   border-radius: 50%;
   border: 0;
-  background: rgba(18, 59, 63, 0.06);
+  background: rgba(35, 67, 134, 0.06);
   color: #34595a;
   font-size: 17px;
   cursor: pointer;
@@ -4026,7 +4241,7 @@ html.sprite-window body {
 
 .sprite-empty {
   margin: 26px 16px;
-  color: #5c7778;
+  color: #54689a;
   font-size: 12px;
   line-height: 1.6;
   text-align: center;
@@ -4047,7 +4262,7 @@ html.sprite-window body {
 }
 
 .sprite-item:hover {
-  background: rgba(79, 184, 173, 0.09);
+  background: rgba(210, 182, 140, 0.09);
 }
 
 .sprite-dot {
@@ -4059,8 +4274,8 @@ html.sprite-window body {
   background: #9fb3b3;
 }
 
-.sprite-dot.searchable { background: #35b26a; }
-.sprite-dot.recognizing { background: #e0a52c; animation: sprite-pulse 1.2s infinite; }
+.sprite-dot.searchable { background: #3d8f58; }
+.sprite-dot.recognizing { background: #ed7328; animation: sprite-pulse 1.2s infinite; }
 .sprite-dot.failed { background: #c44536; }
 
 .sprite-item-main {
@@ -4074,7 +4289,7 @@ html.sprite-window body {
 .sprite-item-name {
   font-size: 12px;
   font-weight: 600;
-  color: #123b3f;
+  color: #234386;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4082,12 +4297,12 @@ html.sprite-window body {
 
 .sprite-item-meta {
   font-size: 10.5px;
-  color: #5c7778;
+  color: #54689a;
 }
 
 .sprite-item-snippet {
   font-size: 10.5px;
-  color: #6f8b8c;
+  color: #8a98b8;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -4107,9 +4322,9 @@ html.sprite-window body {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid rgba(18, 59, 63, 0.08);
+  border-top: 1px solid rgba(35, 67, 134, 0.08);
   font-size: 10px;
-  color: #6f8b8c;
+  color: #8a98b8;
 }
 
 .sprite-panel footer span {
@@ -4121,7 +4336,7 @@ html.sprite-window body {
 .sprite-refresh {
   flex: none;
   border: 0;
-  background: rgba(79, 184, 173, 0.14);
+  background: rgba(210, 182, 140, 0.14);
   color: #236b6b;
   padding: 4px 9px;
   border-radius: 999px;
@@ -4146,8 +4361,8 @@ html.sprite-window body {
   padding: 4px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.98);
-  border: 1px solid rgba(79, 184, 173, 0.24);
-  box-shadow: 0 10px 24px rgba(18, 59, 63, 0.2);
+  border: 1px solid rgba(210, 182, 140, 0.24);
+  box-shadow: 0 10px 24px rgba(35, 67, 134, 0.2);
 }
 
 .sprite-menu button {
@@ -4157,12 +4372,12 @@ html.sprite-window body {
   padding: 8px 12px;
   text-align: left;
   font-size: 12px;
-  color: #123b3f;
+  color: #234386;
   cursor: pointer;
 }
 
 .sprite-menu button:hover {
-  background: rgba(79, 184, 173, 0.14);
+  background: rgba(210, 182, 140, 0.14);
 }
 
 @keyframes sprite-float {
@@ -4305,7 +4520,7 @@ html.sprite-window body {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-bottom: 1px solid rgba(229, 237, 245, 0.7);
+  border-bottom: 1px solid rgba(234, 223, 205, 0.7);
   cursor: pointer;
 }
 
@@ -4314,11 +4529,11 @@ html.sprite-window body {
 }
 
 .inventory-file:hover {
-  background: #f8fbff;
+  background: #fdf6ea;
 }
 
 .inventory-file.selected {
-  background: rgba(83, 58, 253, 0.045);
+  background: rgba(35, 67, 134, 0.045);
 }
 
 .inventory-file input[type="checkbox"] {
@@ -4406,7 +4621,7 @@ html.sprite-window body {
 }
 
 .version-row.active {
-  background: rgba(83, 58, 253, 0.045);
+  background: rgba(35, 67, 134, 0.045);
 }
 
 .version-row-main {
@@ -4464,7 +4679,7 @@ html.sprite-window body {
   padding: 10px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
-  background: #fbfdff;
+  background: #ffffff;
   min-width: 0;
 }
 
@@ -4504,12 +4719,12 @@ html.sprite-window body {
   padding: 6px 8px;
   border-radius: 6px;
   border-left: 3px solid var(--hairline);
-  background: #fbfdff;
+  background: #ffffff;
 }
 
-.version-diff-item.added { border-left-color: #35b26a; }
+.version-diff-item.added { border-left-color: #3d8f58; }
 .version-diff-item.removed { border-left-color: #c44536; }
-.version-diff-item.modified { border-left-color: #e0a52c; }
+.version-diff-item.modified { border-left-color: #ed7328; }
 
 .version-diff-item span {
   font-size: 10px;
@@ -4540,7 +4755,7 @@ html.sprite-window body {
   align-items: center;
   gap: 14px;
   padding: 5px 0;
-  border-top: 1px solid rgba(229, 237, 245, 0.7);
+  border-top: 1px solid rgba(234, 223, 205, 0.7);
   font-size: 11.5px;
   color: var(--text-soft);
 }
@@ -4594,7 +4809,7 @@ html.sprite-window body {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-bottom: 1px solid rgba(229, 237, 245, 0.7);
+  border-bottom: 1px solid rgba(234, 223, 205, 0.7);
   cursor: pointer;
 }
 
@@ -4603,11 +4818,11 @@ html.sprite-window body {
 }
 
 .dup-item:hover {
-  background: #f8fbff;
+  background: #fdf6ea;
 }
 
 .dup-item.active {
-  background: rgba(83, 58, 253, 0.045);
+  background: rgba(35, 67, 134, 0.045);
 }
 
 .dup-item input[type="radio"] {

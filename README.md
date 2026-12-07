@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/assets/sourceloom-mark.png" width="104" alt="SourceLoom" />
+<h1 align="center">拾源 SourceLoom</h1>
 
-# 拾源 SourceLoom
+<img src="docs/assets/sourceloom-wordmark.png" width="520" alt="拾源 SourceLoom" />
 
 **随手收集，立即解析，按需入库 —— 本地优先的个人知识工作台。**
 
@@ -113,7 +113,7 @@
 ### 外部接口与运维
 
 - 每个项目可创建独立**只读令牌**（MCP / HTTP），Agent 只能读取该令牌绑定的项目；换 `project_id` 直接报错。
-- 内置只读 MCP 服务，直接读取同一个 SQLite 库，不扫描、不解析、不改原件。
+- 内置只读 MCP 服务，直接读取同一个 PostgreSQL 库，不扫描、不解析、不改原件。
 - 删除项目会一并撤销其外部令牌；`local_only` 项目不产生任何外部入口。
 - 任务账本与失败重试、每日解析 / OCR 预算、低质量文本自动复核、一键重建索引与清理缓存。
 
@@ -135,7 +135,7 @@
 ## 架构与数据流
 
 ```
-core/                 Knowledge Core（Python + FastAPI + SQLite）
+core/                 Knowledge Core（Python + FastAPI + PostgreSQL）
   shiyuan/            scanner · watcher · ingest · extractors · ocr · indexer
                       knowledge_atoms · knowledge_pack · intelligence · evidence
                       projects · query · retrieval · families · entities · topics
@@ -159,37 +159,41 @@ docs/                 PRD、项目知识空间、解析说明、开发断点与�
 - 安装版启动时自动拉起核心进程，窗口关闭时结束；若 8737 端口已有核心在跑则直接复用
 - 安装包自带 Python 核心与 OCR 模型，无需另装 Python 或数据库
 
-## 数据目录
+## 数据与存储
 
-所有派生数据（数据库、向量、令牌、日志）都写入应用自有目录，**原文件目录只读**。设置页可直接修改数据存储位置并迁移。
+主库使用**内嵌 PostgreSQL（pg0，随核心一起分发）**（全文检索为 `tsvector`，中文由应用层 jieba 分词）；收件箱/知识库的文件副本、访问令牌与日志写入应用自有目录，**原文件目录只读**。
 
-**目录解析优先级：**
+**数据库连接**：默认由核心自动启动内嵌 pg0（数据目录 `C:\ProgramData\ShiyuanPG`，必须是纯 ASCII 路径；端口 `55432`，仅监听 127.0.0.1），连接串写入数据目录的 `pg0-uri`；如需改用外部 PostgreSQL，设置 `SHIYUAN_DATABASE_URL` 即可（设置后不再启动 pg0）。首次启动自动建表。
 
-1. `SHIYUAN_HOME` 环境变量（最高优先级，适合把库放到另一块盘）
+**文件目录解析优先级：**
+
+1. `SHIYUAN_HOME` 环境变量（最高优先级，适合把副本放到另一块盘）
 2. 设置页保存的数据位置指针：`%LOCALAPPDATA%\ShiyuanData\data-location.txt`
 3. 安装版：`<安装目录>\data\`
 4. 源码运行：`%LOCALAPPDATA%\ShiyuanData\`
 
-| 路径 | 内容 |
+| 位置 | 内容 |
 | --- | --- |
-| `shiyuan.db` | SQLite 主库：文件资产、正文分块、FTS、向量、文档家族、项目关系、入库记录与设置（WAL，运行时伴随 `-wal` / `-shm`） |
+| 内嵌 PostgreSQL (pg0) | 文件资产、正文分块与 `tsvector`、向量、文档家族、项目关系、入库记录与全部设置（数据目录 `C:\ProgramData\ShiyuanPG`，运行记录 `pg0-uri`） |
 | `api-token` | 本机进程级访问令牌（核心每次启动重写，桌面端与 MCP 都读这里） |
 | `core.log` | 核心运行日志 |
 | `inbox\` | 收件箱里的文件副本 |
 | `libraries\<id>\` | 各知识库保存的文件副本 |
 | `evals\` | 本地评测集（放进去才会用到） |
 
-> **备份 / 迁移**：整体复制数据目录即可，路径变化不会改变文件资产的原件位置。
-> **命名与兼容**：英文名是 SourceLoom，但为不破坏已有命令行与 MCP 配置，内部仍沿用 `shiyuan`：核心 `shiyuan-core.exe`、数据库 `shiyuan.db`、MCP 服务名 `shiyuan-mcp`（源码数据目录仍叫 `ShiyuanData`）。
+> **备份 / 迁移**：数据库用 `pg_dump` / `pg_restore`；`inbox\`、`libraries\` 与 `api-token` 可直接复制。
+> **命名与兼容**：英文名是 SourceLoom，但为不破坏已有命令行与 MCP 配置，内部仍沿用 `shiyuan`：核心 `shiyuan-core.exe`、MCP 服务名 `shiyuan-mcp`（源码数据目录仍叫 `ShiyuanData`）。
 
 ## 源码运行
 
-前置：Windows 10/11、Node 20+、Python 3.10+、Rust 1.80+（仅桌面壳需要）。
+前置：Windows 10/11、Node 20+、Python 3.10+、Rust 1.80+（仅桌面壳需要）。核心自带内嵌 PostgreSQL（pg0），无需另装数据库。
 
 ```powershell
 # 1. 本地核心（默认 http://127.0.0.1:8737）
 cd core
 python -m pip install -r requirements.txt
+# 如需连接外部 PostgreSQL，取消下一行并填入连接串（否则自动启动内嵌 pg0）
+# $env:SHIYUAN_DATABASE_URL = "postgresql://postgres:<密码>@127.0.0.1:5432/shiyuan"
 python -m shiyuan
 
 # 2. 另开终端启动桌面端
@@ -205,7 +209,11 @@ npm run tauri dev
 
 | 变量 | 默认 | 作用 |
 | --- | --- | --- |
-| `SHIYUAN_HOME` | 安装目录 `data\`（源码为 `%LOCALAPPDATA%\ShiyuanData`） | 数据库、向量、令牌与日志位置 |
+| `SHIYUAN_DATABASE_URL` | 空（使用内嵌 pg0） | 外部 PostgreSQL 连接串；设置后不再启动 pg0（也可用 `DATABASE_URL`） |
+| `SHIYUAN_PG0_HOME` | `%PROGRAMDATA%\ShiyuanPG` | 内嵌 pg0 的数据/安装目录；必须是纯 ASCII 路径 |
+| `SHIYUAN_PG_PORT` | `55432` | 内嵌 pg0 的监听端口（仅 127.0.0.1） |
+| `SHIYUAN_DATABASE_SCHEMA` | 空（公共 schema） | 测试用：把连接限定到独立 schema |
+| `SHIYUAN_HOME` | 安装目录 `data\`（源码为 `%LOCALAPPDATA%\ShiyuanData`） | 收件箱/知识库副本、令牌与日志位置（数据库在内嵌 pg0） |
 | `SHIYUAN_WATCH` | `1` | 设为 `0` 关闭实时监听，只保留手动扫描 |
 | `SHIYUAN_RECONCILE_SECONDS` | `600` | 周期对账间隔（最小 30 秒） |
 | `SHIYUAN_DAILY_PARSE_BUDGET` | `500` | 每日正文解析文件数上限，`0` 为不限 |
@@ -258,7 +266,7 @@ python -m shiyuan.mcp_server --print-config  # 打印客户端配置
 
 - **API 令牌**：核心启动生成进程级令牌写入 `api-token`，除 OPTIONS 预检外所有 `/api/*` 需携带。
 - **CORS**：只允许 `localhost:1420` 与 Tauri 来源。
-- **密钥加密**：知识增强 / Embedding 的 Key 用 Windows DPAPI 加密（`dpapi:v1:`）写入 SQLite，旧明文自动迁移。
+- **密钥加密**：知识增强 / Embedding 的 Key 用 Windows DPAPI 加密（`dpapi:v1:`）写入 PostgreSQL，旧明文自动迁移。
 - **外部连接**：每个 Agent 独立令牌（`syext_`），绑定一个项目、可单独撤销；HTTP 令牌只放行只读接口，不开放任何写接口。
 - `SHIYUAN_API_AUTH=0` 仅用于测试排障，不要长期关闭。
 
