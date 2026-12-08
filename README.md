@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/sourceloom-wordmark.svg" width="100%" alt="拾源 SourceLoom" />
+<img src="docs/assets/sourceloom-wordmark.png" width="100%" alt="拾源 SourceLoom" />
 
 **随手收集，立即解析，按需入库 —— 本地优先的个人知识工作台。**
 
@@ -79,7 +79,7 @@
 - 解析结果区分「待解析 / 仅登记 / 暂不支持」，策略性跳过不会显示成处理积压。
 - 应用内直接**预览提取正文**（按页 / 工作表拼接，去掉分块重叠），不依赖系统文件关联。
 - **表格保留 Markdown**：DOCX / PPTX / XLSX 中的表格输出为带表头与分隔行的 GitHub 风格表格。
-- **OCR 双引擎**：随包 PP-OCRv6 small（扫描 PDF，离线）+ Windows 本机 OCR（图片、混合版式 PDF、PPTX 位图），结果带页码与行坐标。
+- **OCR 双引擎**：默认随包 PP-OCRv6 small（精度优先，超高图片自动分带识别，离线），可切换 Windows 本机 OCR；结果带页码与行坐标。
 
 ### 检索与知识包
 
