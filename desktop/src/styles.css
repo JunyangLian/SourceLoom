@@ -1,5 +1,6 @@
-/* Pa'lais-inspired warm editorial system: cream paper canvas, deep-indigo type,
-   warm accents reserved for decoration — with the sprite's honey/fur palette. */
+/* Visitors-inspired engineering blueprint: bright white canvas, grayscale spine,
+   one lavender accent doing all the CTA work. Flat surfaces, hairline borders,
+   pill-shaped controls. */
 /* MiSans：随应用分发的 UI 字体（小米 MiSans，可免费商用）。 */
 @font-face {
   font-family: "MiSans";
@@ -10,59 +11,60 @@
 }
 
 :root {
-  /* Surfaces: cream paper canvas → white card → warm washes (no neutral grays). */
-  --parchment: #fbf9f6;
+  /* Surfaces: pure white canvas → linen band → mist fill. No warm grays. */
+  --parchment: #ffffff;
   --soft-paper: #ffffff;
-  --warm-mist: #efe6d6;
-  --sidebar-bg: #fdf6ea;
-  --hairline: #eadfcd;
+  --warm-mist: #f5f5f5;
+  --sidebar-bg: #fafafa;
+  --hairline: #e8e8e8;
 
-  /* Type: Deep Indigo is the only cool saturated hue; it owns all structure. */
-  --ink: #234386;
-  --pure-black: #1b356b;
-  --graphite: #54689a;
-  --ash: #8a98b8;
+  /* Type: Carbon near-black with a faint cool tint — never pure #000. */
+  --ink: #181925;
+  --pure-black: #181925;
+  --graphite: #666666;
+  --ash: #999999;
 
-  /* Action color = Deep Indigo (filled CTA), honey/terracotta only as accents. */
-  --teal: #234386;
-  --teal-hover: #2f56ab;
-  --teal-wash: #eef1f9;
-  --teal-line: #b9c5e4;
-  --teal-line-soft: #d9e0f1;
+  /* Action color = Lavender, the single accent that carries every CTA. */
+  --teal: #3e8ddf;
+  --teal-hover: #1278e2;
+  --teal-wash: #eef4fc;
+  --teal-line: #b6d0f0;
+  --teal-line-soft: #d9e7f7;
 
-  /* Warm accents — decoration and status only, never filled buttons. */
-  --honey: #ffc400;
-  --terracotta: #ed7328;
-  --mint-sage: #a2d3a6;
-  --sky-blue: #6aa8dc;
-  --warm-sand: #d2b68c;
+  /* Functional accents — status and categories only, never on chrome. */
+  --mint: #33c758;
+  --mint-wash: #def6e4;
+  --amber: #ffa600;
+  --sky: #2c78fc;
+  --magenta: #d6409f;
+  --ember: #ff3e00;
 
-  /* Sprite fur palette, reused so the UI and the creature feel like one family. */
+  /* Sprite fur palette, kept so the creature stays in the same family. */
   --fur-light: #ffe9c4;
   --fur-mid: #ffd08e;
   --fur-deep: #f3ae63;
   --fur-ink: #7a4a24;
   --blush: #ff8fa3;
 
-  --red: #c44536;
-  --red-soft: #fdf1ee;
-  --warn-bg: #fff5dc;
-  --warn-text: #8a5a12;
-  --ok: #3d8f58;
-  --ok-soft: #eaf6ec;
+  --red: #d6409f;
+  --red-soft: #fcebf5;
+  --warn-bg: #fff6e0;
+  --warn-text: #8a5a00;
+  --ok: #33c758;
+  --ok-soft: #def6e4;
 
-  /* Shape: soft 8px cards vs 32px pill buttons — the radius contrast is intentional. */
-  --radius-card: 8px;
+  /* Shape: 16px cards, 9999px pill buttons — flat, light, fast. */
+  --radius-card: 16px;
   --radius-input: 8px;
-  --radius-button: 32px;
+  --radius-button: 9999px;
   --radius-pill: 9999px;
-  --shadow-subtle: 0 2px 10px rgba(35, 67, 134, 0.06);
-  --shadow-card: rgba(0, 0, 0, 0.05) 0 10px 24px 0;
+  --shadow-subtle: rgba(0, 0, 0, 0.06) 0 1px 3px 0;
+  --shadow-card: rgba(0, 0, 0, 0.06) 0 1px 3px 0, rgba(0, 0, 0, 0.06) 0 8px 16px 0;
 
   --font-ui: "MiSans", "Inter Tight", "Inter", "Segoe UI", "Microsoft YaHei",
     system-ui, -apple-system, sans-serif;
-  /* Display voice for headings: heavy, rounded, friendly. */
-  --font-display: "MiSans", "Baloo 2", "Nunito", "Inter Tight", "Microsoft YaHei",
+  /* Display voice: same family, tight negative tracking — engineered, not editorial. */
+  --font-display: "MiSans", "Inter Tight", "Inter", "Microsoft YaHei",
     system-ui, sans-serif;
 
   /* Aliases kept so the view code can stay on a small set of names. */
@@ -75,7 +77,7 @@
   --text-soft: var(--graphite);
   --text-muted: var(--ash);
   --accent: var(--teal);
-  --accent-soft: rgba(35, 67, 134, 0.07);
+  --accent-soft: rgba(62, 141, 223, 0.08);
   --accent-line: var(--teal-line-soft);
   --radius: var(--radius-card);
 
@@ -100,12 +102,13 @@ body {
   font-size: 14px;
   line-height: 1.5;
   font-weight: 400;
-  letter-spacing: 0;
+  /* Tight negative tracking is what makes the type feel engineered. */
+  letter-spacing: -0.02em;
   font-feature-settings: "ss01" on, "tnum" on;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Display voice: rounded, friendly headings — matches the sprite's soft shapes.
+/* Headings: same family, weight 600, tight tracking — no separate display face.
    品牌字标（.brand-name/.brand-sub）单独定义，不走这里。 */
 h1,
 h2,
@@ -113,21 +116,21 @@ h3,
 h4,
 .page-title,
 .panel-head h2 {
-  font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--ink);
 }
 
-/* Editorial eyebrow labels: wide tracking, uppercase — the system's signature. */
+/* Captions and labels: small, muted, no wide tracking — Visitors reads as fast
+   and light, not editorial. */
 .eyebrow,
 .nav-hint,
 .chip,
 .page-sub,
 .muted.small-text {
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  font-size: 11px;
+  letter-spacing: 0;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -157,7 +160,7 @@ strong {
 }
 
 ::selection {
-  background: rgba(35, 67, 134, 0.16);
+  background: rgba(62, 141, 223, 0.16);
   color: var(--ink);
 }
 
@@ -188,10 +191,6 @@ a:focus-visible {
   gap: 28px;
   padding: 24px 16px 20px;
   background: var(--sidebar-bg);
-  /* Honey wash at the top, mint at the bottom — mirrors the sprite's fur tones. */
-  background-image:
-    radial-gradient(22rem 16rem at 0% 0%, rgba(255, 196, 0, 0.14), transparent 62%),
-    radial-gradient(22rem 16rem at 0% 100%, rgba(162, 211, 166, 0.18), transparent 60%);
   border-right: 1px solid var(--hairline);
   min-width: 0;
 }
@@ -280,19 +279,18 @@ a:focus-visible {
   flex-direction: row;
   align-items: center;
   gap: 10px;
-  padding: 11px 12px;
+  padding: 10px 12px;
   border: none;
-  border-radius: var(--radius-card);
+  border-radius: 9999px;
   background: transparent;
-  color: var(--graphite);
+  color: var(--ash);
   text-align: left;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .nav-item:hover {
   background: var(--warm-mist);
   color: var(--ink);
-  transform: translateX(2px);
 }
 
 .nav-item.active {
@@ -419,16 +417,10 @@ a:focus-visible {
   color: var(--ash);
 }
 
+/* Visitors 是纯白画布，不用装饰晕染 —— 界面靠 hairline 边框和留白分层。 */
 .main {
   overflow-y: auto;
   background: var(--parchment);
-  /* Warm organic washes bleeding from the corners — the reference system's
-     signature decoration. Kept soft so content stays the focus. */
-  background-image:
-    radial-gradient(42rem 28rem at 104% -6%, rgba(255, 196, 0, 0.20), transparent 60%),
-    radial-gradient(38rem 26rem at -8% 102%, rgba(162, 211, 166, 0.24), transparent 58%),
-    radial-gradient(28rem 20rem at 92% 98%, rgba(237, 115, 40, 0.12), transparent 56%);
-  background-attachment: fixed;
 }
 
 .page {
@@ -564,62 +556,58 @@ a:focus-visible {
 
 .primary,
 .ghost {
-  height: 38px;
+  height: 36px;
   padding: 0 20px;
   border: 1px solid transparent;
   border-radius: var(--radius-button);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease,
-    transform 0.16s ease, box-shadow 0.16s ease;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 
-/* Filled CTA: the only saturated fill in the system — Deep Indigo. */
+/* Filled CTA: Lavender is the only saturated fill in the system.
+   Flat — no lift, no drop shadow, just the hairline ring. */
 .primary {
   background: var(--teal);
   border-radius: var(--radius-button);
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(35, 67, 134, 0.22);
+  box-shadow: rgba(0, 0, 0, 0.08) 0 1px 1px 1px, rgba(0, 0, 0, 0.06) 0 0 0 0.5px;
 }
 
 .primary:hover:not(:disabled) {
   background: var(--teal-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(35, 67, 134, 0.28);
 }
 
 .primary:active:not(:disabled) {
-  transform: translateY(0);
-  box-shadow: 0 2px 8px rgba(35, 67, 134, 0.22);
+  background: var(--teal-hover);
 }
 
-/* Outlined secondary: hairline indigo, warm wash on hover. */
+/* Ghost: no border at all — relies on whitespace and contrast alone. */
 .ghost {
   background: transparent;
-  border-color: var(--teal-line);
-  color: var(--teal);
+  border-color: transparent;
+  color: var(--graphite);
 }
 
 .ghost:hover:not(:disabled) {
-  background: var(--teal-wash);
-  border-color: var(--teal);
-  color: var(--teal);
+  background: var(--warm-mist);
+  color: var(--ink);
 }
 
 .ghost.strong {
-  color: var(--teal);
-  font-weight: 600;
+  color: var(--ink);
+  font-weight: 500;
 }
 
 .ghost.danger {
   color: var(--red);
-  border-color: rgba(196, 69, 54, 0.35);
 }
 
 .ghost.danger:hover:not(:disabled) {
   background: var(--red-soft);
-  border-color: var(--red);
+  color: var(--red);
 }
 
 button:disabled {
@@ -913,7 +901,7 @@ button:disabled {
 .settings-grid select:focus {
   outline: none;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.16);
+  box-shadow: 0 0 0 3px rgba(62, 141, 223, 0.16);
 }
 
 .settings-divider {
@@ -939,7 +927,7 @@ button:disabled {
 
 .synonym-input:focus {
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.16);
+  box-shadow: 0 0 0 3px rgba(62, 141, 223, 0.16);
 }
 
 .checkbox-line {
@@ -1013,7 +1001,7 @@ button:disabled {
 
 .chip.ok {
   border-color: transparent;
-  background: rgba(35, 67, 134, 0.06);
+  background: rgba(24, 25, 37, 0.06);
   color: var(--ink);
 }
 
@@ -1181,7 +1169,7 @@ button:disabled {
 
 .deep-parse.running {
   border-color: var(--teal);
-  background: rgba(35, 67, 134, 0.06);
+  background: rgba(24, 25, 37, 0.06);
   color: var(--teal);
 }
 
@@ -1229,7 +1217,7 @@ button:disabled {
 
 .parse-filter.active {
   border-color: var(--teal);
-  background: rgba(35, 67, 134, 0.06);
+  background: rgba(24, 25, 37, 0.06);
   color: var(--teal);
 }
 
@@ -1861,7 +1849,7 @@ button:disabled {
 
 .composer-box:focus-within {
   border-color: var(--teal);
-  box-shadow: 0 0 0 4px rgba(35, 67, 134, 0.14);
+  box-shadow: 0 0 0 4px rgba(62, 141, 223, 0.14);
 }
 
 .composer-box textarea {
@@ -2029,7 +2017,7 @@ button:disabled {
 
 .ext-chip.selected {
   border-color: var(--teal);
-  background: rgba(35, 67, 134, 0.06);
+  background: rgba(24, 25, 37, 0.06);
   color: var(--ink);
 }
 
@@ -2135,7 +2123,7 @@ button:disabled {
 .inbox-target select:focus {
   outline: none;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.16);
+  box-shadow: 0 0 0 3px rgba(62, 141, 223, 0.16);
 }
 
 /* ---------- External agents ---------- */
@@ -2360,18 +2348,13 @@ button:disabled {
   font-size: 11px;
 }
 
+/* Card: white fill + 1px Fog border, no hover elevation — flat by design. */
 .panel {
   padding: 20px;
   background: var(--soft-paper);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-subtle);
   overflow-x: auto;
-  transition: box-shadow 0.18s ease, transform 0.18s ease;
-}
-
-.panel:hover {
-  box-shadow: var(--shadow-card);
 }
 
 .panel-head {
@@ -3105,7 +3088,7 @@ button:disabled {
 .create-modal-body input:focus {
   outline: none;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.16);
+  box-shadow: 0 0 0 3px rgba(62, 141, 223, 0.16);
 }
 
 .create-modal-actions {
@@ -3201,7 +3184,7 @@ body.pin-window {
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: var(--ink, #234386);
+  color: var(--ink, #181925);
   font-size: 17px;
   line-height: 1;
   cursor: pointer;
@@ -3779,7 +3762,7 @@ body.pin-window {
 
 .search-input-row:focus-within {
   border-color: var(--teal);
-  box-shadow: 0 0 0 4px rgba(35, 67, 134, 0.12);
+  box-shadow: 0 0 0 4px rgba(62, 141, 223, 0.12);
 }
 
 .search-input-row > svg {
@@ -3836,7 +3819,7 @@ body.pin-window {
 .search-filters input:focus {
   outline: none;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(35, 67, 134, 0.14);
+  box-shadow: 0 0 0 3px rgba(62, 141, 223, 0.14);
 }
 
 .search-check {
@@ -4010,7 +3993,7 @@ html.sprite-panel-window body {
 /* 文件拖到「最近收集」面板上时的落点提示（内阴影，不改变布局尺寸）。 */
 .sprite-panel.dragging {
   background: rgba(255, 255, 255, 0.99);
-  box-shadow: inset 0 0 0 2px rgba(35, 67, 134, 0.38);
+  box-shadow: inset 0 0 0 2px rgba(62, 141, 223, 0.38);
 }
 
 /* 小精灵下方的即时反馈条：面板改成独立窗口后，拖放/粘贴结果仍要看得见。 */
@@ -4023,8 +4006,8 @@ html.sprite-panel-window body {
   padding: 3px 6px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(210, 182, 140, 0.28);
-  color: #234386;
+  border: 1px solid rgba(232, 232, 232, 0.8);
+  color: #181925;
   font-size: 11px;
   line-height: 1.35;
   text-align: center;
@@ -4200,8 +4183,8 @@ html.sprite-panel-window body {
   min-height: 0;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.97);
-  border: 1px solid rgba(210, 182, 140, 0.22);
-  box-shadow: 0 18px 40px rgba(35, 67, 134, 0.22);
+  border: 1px solid rgba(232, 232, 232, 0.7);
+  box-shadow: 0 18px 40px rgba(62, 141, 223, 0.22);
   overflow: hidden;
 }
 
@@ -4210,18 +4193,18 @@ html.sprite-panel-window body {
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px 8px;
-  border-bottom: 1px solid rgba(35, 67, 134, 0.08);
+  border-bottom: 1px solid rgba(62, 141, 223, 0.10);
 }
 
 .sprite-panel header strong {
   display: block;
   font-size: 14px;
-  color: #234386;
+  color: #181925;
 }
 
 .sprite-panel header span {
   font-size: 11px;
-  color: #54689a;
+  color: #666666;
 }
 
 .sprite-close {
@@ -4229,7 +4212,7 @@ html.sprite-panel-window body {
   height: 26px;
   border-radius: 50%;
   border: 0;
-  background: rgba(35, 67, 134, 0.06);
+  background: rgba(24, 25, 37, 0.06);
   color: #34595a;
   font-size: 17px;
   cursor: pointer;
@@ -4244,7 +4227,7 @@ html.sprite-panel-window body {
 
 .sprite-empty {
   margin: 26px 16px;
-  color: #54689a;
+  color: #666666;
   font-size: 12px;
   line-height: 1.6;
   text-align: center;
@@ -4265,7 +4248,7 @@ html.sprite-panel-window body {
 }
 
 .sprite-item:hover {
-  background: rgba(210, 182, 140, 0.09);
+  background: rgba(232, 232, 232, 0.5);
 }
 
 .sprite-dot {
@@ -4292,7 +4275,7 @@ html.sprite-panel-window body {
 .sprite-item-name {
   font-size: 12px;
   font-weight: 600;
-  color: #234386;
+  color: #181925;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4300,12 +4283,12 @@ html.sprite-panel-window body {
 
 .sprite-item-meta {
   font-size: 10.5px;
-  color: #54689a;
+  color: #666666;
 }
 
 .sprite-item-snippet {
   font-size: 10.5px;
-  color: #8a98b8;
+  color: #999999;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -4325,9 +4308,9 @@ html.sprite-panel-window body {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid rgba(35, 67, 134, 0.08);
+  border-top: 1px solid rgba(62, 141, 223, 0.10);
   font-size: 10px;
-  color: #8a98b8;
+  color: #999999;
 }
 
 .sprite-panel footer span {
@@ -4339,7 +4322,7 @@ html.sprite-panel-window body {
 .sprite-refresh {
   flex: none;
   border: 0;
-  background: rgba(210, 182, 140, 0.14);
+  background: rgba(232, 232, 232, 0.6);
   color: #236b6b;
   padding: 4px 9px;
   border-radius: 999px;
@@ -4364,8 +4347,8 @@ html.sprite-panel-window body {
   padding: 4px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.98);
-  border: 1px solid rgba(210, 182, 140, 0.24);
-  box-shadow: 0 10px 24px rgba(35, 67, 134, 0.2);
+  border: 1px solid rgba(232, 232, 232, 0.7);
+  box-shadow: 0 10px 24px rgba(62, 141, 223, 0.20);
 }
 
 .sprite-menu button {
@@ -4375,12 +4358,12 @@ html.sprite-panel-window body {
   padding: 8px 12px;
   text-align: left;
   font-size: 12px;
-  color: #234386;
+  color: #181925;
   cursor: pointer;
 }
 
 .sprite-menu button:hover {
-  background: rgba(210, 182, 140, 0.14);
+  background: rgba(232, 232, 232, 0.6);
 }
 
 @keyframes sprite-float {
@@ -4523,7 +4506,7 @@ html.sprite-panel-window body {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-bottom: 1px solid rgba(234, 223, 205, 0.7);
+  border-bottom: 1px solid rgba(232, 232, 232, 0.8);
   cursor: pointer;
 }
 
@@ -4532,11 +4515,11 @@ html.sprite-panel-window body {
 }
 
 .inventory-file:hover {
-  background: #fdf6ea;
+  background: #fafafa;
 }
 
 .inventory-file.selected {
-  background: rgba(35, 67, 134, 0.045);
+  background: rgba(24, 25, 37, 0.045);
 }
 
 .inventory-file input[type="checkbox"] {
@@ -4624,7 +4607,7 @@ html.sprite-panel-window body {
 }
 
 .version-row.active {
-  background: rgba(35, 67, 134, 0.045);
+  background: rgba(24, 25, 37, 0.045);
 }
 
 .version-row-main {
@@ -4758,7 +4741,7 @@ html.sprite-panel-window body {
   align-items: center;
   gap: 14px;
   padding: 5px 0;
-  border-top: 1px solid rgba(234, 223, 205, 0.7);
+  border-top: 1px solid rgba(232, 232, 232, 0.8);
   font-size: 11.5px;
   color: var(--text-soft);
 }
@@ -4812,7 +4795,7 @@ html.sprite-panel-window body {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-bottom: 1px solid rgba(234, 223, 205, 0.7);
+  border-bottom: 1px solid rgba(232, 232, 232, 0.8);
   cursor: pointer;
 }
 
@@ -4821,11 +4804,11 @@ html.sprite-panel-window body {
 }
 
 .dup-item:hover {
-  background: #fdf6ea;
+  background: #fafafa;
 }
 
 .dup-item.active {
-  background: rgba(35, 67, 134, 0.045);
+  background: rgba(24, 25, 37, 0.045);
 }
 
 .dup-item input[type="radio"] {
