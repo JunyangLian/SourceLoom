@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { isTauri } from "./tauri";
-import logoMark from "./assets/sourceloom-mark.png";
+import logoMark from "./assets/sourceloom-mark.svg";
 import LibraryView from "./views/LibraryView";
 import InboxView from "./views/InboxView";
 import UpdatesView from "./views/UpdatesView";

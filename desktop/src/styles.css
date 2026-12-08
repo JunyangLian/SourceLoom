@@ -199,8 +199,10 @@ a:focus-visible {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 0 8px;
+  /* 窗口高度不足时不让品牌区被 flex 压缩，否则 logo 会被裁掉半截。 */
+  flex: none;
 }
 
 .brand-text {
@@ -227,16 +229,17 @@ a:focus-visible {
   color: var(--ink);
 }
 
+/* 品牌字标：与 docs/assets/sourceloom-wordmark.png 同比例（lockup 布局）
+   logo 高 = 中文字形高 + 行距 + 英文字形高；中文:英文 ≈ 1.37:1
+   Source 粗体 + logo 宝石蓝做视觉锚点，Loom 与中文用细体呼应。 */
 .brand-mark {
   display: block;
-  width: 32px;
-  height: 32px;
+  /* 高度 = 文字块总高：中文 19px×1.2 + 行距 3px + 英文 14px×1.3 ≈ 44px */
+  width: 44px;
+  height: 44px;
   flex: none;
-  border-radius: 8px;
 }
 
-/* 品牌字标：中文「拾源」用细体，与英文 Loom 的细体呼应；
-   Source 用粗体 + logo 宝石蓝做视觉锚点 —— 粗细对比即 RAGFlow 式的语义分层。 */
 .brand-name {
   font-family: var(--font-ui);
   font-size: 19px;
@@ -249,7 +252,7 @@ a:focus-visible {
 .brand-sub {
   margin-top: 3px;
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.3;
   letter-spacing: 0.02em;
   color: var(--ink);
