@@ -191,6 +191,13 @@ def test_api_jobs_and_retry(client, tmp_path):
     items = client.get("/api/jobs", params={"status": "failed"}).json()["items"]
     assert items and items[0]["name"] == "坏文档.docx"
 
+    # 知识库文件列表要带 job_id，前端才能行内重试。
+    files = client.get("/api/inventory/files",
+                       params={"source_id": source_id}).json()["items"]
+    failed = next(item for item in files if item["name"] == "坏文档.docx")
+    assert failed["status"] == "failed"
+    assert failed["job_id"] == items[0]["job_id"]
+
     retried = client.post(f"/api/jobs/{items[0]['job_id']}/retry")
     assert retried.status_code == 200
     assert retried.json()["state"] == "failed"

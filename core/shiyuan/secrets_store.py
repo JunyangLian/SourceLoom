@@ -124,7 +124,6 @@ def migrate_app_settings(conn: sqlite3.Connection) -> int:
     """把 answer/embedding 设置里的明文 api_key 就地加密，并清理旧页。"""
     if os.name != "nt":
         return 0
-    conn.execute("PRAGMA secure_delete = ON")
     migrated = 0
     for key in ("answer", "embedding"):
         row = conn.execute(
@@ -148,14 +147,4 @@ def migrate_app_settings(conn: sqlite3.Connection) -> int:
         )
         migrated += 1
     conn.commit()
-    if migrated:
-        try:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        except sqlite3.Error:
-            pass
-        try:
-            conn.execute("VACUUM")
-        except sqlite3.Error:
-            pass
-        conn.commit()
     return migrated

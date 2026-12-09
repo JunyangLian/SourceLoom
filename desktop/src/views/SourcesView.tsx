@@ -4,6 +4,7 @@ import type { Source } from "../api";
 import { pickDirectory } from "../tauri";
 import type { InventorySource } from "./InventoryView";
 import Icon from "../Icon";
+import Toast from "./Toast";
 
 export default function SourcesView({
   embedded = false,
@@ -118,8 +119,7 @@ export default function SourcesView({
         </header>
       )}
 
-      {error && <div className="alert error">{error}</div>}
-      {notice && <div className="notice">{notice}</div>}
+      <Toast text={error || notice} tone={error ? "error" : "info"} />
 
       <div className="notice">
         <strong>原件只读。</strong>

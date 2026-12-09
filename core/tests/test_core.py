@@ -274,8 +274,8 @@ def test_api_pause_and_events(client, tree):
     assert client.post(f"/api/sources/{source_id}/state", params={"state": "bogus"}).status_code == 422
 
 
-def test_bigram_fallback_matches_instr_and_cleans_up(conn, tmp_path):
-    """两字词优先走 bigram 倒排；索引缺失时回退 instr，结果保持一致。"""
+def test_short_terms_fall_back_and_clean_up(conn, tmp_path):
+    """两字词走 strpos 兜底；删除 chunk 后不再命中。"""
     from shiyuan import indexer
 
     root = tmp_path / "短词"
@@ -285,28 +285,19 @@ def test_bigram_fallback_matches_instr_and_cleans_up(conn, tmp_path):
     _scan(conn, source["source_id"])
     indexer.index_pending(conn, source["source_id"])
 
-    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] > 0
-    bigram = search.search(conn, "物种", use_vector=False)
-    names = [item["name"] for item in bigram["items"]]
-    assert "样本记录.md" in names
+    assert conn.execute(
+        "SELECT COUNT(*) FROM chunks WHERE search_text <> ''").fetchone()[0] > 0
+    hit = search.search(conn, "物种", use_vector=False)
+    assert "样本记录.md" in [item["name"] for item in hit["items"]]
 
-    # 模拟升级前尚未回填索引的库：bigram 行与回填水位都不存在，
-    # 查询应回退 instr 兜底，结果与 bigram 路径一致。
-    conn.execute("DELETE FROM chunk_bigram")
-    conn.execute("DELETE FROM app_settings WHERE key = 'bigram_backfill_rowid'")
-    conn.commit()
-    instr = search.search(conn, "物种", use_vector=False)
-    assert [item["name"] for item in instr["items"]] == names
-
-    # 删除 chunk 时触发器清理 bigram，避免留下孤儿行。
     conn.execute("DELETE FROM chunks")
     conn.commit()
-    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] == 0
+    after = search.search(conn, "物种", use_vector=False)
+    assert "样本记录.md" not in [item["name"] for item in after["items"]]
 
 
-def test_bigram_backfill_rebuilds_existing_chunks(conn, tmp_path):
-    """升级已有库时，回填脚本能把缺失的 bigram 行补齐。"""
-    from benchmarks import build_bigram
+def test_search_text_and_tsv_populated(conn, tmp_path):
+    """写入 chunk 时同步生成 jieba 分词文本与 tsvector。"""
     from shiyuan import indexer
 
     root = tmp_path / "回填"
@@ -315,17 +306,16 @@ def test_bigram_backfill_rebuilds_existing_chunks(conn, tmp_path):
     source = store.add_source(conn, root)
     _scan(conn, source["source_id"])
     indexer.index_pending(conn, source["source_id"])
-    conn.execute("DELETE FROM chunk_bigram")
-    conn.commit()
-    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] == 0
 
-    build_bigram.backfill(tmp_path / "test.db", batch=2)
+    row = conn.execute(
+        "SELECT search_text, tsv::text AS tsv FROM chunks LIMIT 1").fetchone()
+    assert row is not None
+    assert row["search_text"].strip()
+    assert row["tsv"].strip()
 
-    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] > 0
 
-
-def test_mixed_ascii_short_terms_use_bigram(conn, tmp_path):
-    """ASCII 短词（S2）与中文短词混合时也走 bigram，不再触发 instr 全表扫描。"""
+def test_mixed_ascii_short_terms_fall_back(conn, tmp_path):
+    """ASCII 短词（S2）与中文短词混合时走 strpos 兜底并能命中。"""
     from shiyuan import indexer
 
     root = tmp_path / "混合短词"
@@ -338,17 +328,8 @@ def test_mixed_ascii_short_terms_use_bigram(conn, tmp_path):
 
     profile: dict = {}
     result = search.search(conn, "S2 流程", use_vector=False, profile=profile)
-
     assert result["items"] and result["items"][0]["name"] == "流程.md"
-    assert profile.get("bigram_fallback_ms") is not None
-    assert "instr_fallback_ms" not in profile
-
-    # bigram 没有命中时仍回退 instr，保证子串语义的量级退化有兜底。
-    conn.execute("DELETE FROM chunk_bigram")
-    conn.commit()
-    fallback: dict = {}
-    search.search(conn, "S2 流程", use_vector=False, profile=fallback)
-    assert fallback.get("instr_fallback_ms") is not None
+    assert profile.get("instr_fallback_ms") is not None
 
 
 def test_search_offset_pages_are_consistent(conn, tmp_path):

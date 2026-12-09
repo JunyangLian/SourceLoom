@@ -12,7 +12,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from . import sprite, store
+from . import config, sprite, store
 
 SIMILAR_THRESHOLD = 0.85
 MIN_TEXT_CHARS = 120
@@ -23,7 +23,7 @@ SHINGLE_SIZE = 8
 ANCHOR_MOD = 32
 # 某个片段出现在过多文档里（模板页/通用段落）时不再用它生成候选，防止退化成全比较。
 MAX_ANCHOR_BUCKET = 128
-# 极端语料（大量模板化文档）下的硬上限：宁可少报，也不能让「更新」页卡死。
+# 极端语料（大量模板化文档）下的硬上限：宁可少报，也不能让知识库页卡死。
 MAX_COMPARED_PAIRS = 300_000
 
 
@@ -62,12 +62,23 @@ def _text_for_version(conn: sqlite3.Connection, version_id: str) -> str:
     return "\n".join(parts)
 
 
-def _signature(asset_ids: list[str]) -> str:
+def _signature(asset_ids: list[str], source_id: str | None = None) -> str:
     raw = "|".join(sorted(asset_ids)).encode("utf-8")
+    if source_id:
+        raw = f"{source_id}|".encode("utf-8") + raw
     return "dup_" + hashlib.sha1(raw).hexdigest()[:24]
 
 
-def _load_items(conn: sqlite3.Connection) -> list[dict]:
+def _load_items(conn: sqlite3.Connection, source_id: str | None = None) -> list[dict]:
+    clauses = [
+        "l.selected = 1",
+        "l.availability = 'AVAILABLE'",
+        "a.superseded_by IS NULL",
+    ]
+    params: list = []
+    if source_id:
+        clauses.append("l.source_id = ?")
+        params.append(source_id)
     rows = conn.execute(
         "SELECT l.location_id, l.asset_id, l.path, l.ext, l.size, l.first_seen_at,"
         " v.version_id, v.hash, s.kind AS source_kind, s.label AS source_label"
@@ -75,9 +86,9 @@ def _load_items(conn: sqlite3.Connection) -> list[dict]:
         " JOIN assets a ON a.asset_id = l.asset_id"
         " JOIN content_versions v ON v.asset_id = l.asset_id AND v.is_current = 1"
         " JOIN sources s ON s.source_id = l.source_id"
-        " WHERE l.selected = 1 AND l.availability = 'AVAILABLE'"
-        " AND a.superseded_by IS NULL"
-        " ORDER BY l.first_seen_at DESC",
+        " WHERE " + " AND ".join(clauses)
+        + " ORDER BY l.first_seen_at DESC",
+        params,
     ).fetchall()
     items: list[dict] = []
     seen_assets: set[str] = set()
@@ -98,7 +109,8 @@ def _load_items(conn: sqlite3.Connection) -> list[dict]:
             "hash": row["hash"],
             "source_kind": row["source_kind"],
             "source_label": row["source_label"],
-            "managed": row["source_kind"] == "inbox",
+            # 收件箱与知识库目录都是拾源保存的副本，可以安全删除。
+            "managed": row["source_kind"] in {"inbox", "library"},
             "chars": len(_normalize(text)),
             "text": text,
         })
@@ -224,12 +236,12 @@ def _find_groups(items: list[dict]) -> list[dict]:
 
 
 def list_groups(conn: sqlite3.Connection, limit: int = 50,
-                offset: int = 0) -> dict:
-    items = _load_items(conn)
+                offset: int = 0, source_id: str | None = None) -> dict:
+    items = _load_items(conn, source_id)
     decisions = _decisions(conn)
     result = []
     for group in _find_groups(items):
-        signature = _signature(group["asset_ids"])
+        signature = _signature(group["asset_ids"], source_id)
         if decisions.get(signature) == "keep_all":
             continue
         result.append({
@@ -261,26 +273,40 @@ def list_groups(conn: sqlite3.Connection, limit: int = 50,
     }
 
 
+def _managed_roots() -> list[Path]:
+    roots: list[Path] = []
+    try:
+        roots.append(sprite.inbox_root().resolve())
+    except OSError:
+        pass
+    try:
+        roots.append((config.app_home() / "libraries").resolve())
+    except OSError:
+        pass
+    return roots
+
+
 def _remove_managed_copy(path: str) -> bool:
     """只删除拾源自己保存的副本；用户原文件绝不删除。"""
     target = Path(path)
     try:
-        root = sprite.inbox_root().resolve()
-        if root not in target.resolve().parents:
-            return False
-        target.unlink()
-        return True
+        resolved = target.resolve()
+        for root in _managed_roots():
+            if root in resolved.parents:
+                target.unlink()
+                return True
+        return False
     except (OSError, ValueError):
         return False
 
 
 def decide(conn: sqlite3.Connection, signature: str, decision: str,
-           keep_asset_id: str | None = None) -> dict:
+           keep_asset_id: str | None = None, source_id: str | None = None) -> dict:
     if decision not in {"keep_all", "keep_one"}:
         raise ValueError("未知的处理方式")
     groups = {}
-    for group in _find_groups(_load_items(conn)):
-        group["signature"] = _signature(group["asset_ids"])
+    for group in _find_groups(_load_items(conn, source_id)):
+        group["signature"] = _signature(group["asset_ids"], source_id)
         groups[group["signature"]] = group
     group = groups.get(signature)
     if group is None:
@@ -303,6 +329,11 @@ def decide(conn: sqlite3.Connection, signature: str, decision: str,
                     (item["asset_id"],))
             ]
             store.set_locations_selected(conn, locations, False)
+            if locations:
+                marks = ",".join("?" for _ in locations)
+                conn.execute(
+                    f"DELETE FROM source_origins WHERE location_id IN ({marks})",
+                    locations)
             if item["managed"] and _remove_managed_copy(item["path"]):
                 deleted_files += 1
                 store.mark_missing(conn, locations)

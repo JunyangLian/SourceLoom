@@ -1,7 +1,7 @@
 import DuplicateReviewPanel from "./DuplicateReviewPanel";
 import HealthView from "./HealthView";
 
-export default function UpdatesView() {
+export default function UpdatesView({ ready }: { ready: boolean }) {
   return (
     <div className="view">
       <header className="view-head view-head-stack">
@@ -15,9 +15,9 @@ export default function UpdatesView() {
         </div>
       </header>
 
-      <DuplicateReviewPanel />
+      <DuplicateReviewPanel ready={ready} />
 
-      <HealthView embedded />
+      <HealthView embedded ready={ready} />
     </div>
   );
 }

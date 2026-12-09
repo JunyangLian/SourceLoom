@@ -166,7 +166,7 @@ def _asset_paths(conn: sqlite3.Connection) -> dict[str, str]:
     return {
         row["asset_id"]: row["path"]
         for row in conn.execute(
-            "SELECT l.asset_id, l.path FROM asset_locations l"
+            "SELECT l.asset_id, MIN(l.path) AS path FROM asset_locations l"
             " JOIN sources s ON s.source_id = l.source_id"
             " WHERE l.availability = 'AVAILABLE' AND s.state = 'active'"
             " GROUP BY l.asset_id")
@@ -339,7 +339,8 @@ def rebuild(conn: sqlite3.Connection, *, progress=None) -> dict:
         for alias in _aliases(item["kind"], item["canonical"])
     ]
     conn.executemany(
-        "INSERT OR IGNORE INTO doc_entity_aliases (alias, entity_id) VALUES (?, ?)",
+        "INSERT INTO doc_entity_aliases (alias, entity_id) VALUES (?, ?)"
+        " ON CONFLICT (alias, entity_id) DO NOTHING",
         aliases)
     conn.executemany(
         "INSERT INTO doc_entity_relations (src_entity_id, dst_entity_id,"

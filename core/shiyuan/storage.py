@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -55,6 +54,21 @@ def _data_size(root: Path) -> int:
     return total
 
 
+def _db_size() -> int:
+    """PostgreSQL 数据库占用（由数据库自己统计，不计入数据目录）。"""
+    try:
+        from . import db as db_module
+
+        conn = db_module.connect()
+        try:
+            return int(conn.execute(
+                "SELECT pg_database_size(current_database())").fetchone()[0] or 0)
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - 未连接数据库时返回 0
+        return 0
+
+
 def info() -> dict:
     """当前数据目录、默认位置与来源（默认 / 用户指定 / 环境变量）。"""
     current = config.app_home()
@@ -65,7 +79,8 @@ def info() -> dict:
         "env_home": os.environ.get("SHIYUAN_HOME") or None,
         "pointer": str(config.data_pointer_path()),
         "packaged": bool(getattr(sys, "frozen", False)),
-        "size_bytes": _data_size(current),
+        "database_url": config.database_url(),
+        "size_bytes": _data_size(current) + _db_size(),
     }
 
 
@@ -113,12 +128,8 @@ def migrate(target_dir: str) -> dict:
             if entry.name == "api-token":
                 _copy_entry(entry, dst / entry.name)
                 copied += 1
-        database = source / DB_NAME
-        if database.exists():
-            with sqlite3.connect(str(database)) as source_conn, \
-                    sqlite3.connect(str(dst / DB_NAME)) as target_conn:
-                source_conn.backup(target_conn)
-    except (OSError, sqlite3.Error) as exc:
+        # 数据库已迁移到 PostgreSQL，不再复制 shiyuan.db 文件。
+    except OSError as exc:
         raise ValueError(f"复制数据失败：{exc}") from exc
 
     try:

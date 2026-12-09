@@ -154,9 +154,6 @@ def _delete_artifacts(conn: sqlite3.Connection, artifact_ids: list[str]) -> int:
         version = conn.execute(
             "SELECT version_id FROM parse_artifacts WHERE artifact_id = ?",
             (artifact_id,)).fetchone()
-        conn.execute(
-            "DELETE FROM chunk_fts WHERE rowid IN"
-            " (SELECT rowid FROM chunks WHERE artifact_id = ?)", (artifact_id,))
         conn.execute("DELETE FROM chunks WHERE artifact_id = ?", (artifact_id,))
         conn.execute("DELETE FROM parse_artifacts WHERE artifact_id = ?", (artifact_id,))
         if version is not None:
@@ -236,6 +233,33 @@ def _apply(conn: sqlite3.Connection, kind: str, source_id: str) -> dict:
     return {"artifacts": removed, **knowledge_removed}
 
 
+# pg_database_size 会遍历数据库目录里的所有文件，数据库变大后单次可达数百毫秒。
+# 前端每隔几秒就会拉一次 /api/stats，这里按库名缓存几分钟，避免把统计轮询变成磁盘扫描。
+_DB_SIZE_TTL = 300.0
+_DB_SIZE_CACHE: dict[str, tuple[float, int]] = {}
+_DB_SIZE_LOCK = threading.Lock()
+
+
+def _db_size(conn: sqlite3.Connection) -> int:
+    try:
+        name = conn.execute("SELECT current_database()").fetchone()[0]
+    except Exception:  # noqa: BLE001 - 统计失败不影响维护状态
+        return 0
+    now = time.monotonic()
+    with _DB_SIZE_LOCK:
+        cached = _DB_SIZE_CACHE.get(name)
+        if cached is not None and now - cached[0] < _DB_SIZE_TTL:
+            return cached[1]
+    try:
+        size = int(conn.execute(
+            "SELECT pg_database_size(current_database())").fetchone()[0] or 0)
+    except Exception:  # noqa: BLE001 - 统计失败不影响维护状态
+        size = 0
+    with _DB_SIZE_LOCK:
+        _DB_SIZE_CACHE[name] = (now, size)
+    return size
+
+
 def stats(conn: sqlite3.Connection) -> dict:
     jobs = {
         f"{row['stage']}:{row['status']}": row["n"]
@@ -244,16 +268,7 @@ def stats(conn: sqlite3.Connection) -> dict:
     }
     chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     artifacts = conn.execute("SELECT COUNT(*) FROM parse_artifacts").fetchone()[0]
-    file_path = None
-    for row in conn.execute("PRAGMA database_list"):
-        if row["name"] == "main":
-            file_path = row["file"]
-    size = 0
-    if file_path:
-        path = Path(file_path)
-        for candidate in (path, path.with_name(path.name + "-wal")):
-            if candidate.exists():
-                size += candidate.stat().st_size
+    size = _db_size(conn)
     return {
         "jobs": jobs,
         "chunks": chunks,

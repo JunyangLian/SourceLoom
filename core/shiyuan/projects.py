@@ -83,7 +83,7 @@ def list_projects(conn: sqlite3.Connection, *, include_archived: bool = False,
         "   AS excluded_count"
         f" FROM projects p{where}"
         " ORDER BY CASE p.kind WHEN 'global' THEN 0 ELSE 1 END,"
-        " p.updated_at DESC, p.rowid DESC",
+        " p.updated_at DESC, p.created_at DESC, p.project_id DESC",
         params,
     ).fetchall()
     items = [dict(row) for row in rows]
@@ -206,11 +206,12 @@ def _materialize_source(conn: sqlite3.Connection, project_id: str,
     """把数据源里已经存在的资产补进项目；已存在的行（含排除）保持不动。"""
     now = _now()
     cursor = conn.execute(
-        "INSERT OR IGNORE INTO project_assets"
+        "INSERT INTO project_assets"
         " (project_id, asset_id, membership_type, priority, status, created_at)"
         " SELECT ?, l.asset_id, ?, 0, 'active', ?"
         " FROM asset_locations l WHERE l.source_id = ?"
-        " AND (? = '' OR l.rel_path LIKE ? || '%')",
+        " AND (? = '' OR l.rel_path LIKE ? || '%')"
+        " ON CONFLICT (project_id, asset_id) DO NOTHING",
         (project_id, relation_type, now, source_id, path_prefix, path_prefix),
     )
     return cursor.rowcount
@@ -479,11 +480,12 @@ def sync_source_assets(conn: sqlite3.Connection, source_id: str) -> int:
     for row in projects:
         prefix = row["path_prefix"] or ""
         cursor = conn.execute(
-            "INSERT OR IGNORE INTO project_assets"
+            "INSERT INTO project_assets"
             " (project_id, asset_id, membership_type, priority, status, created_at)"
             " SELECT ?, l.asset_id, ?, 0, 'active', ?"
             " FROM asset_locations l WHERE l.source_id = ?"
-            " AND (? = '' OR l.rel_path LIKE ? || '%')",
+            " AND (? = '' OR l.rel_path LIKE ? || '%')"
+            " ON CONFLICT (project_id, asset_id) DO NOTHING",
             (row["project_id"], row["relation_type"], now, source_id, prefix, prefix),
         )
         total += cursor.rowcount
@@ -780,7 +782,7 @@ def list_global_assets(conn: sqlite3.Connection, *, unassigned: bool = False,
         " (SELECT a.state FROM content_versions v"
         "   LEFT JOIN parse_artifacts a ON a.version_id = v.version_id"
         "   WHERE v.asset_id = l.asset_id AND v.is_current = 1 LIMIT 1) AS parse_state,"
-        " (SELECT GROUP_CONCAT(p.name, '、') FROM project_assets pa"
+        " (SELECT string_agg(p.name, '、') FROM project_assets pa"
         "   JOIN projects p ON p.project_id = pa.project_id"
         "   WHERE pa.asset_id = l.asset_id) AS projects"
         " FROM asset_locations l JOIN sources s ON s.source_id = l.source_id"

@@ -1,19 +1,29 @@
-"""SQLite 连接与表结构。
+"""PostgreSQL 存储层：连接、Schema 与初始化。
 
-M1 落地"位置 / 资产 / 内容版本"；M3 增加 parse_artifacts、chunks 与 FTS5。
-index_jobs（异步任务表）仍未建：当前解析在扫描线程内同步完成。
+历史版本使用内嵌 SQLite；现在统一改用 PostgreSQL。为了尽量少改动上层模块，
+这里提供一个轻量连接包装：
+- 仍接受 `?` 占位符（内部转换为 psycopg 的 `%s`，并处理字面量 `%`）；
+- 行对象同时支持 `row[0]` 与 `row["col"]`、`.keys()`、`dict(row)`，与 sqlite3.Row 用法兼容；
+- 提供 `execute / executemany / executescript / commit / close`。
+
+全文检索改用 PostgreSQL `tsvector`：`chunks.search_text` 存应用层（jieba）分词后的文本，
+`chunks.tsv` 为 `to_tsvector('simple', search_text)` 的生成列，并建 GIN 索引。
 """
 
 from __future__ import annotations
 
-import sqlite3
+import os
 from datetime import datetime
-from pathlib import Path
+from typing import Any, Iterable, Sequence
 
-from .config import db_path
+import psycopg
 
-SCHEMA_VERSION = 6
+from . import config
+from .config import db_path  # 兼容旧调用点（mcp_server 等）；PG 下不作为连接目标
 
+SCHEMA_VERSION = 8
+
+# 迁移为 PostgreSQL 后的完整结构（全新库，不再需要 SQLite 的补列/备份逻辑）。
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
     source_id    TEXT PRIMARY KEY,
@@ -23,9 +33,8 @@ CREATE TABLE IF NOT EXISTS sources (
     excludes     TEXT NOT NULL DEFAULT '[]',
     state        TEXT NOT NULL DEFAULT 'active',
     health       TEXT NOT NULL DEFAULT 'unknown',
-    -- 0 = 旧行为（加入即入库）；1 = 先盘点、由用户逐文件勾选入库
     selection_mode INTEGER NOT NULL DEFAULT 0,
-    kind         TEXT NOT NULL DEFAULT 'folder',   -- folder / inbox
+    kind         TEXT NOT NULL DEFAULT 'folder',
     last_scan_at TEXT,
     l0_completed_at TEXT,
     l1_completed_at TEXT,
@@ -38,7 +47,6 @@ CREATE TABLE IF NOT EXISTS assets (
     asset_id   TEXT PRIMARY KEY,
     kind       TEXT NOT NULL DEFAULT 'file',
     lifecycle  TEXT NOT NULL DEFAULT 'active',
-    -- 被同家族的新版取代后保留资产与历史，但检索不再把它当作当前事实
     superseded_by TEXT,
     created_at TEXT NOT NULL
 );
@@ -52,9 +60,8 @@ CREATE TABLE IF NOT EXISTS asset_locations (
     native_file_id TEXT,
     availability   TEXT NOT NULL DEFAULT 'AVAILABLE',
     size           INTEGER NOT NULL DEFAULT 0,
-    mtime_ns       INTEGER NOT NULL DEFAULT 0,
+    mtime_ns       BIGINT NOT NULL DEFAULT 0,
     ext            TEXT NOT NULL DEFAULT '',
-    -- 用户是否选择把该文件加入知识库；未选文件只做轻量盘点
     selected       INTEGER NOT NULL DEFAULT 1,
     selected_at    TEXT,
     first_seen_at  TEXT NOT NULL,
@@ -66,29 +73,27 @@ CREATE INDEX IF NOT EXISTS idx_locations_asset ON asset_locations(asset_id);
 CREATE INDEX IF NOT EXISTS idx_locations_native ON asset_locations(source_id, native_file_id);
 CREATE INDEX IF NOT EXISTS idx_locations_avail ON asset_locations(source_id, availability);
 
--- 项目：逻辑知识空间，不是物理文件夹；文件始终留在原位置。
--- 同一资产可被多个项目引用，项目关系不复制资产、不重复解析、不重复生成向量。
 CREATE TABLE IF NOT EXISTS projects (
     project_id       TEXT PRIMARY KEY,
     name             TEXT NOT NULL,
     description      TEXT NOT NULL DEFAULT '',
-    status           TEXT NOT NULL DEFAULT 'active',          -- active / archived
-    kind             TEXT NOT NULL DEFAULT 'standard',        -- global / standard
-    retrieval_policy TEXT NOT NULL DEFAULT 'project_first',    -- project_first / expanded / global
-    privacy_policy   TEXT NOT NULL DEFAULT 'external_allowed', -- external_allowed / local_only
+    status           TEXT NOT NULL DEFAULT 'active',
+    kind             TEXT NOT NULL DEFAULT 'standard',
+    retrieval_policy TEXT NOT NULL DEFAULT 'project_first',
+    privacy_policy   TEXT NOT NULL DEFAULT 'external_allowed',
     created_at       TEXT NOT NULL,
     updated_at       TEXT NOT NULL
 );
 
--- 全局项目有且只有一个：数据页录入的文件夹自动属于它，子项目按需拉取。
--- 唯一索引在补列之后创建，旧库才能先 ADD COLUMN kind 再建索引。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_global
+    ON projects(kind) WHERE kind = 'global';
 
 CREATE TABLE IF NOT EXISTS project_sources (
     project_id       TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
     source_id        TEXT NOT NULL REFERENCES sources(source_id) ON DELETE CASCADE,
-    relation_type    TEXT NOT NULL DEFAULT 'primary',          -- primary / linked
+    relation_type    TEXT NOT NULL DEFAULT 'primary',
     retrieval_policy TEXT NOT NULL DEFAULT 'inherit',
-    path_prefix      TEXT NOT NULL DEFAULT '',                 -- 数据源内子目录（rel_path 前缀）
+    path_prefix      TEXT NOT NULL DEFAULT '',
     created_at       TEXT NOT NULL,
     PRIMARY KEY (project_id, source_id)
 );
@@ -99,7 +104,7 @@ CREATE INDEX IF NOT EXISTS idx_project_sources_source
 CREATE TABLE IF NOT EXISTS project_assets (
     project_id      TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
     asset_id        TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
-    membership_type TEXT NOT NULL DEFAULT 'primary',           -- primary / linked / excluded
+    membership_type TEXT NOT NULL DEFAULT 'primary',
     priority        INTEGER NOT NULL DEFAULT 0,
     status          TEXT NOT NULL DEFAULT 'active',
     created_at      TEXT NOT NULL,
@@ -116,32 +121,28 @@ CREATE TABLE IF NOT EXISTS content_versions (
     asset_id    TEXT NOT NULL REFERENCES assets(asset_id),
     hash        TEXT NOT NULL,
     size        INTEGER NOT NULL,
-    mtime_ns    INTEGER NOT NULL,
+    mtime_ns    BIGINT NOT NULL,
     observed_at TEXT NOT NULL,
     is_current  INTEGER NOT NULL DEFAULT 1,
-    -- observed：未入库文件的观察版本；pending/preview：待确认新版；
-    -- confirming：用户已确认、等待解析成功；confirmed：知识库当前版本；failed：解析失败
     state       TEXT NOT NULL DEFAULT 'confirmed'
 );
 
 CREATE INDEX IF NOT EXISTS idx_versions_asset ON content_versions(asset_id, is_current);
+CREATE INDEX IF NOT EXISTS idx_versions_state ON content_versions(asset_id, state);
 
--- 疑似新版：同路径覆盖（overwrite）或不同路径的相似文件（similar）。
--- 用户确认后才会切换检索/引用使用的当前版。
 CREATE TABLE IF NOT EXISTS version_candidates (
     candidate_id    TEXT PRIMARY KEY,
     source_id       TEXT NOT NULL,
-    kind            TEXT NOT NULL,              -- overwrite / similar
-    asset_id        TEXT NOT NULL,              -- 新文件的资产
-    base_asset_id   TEXT,                       -- 原当前版资产（similar 时不同）
+    kind            TEXT NOT NULL,
+    asset_id        TEXT NOT NULL,
+    base_asset_id   TEXT,
     family_id       TEXT,
-    left_version_id TEXT,                       -- 原当前版本
-    right_version_id TEXT,                      -- 新版本
-    similarity      REAL,
+    left_version_id TEXT,
+    right_version_id TEXT,
+    similarity      DOUBLE PRECISION,
     reason          TEXT,
     state           TEXT NOT NULL DEFAULT 'pending',
-                                                -- pending/later/confirming/awaiting_parse/failed/resolved
-    resolution      TEXT,                       -- current / independent
+    resolution      TEXT,
     error           TEXT,
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL,
@@ -171,7 +172,7 @@ CREATE TABLE IF NOT EXISTS source_scan_runs (
 );
 
 CREATE TABLE IF NOT EXISTS maintenance_events (
-    event_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id  BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     type      TEXT NOT NULL,
     source_id TEXT,
     detail    TEXT,
@@ -179,17 +180,16 @@ CREATE TABLE IF NOT EXISTS maintenance_events (
     timestamp TEXT NOT NULL
 );
 
--- 以下为 M3 内容层：解析产物与检索块。缓存键 = version_id + parser_signature。
 CREATE TABLE IF NOT EXISTS parse_artifacts (
     artifact_id      TEXT PRIMARY KEY,
     version_id       TEXT NOT NULL,
     parser_signature TEXT NOT NULL,
-    state            TEXT NOT NULL,          -- ok / empty / failed
-    quality          TEXT NOT NULL DEFAULT 'good',  -- good / low / empty
+    state            TEXT NOT NULL,
+    quality          TEXT NOT NULL DEFAULT 'good',
     char_count       INTEGER NOT NULL DEFAULT 0,
-    page_count       INTEGER NOT NULL DEFAULT 0,    -- PDF 总页数（其他类型为 0）
-    text_pages       INTEGER NOT NULL DEFAULT 0,    -- 有文本层的页数
-    image_count      INTEGER NOT NULL DEFAULT 0,    -- 演示文稿等内嵌图片数（供 L2 OCR 判定）
+    page_count       INTEGER NOT NULL DEFAULT 0,
+    text_pages       INTEGER NOT NULL DEFAULT 0,
+    image_count      INTEGER NOT NULL DEFAULT 0,
     message          TEXT,
     created_at       TEXT NOT NULL,
     UNIQUE (version_id, parser_signature)
@@ -204,9 +204,11 @@ CREATE TABLE IF NOT EXISTS chunks (
     asset_id    TEXT NOT NULL,
     ordinal     INTEGER NOT NULL,
     text        TEXT NOT NULL,
+    search_text TEXT NOT NULL DEFAULT '',
+    tsv         tsvector GENERATED ALWAYS AS (to_tsvector('simple', search_text)) STORED,
     page        INTEGER,
     sheet       TEXT,
-    bbox        TEXT,                        -- OCR 行坐标 JSON：[[x,y,w,h], …]
+    bbox        TEXT,
     char_start  INTEGER NOT NULL DEFAULT 0,
     char_end    INTEGER NOT NULL DEFAULT 0
 );
@@ -214,36 +216,10 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE INDEX IF NOT EXISTS idx_chunks_artifact ON chunks(artifact_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_version ON chunks(version_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_asset ON chunks(asset_id);
--- 证据上下文只读目标 chunk 前后各一段；没有 (version_id, ordinal) 联合索引时，
--- 整篇只有一章的大文件必须先扫完该章的全部 chunk 才能定位邻接片段。
-CREATE INDEX IF NOT EXISTS idx_chunks_version_ordinal
-    ON chunks(version_id, ordinal);
--- 项目统计需要「某资产的 chunk + 是否有向量」，复合索引避免回表读正文。
+CREATE INDEX IF NOT EXISTS idx_chunks_version_ordinal ON chunks(version_id, ordinal);
 CREATE INDEX IF NOT EXISTS idx_chunks_asset_chunk ON chunks(asset_id, chunk_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_tsv ON chunks USING gin(tsv);
 
--- 中文没有词边界，trigram 让"结果表"这类子串可以直接命中（查询需 ≥3 字符，
--- 更短的查询在 search.py 里退化为 LIKE 扫描）。
-CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING fts5(
-    text,
-    chunk_id UNINDEXED,
-    version_id UNINDEXED,
-    tokenize = 'trigram'
-);
-
--- 两字词兜底：CJK 2-gram + 2–3 字符 ASCII 词的独立倒排。
--- rowid 与 chunks.rowid 对齐，避免再存一份 chunk_id / 路径。
-CREATE VIRTUAL TABLE IF NOT EXISTS chunk_bigram USING fts5(
-    tokens,
-    tokenize = 'unicode61'
-);
-
--- 删除 chunk 时同步清理 bigram，覆盖重索引、撤销授权和家族清理等所有路径。
-CREATE TRIGGER IF NOT EXISTS chunks_bigram_cleanup AFTER DELETE ON chunks
-BEGIN
-    DELETE FROM chunk_bigram WHERE rowid = OLD.rowid;
-END;
-
--- 文档层级：Section 从现有 chunk 顺序恢复，不重新解析原文。
 CREATE TABLE IF NOT EXISTS document_sections (
     section_id        TEXT PRIMARY KEY,
     version_id        TEXT NOT NULL,
@@ -273,19 +249,21 @@ CREATE TABLE IF NOT EXISTS chunk_sections (
 CREATE INDEX IF NOT EXISTS idx_chunk_sections_section
     ON chunk_sections(section_id);
 
--- chunk 被删除时同步清理层级映射，覆盖重索引与维护清理。
-CREATE TRIGGER IF NOT EXISTS chunks_sections_cleanup AFTER DELETE ON chunks
+CREATE OR REPLACE FUNCTION chunks_cleanup_fn() RETURNS trigger AS $$
 BEGIN
     DELETE FROM chunk_sections WHERE chunk_id = OLD.chunk_id;
-END;
-
--- 实体提及随 chunk 删除失效；关系与计数由下一次全量重建修正。
-CREATE TRIGGER IF NOT EXISTS chunks_entity_mentions_cleanup AFTER DELETE ON chunks
-BEGIN
     DELETE FROM doc_entity_mentions WHERE chunk_id = OLD.chunk_id;
+    -- 重解析会整块替换 chunk：不清掉旧向量与跳过记录，就会留下孤儿向量。
+    DELETE FROM chunk_embeddings WHERE chunk_id = OLD.chunk_id;
+    DELETE FROM chunk_embedding_skips WHERE chunk_id = OLD.chunk_id;
+    RETURN OLD;
 END;
+$$ LANGUAGE plpgsql;
 
--- 主题索引：文档级轻量主题（文件夹 / 文件名主题词），不依赖模型。
+DROP TRIGGER IF EXISTS chunks_cleanup ON chunks;
+CREATE TRIGGER chunks_cleanup AFTER DELETE ON chunks
+FOR EACH ROW EXECUTE FUNCTION chunks_cleanup_fn();
+
 CREATE TABLE IF NOT EXISTS document_topics (
     topic_id        TEXT PRIMARY KEY,
     label           TEXT NOT NULL,
@@ -300,7 +278,7 @@ CREATE INDEX IF NOT EXISTS idx_topics_kind ON document_topics(kind, doc_count);
 CREATE TABLE IF NOT EXISTS topic_documents (
     topic_id          TEXT NOT NULL,
     asset_id          TEXT NOT NULL,
-    weight            REAL NOT NULL DEFAULT 0,
+    weight            DOUBLE PRECISION NOT NULL DEFAULT 0,
     is_representative INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (topic_id, asset_id)
 );
@@ -308,7 +286,6 @@ CREATE TABLE IF NOT EXISTS topic_documents (
 CREATE INDEX IF NOT EXISTS idx_topic_documents_asset
     ON topic_documents(asset_id);
 
--- 确定性实体与共现关系：编号、版本、染色体、拉丁名与文件名主题词。
 CREATE TABLE IF NOT EXISTS doc_entities (
     entity_id     TEXT PRIMARY KEY,
     kind          TEXT NOT NULL,
@@ -348,7 +325,6 @@ CREATE INDEX IF NOT EXISTS idx_doc_entity_mentions_asset
 CREATE INDEX IF NOT EXISTS idx_doc_entity_mentions_entity
     ON doc_entity_mentions(entity_id);
 
--- 无向共现关系按 (src < dst) 存一份；遍历时双向查询。
 CREATE TABLE IF NOT EXISTS doc_entity_relations (
     src_entity_id TEXT NOT NULL,
     dst_entity_id TEXT NOT NULL,
@@ -361,13 +337,11 @@ CREATE TABLE IF NOT EXISTS doc_entity_relations (
 CREATE INDEX IF NOT EXISTS idx_doc_entity_relations_dst
     ON doc_entity_relations(dst_entity_id);
 
--- M4：回答设置（提供商、模型、密钥等）。密钥只在本机数据库里，接口永不回显。
 CREATE TABLE IF NOT EXISTS app_settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
 
--- M6：解析任务账本。一个内容版本在一个阶段（l1 文本 / l2 OCR）只有一条记录。
 CREATE TABLE IF NOT EXISTS index_jobs (
     job_id     TEXT PRIMARY KEY,
     source_id  TEXT NOT NULL,
@@ -384,19 +358,19 @@ CREATE TABLE IF NOT EXISTS index_jobs (
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON index_jobs(stage, status);
 CREATE INDEX IF NOT EXISTS idx_jobs_source ON index_jobs(source_id);
 
--- 可选语义检索：按 chunk 保存向量，模型名参与匹配；换模型需要重建。
 CREATE TABLE IF NOT EXISTS chunk_embeddings (
+    seq        BIGINT GENERATED BY DEFAULT AS IDENTITY UNIQUE,
     chunk_id   TEXT PRIMARY KEY,
     asset_id   TEXT,
     model      TEXT NOT NULL,
     dim        INTEGER NOT NULL,
-    vector     BLOB NOT NULL,
+    vector     BYTEA NOT NULL,
     updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_embeddings_model ON chunk_embeddings(model);
+CREATE INDEX IF NOT EXISTS idx_embeddings_asset ON chunk_embeddings(asset_id);
 
--- 不值得做语义向量的 chunk（纯数字表格、序列、空文本）：记下原因，避免每次重建都重新判断。
 CREATE TABLE IF NOT EXISTS chunk_embedding_skips (
     chunk_id   TEXT PRIMARY KEY,
     model      TEXT NOT NULL,
@@ -406,7 +380,6 @@ CREATE TABLE IF NOT EXISTS chunk_embedding_skips (
 
 CREATE INDEX IF NOT EXISTS idx_embedding_skips_model ON chunk_embedding_skips(model);
 
--- 对话管理：会话与消息（助手消息的完整结果存 payload JSON）。
 CREATE TABLE IF NOT EXISTS chat_sessions (
     session_id TEXT PRIMARY KEY,
     title      TEXT NOT NULL,
@@ -417,16 +390,15 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
 CREATE TABLE IF NOT EXISTS chat_messages (
     message_id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
-    role       TEXT NOT NULL,            -- user / assistant
+    role       TEXT NOT NULL,
     content    TEXT NOT NULL,
-    payload    TEXT,                     -- assistant：完整 AnswerResult JSON
+    payload    TEXT,
     created_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session
     ON chat_messages(session_id, created_at);
 
--- 文档家族：同一份知识内容的不同版本文件。成员仍各自保留独立资产与路径。
 CREATE TABLE IF NOT EXISTS document_families (
     family_id            TEXT PRIMARY KEY,
     title                TEXT NOT NULL,
@@ -441,7 +413,7 @@ CREATE TABLE IF NOT EXISTS document_family_members (
     family_id    TEXT NOT NULL,
     asset_id     TEXT NOT NULL,
     version_label TEXT,
-    similarity   REAL,
+    similarity   DOUBLE PRECISION,
     is_recommended INTEGER NOT NULL DEFAULT 0,
     reason       TEXT,
     PRIMARY KEY (family_id, asset_id)
@@ -450,7 +422,6 @@ CREATE TABLE IF NOT EXISTS document_family_members (
 CREATE INDEX IF NOT EXISTS idx_family_members_asset
     ON document_family_members(asset_id);
 
--- 家族内段落级内容分组：相同段落只存一份，来源保留到 chunk。
 CREATE TABLE IF NOT EXISTS family_content_groups (
     content_group_id    TEXT PRIMARY KEY,
     family_id           TEXT NOT NULL,
@@ -474,44 +445,40 @@ CREATE TABLE IF NOT EXISTS family_content_sources (
 CREATE INDEX IF NOT EXISTS idx_content_sources_group
     ON family_content_sources(content_group_id);
 
--- 近似重复审核：用户对一组高度相似文件的选择（全部保留 / 只保留一份）。
--- signature 由组内资产 ID 排序后哈希得到；成员变化后会重新询问。
 CREATE TABLE IF NOT EXISTS duplicate_reviews (
     signature     TEXT PRIMARY KEY,
     asset_ids     TEXT NOT NULL,
-    decision      TEXT NOT NULL,             -- keep_all / keep_one
+    decision      TEXT NOT NULL,
     keep_asset_id TEXT,
     created_at    TEXT NOT NULL
 );
 
--- 外部 Agent 连接：Codex / Claude Code / DeepSeek Harness 等本机客户端。
--- token 用 DPAPI 保护；列表接口永不回显明文，只有配置接口按需解密。
 CREATE TABLE IF NOT EXISTS external_clients (
     client_id    TEXT PRIMARY KEY,
     name         TEXT NOT NULL,
     preset       TEXT NOT NULL,
-    transport    TEXT NOT NULL,            -- mcp / http
+    transport    TEXT NOT NULL,
     token        TEXT NOT NULL,
     state        TEXT NOT NULL DEFAULT 'active',
-    project_id   TEXT,                     -- 绑定的项目；为空按全局项目处理
+    project_id   TEXT,
     created_at   TEXT NOT NULL,
     last_test_at TEXT,
-    last_status  TEXT,                     -- ok / failed
+    last_status  TEXT,
     last_error   TEXT,
     call_count   INTEGER NOT NULL DEFAULT 0,
     last_call_at TEXT
 );
 
--- 衍生知识：由生成模型批量产出的层级摘要、实体关系与 FAQ。
--- 任务账本 UNIQUE(kind, scope_id)：同一份内容（文档/家族）每种知识只有一条任务，
--- 内容重新解析后重新入队会重置为 pending，再次生成。
+CREATE INDEX IF NOT EXISTS idx_external_clients_project
+    ON external_clients(project_id);
+
 CREATE TABLE IF NOT EXISTS knowledge_jobs (
     job_id     TEXT PRIMARY KEY,
-    kind       TEXT NOT NULL,              -- summary / entities / questions
-    scope_type TEXT NOT NULL,              -- document / family
+    kind       TEXT NOT NULL,
+    scope_type TEXT NOT NULL,
     scope_id   TEXT NOT NULL,
     model      TEXT,
-    status     TEXT NOT NULL DEFAULT 'pending',  -- pending / running / done / failed
+    status     TEXT NOT NULL DEFAULT 'pending',
     attempts   INTEGER NOT NULL DEFAULT 0,
     error      TEXT,
     updated_at TEXT NOT NULL,
@@ -523,12 +490,12 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_jobs_status
 
 CREATE TABLE IF NOT EXISTS knowledge_summaries (
     summary_id TEXT PRIMARY KEY,
-    scope_type TEXT NOT NULL,              -- document / family
+    scope_type TEXT NOT NULL,
     scope_id   TEXT NOT NULL,
     title      TEXT NOT NULL,
     summary    TEXT NOT NULL,
     model      TEXT,
-    status     TEXT NOT NULL DEFAULT 'ok', -- ok / failed
+    status     TEXT NOT NULL DEFAULT 'ok',
     updated_at TEXT NOT NULL,
     UNIQUE (scope_type, scope_id)
 );
@@ -536,8 +503,6 @@ CREATE TABLE IF NOT EXISTS knowledge_summaries (
 CREATE INDEX IF NOT EXISTS idx_knowledge_summaries_scope
     ON knowledge_summaries(scope_type, scope_id);
 
--- 衍生知识 - 关系层：实体 / 关系 / FAQ。family_id 存生成时的分组键
--- （家族级为 family_id，文档级为 asset_id）。
 CREATE TABLE IF NOT EXISTS knowledge_entities (
     entity_id   TEXT PRIMARY KEY,
     family_id   TEXT NOT NULL,
@@ -558,7 +523,7 @@ CREATE TABLE IF NOT EXISTS knowledge_relations (
     subject     TEXT NOT NULL,
     predicate   TEXT NOT NULL,
     object      TEXT NOT NULL,
-    confidence  REAL NOT NULL DEFAULT 0.5,
+    confidence  DOUBLE PRECISION NOT NULL DEFAULT 0.5,
     evidence    TEXT NOT NULL DEFAULT '',
     model       TEXT,
     updated_at  TEXT NOT NULL,
@@ -581,32 +546,29 @@ CREATE TABLE IF NOT EXISTS knowledge_questions (
 CREATE INDEX IF NOT EXISTS idx_knowledge_questions_family
     ON knowledge_questions(family_id);
 
--- FAQ 的语义向量，独立于 chunk_embeddings：chunk 清理不会误删知识向量。
 CREATE TABLE IF NOT EXISTS knowledge_vectors (
     knowledge_id TEXT PRIMARY KEY,
-    kind         TEXT NOT NULL,              -- question
+    kind         TEXT NOT NULL,
     model        TEXT NOT NULL,
     dim          INTEGER NOT NULL,
-    vector       BLOB NOT NULL,
+    vector       BYTEA NOT NULL,
     updated_at   TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_vectors_model
     ON knowledge_vectors(model);
 
--- v4：确定性知识引擎。KnowledgeAtom 只保存可回溯原文的高价值知识，
--- 不把每个 chunk / 实体提及 / 单元格都物化成原子知识。
 CREATE TABLE IF NOT EXISTS knowledge_atoms (
     atom_id           TEXT PRIMARY KEY,
-    knowledge_type    TEXT NOT NULL,              -- fact/definition/method/parameter/measurement/relation...
+    knowledge_type    TEXT NOT NULL,
     subject           TEXT NOT NULL DEFAULT '',
     predicate         TEXT NOT NULL DEFAULT '',
-    value_json        TEXT,                       -- JSON：数值、对象或关系目标
-    value_type        TEXT NOT NULL DEFAULT '',   -- number/string/object
+    value_json        TEXT,
+    value_type        TEXT NOT NULL DEFAULT '',
     unit              TEXT NOT NULL DEFAULT '',
-    qualifiers_json   TEXT NOT NULL DEFAULT '{}', -- 阶段/群体/时间/条件等限定
-    statement         TEXT NOT NULL,              -- 可逐字核对的原文陈述
-    origin_method     TEXT NOT NULL,              -- deterministic_rule/native_parser/table_extraction/...
+    qualifiers_json   TEXT NOT NULL DEFAULT '{}',
+    statement         TEXT NOT NULL,
+    origin_method     TEXT NOT NULL,
     origin_provider   TEXT NOT NULL DEFAULT 'none',
     origin_model      TEXT,
     extractor_version TEXT NOT NULL DEFAULT '1.0',
@@ -627,8 +589,6 @@ CREATE INDEX IF NOT EXISTS idx_atoms_type_status
 CREATE INDEX IF NOT EXISTS idx_atoms_subject
     ON knowledge_atoms(subject);
 
--- 原子知识的证据：一条知识可以有多个来源；删除来源时只删证据，
--- 由治理层决定知识是保留（仍有其他来源）还是标记 unsupported。
 CREATE TABLE IF NOT EXISTS knowledge_atom_evidence (
     evidence_id  TEXT PRIMARY KEY,
     atom_id      TEXT NOT NULL REFERENCES knowledge_atoms(atom_id) ON DELETE CASCADE,
@@ -649,19 +609,23 @@ CREATE INDEX IF NOT EXISTS idx_atom_evidence_atom
 CREATE INDEX IF NOT EXISTS idx_atom_evidence_asset
     ON knowledge_atom_evidence(asset_id);
 
--- 统一候选池：确定性规则、模型、Agent、用户提交都先进入这里，
--- 校验通过后才晋升为 knowledge_atoms。
 CREATE TABLE IF NOT EXISTS knowledge_candidates (
     candidate_id    TEXT PRIMARY KEY,
     knowledge_type  TEXT NOT NULL,
     statement       TEXT NOT NULL DEFAULT '',
     payload_json    TEXT NOT NULL,
-    source          TEXT NOT NULL,              -- deterministic_rule/local_model/external_model/external_agent/user
+    source          TEXT NOT NULL,
     agent_identifier TEXT,
     request_id      TEXT,
-    status          TEXT NOT NULL DEFAULT 'pending', -- pending/promoted/merged/needs_review/rejected
+    status          TEXT NOT NULL DEFAULT 'pending',
     reason          TEXT,
     atom_id         TEXT,
+    tier            TEXT,
+    verification_level TEXT,
+    priority        INTEGER NOT NULL DEFAULT 0,
+    evidence_json   TEXT,
+    reviewed_at     TEXT,
+    reviewed_by     TEXT,
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
 );
@@ -669,11 +633,10 @@ CREATE TABLE IF NOT EXISTS knowledge_candidates (
 CREATE INDEX IF NOT EXISTS idx_candidates_status
     ON knowledge_candidates(status, updated_at);
 
--- 治理审计：晋升、拒绝、过期等动作都留痕，不能靠删除未处理候选制造完成率。
 CREATE TABLE IF NOT EXISTS knowledge_candidate_events (
     event_id       TEXT PRIMARY KEY,
     candidate_id   TEXT NOT NULL,
-    action         TEXT NOT NULL,               -- assess/promote_auto/review_approve/review_reject/expire
+    action         TEXT NOT NULL,
     actor          TEXT,
     reason         TEXT,
     created_at     TEXT NOT NULL
@@ -681,155 +644,264 @@ CREATE TABLE IF NOT EXISTS knowledge_candidate_events (
 CREATE INDEX IF NOT EXISTS idx_candidate_events_candidate
     ON knowledge_candidate_events(candidate_id, created_at);
 
--- 每个资产的知识抽取进度：同一 content version 只抽取一次，
--- 文件内容变化后重新抽取该资产，而不是重建全库知识。
 CREATE TABLE IF NOT EXISTS knowledge_atom_assets (
     asset_id    TEXT PRIMARY KEY,
     version_id  TEXT NOT NULL,
-    state       TEXT NOT NULL DEFAULT 'done',   -- done / failed
+    state       TEXT NOT NULL DEFAULT 'done',
     atom_count  INTEGER NOT NULL DEFAULT 0,
     updated_at  TEXT NOT NULL
 );
-"""
 
+CREATE TABLE IF NOT EXISTS ingest_records (
+    record_id    TEXT PRIMARY KEY,
+    asset_id     TEXT NOT NULL,
+    version_id   TEXT,
+    location_id  TEXT,
+    name         TEXT NOT NULL,
+    source_path  TEXT,
+    library_id   TEXT,
+    library_name TEXT,
+    status_override TEXT,
+    message      TEXT,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ingest_records_created
+    ON ingest_records(created_at);
 
-# v2/v3 新增列的索引必须在 _ensure_columns 之后创建，旧库才能先补列再建索引。
-POST_MIGRATION_INDEXES = """
-CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_global
-    ON projects(kind) WHERE kind = 'global';
-CREATE INDEX IF NOT EXISTS idx_embeddings_asset ON chunk_embeddings(asset_id);
-CREATE INDEX IF NOT EXISTS idx_external_clients_project
-    ON external_clients(project_id);
+-- 复制入库文件的原始来源：用于检测用户磁盘上的源文件是否被更新。
+CREATE TABLE IF NOT EXISTS source_origins (
+    origin_id       TEXT PRIMARY KEY,
+    library_id      TEXT NOT NULL REFERENCES sources(source_id) ON DELETE CASCADE,
+    location_id     TEXT,
+    asset_id        TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE,
+    origin_path     TEXT NOT NULL,
+    origin_dir      TEXT NOT NULL,
+    origin_name     TEXT NOT NULL,
+    native_file_id  TEXT,
+    size            BIGINT NOT NULL DEFAULT 0,
+    mtime_ns        BIGINT NOT NULL DEFAULT 0,
+    content_hash    TEXT,
+    state           TEXT NOT NULL DEFAULT 'active',
+    baseline_at     TEXT NOT NULL,
+    last_checked_at TEXT,
+    last_change_at  TEXT,
+    last_error      TEXT,
+    created_at      TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_origins_location
+    ON source_origins(location_id) WHERE location_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_origins_library_path
+    ON source_origins(library_id, lower(origin_path));
+CREATE INDEX IF NOT EXISTS idx_origins_native
+    ON source_origins(origin_dir, native_file_id);
+CREATE INDEX IF NOT EXISTS idx_origins_state
+    ON source_origins(library_id, state);
+CREATE INDEX IF NOT EXISTS idx_candidates_source
+    ON version_candidates(source_id, kind, state);
+
+-- 脱敏词库：用户维护的公司名、缩写、项目名等难检测词条。
+CREATE TABLE IF NOT EXISTS redaction_terms (
+    term_id        TEXT PRIMARY KEY,
+    library_id     TEXT,
+    label          TEXT NOT NULL,
+    term           TEXT NOT NULL,
+    case_sensitive INTEGER NOT NULL DEFAULT 0,
+    enabled        INTEGER NOT NULL DEFAULT 1,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_redaction_terms_enabled
+    ON redaction_terms(enabled);
+
+-- 脱敏会话：保存占位符到真实值的映射，用于 Agent 回复后一键还原。
+CREATE TABLE IF NOT EXISTS redaction_sessions (
+    session_id   TEXT PRIMARY KEY,
+    title        TEXT NOT NULL,
+    location_id  TEXT,
+    source_chars INTEGER NOT NULL DEFAULT 0,
+    mapping      TEXT NOT NULL,
+    prompt       TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_redaction_sessions_created
+    ON redaction_sessions(created_at);
+
 CREATE INDEX IF NOT EXISTS idx_locations_selected
     ON asset_locations(source_id, selected, availability);
-CREATE INDEX IF NOT EXISTS idx_versions_state
-    ON content_versions(asset_id, state);
 CREATE INDEX IF NOT EXISTS idx_assets_superseded
     ON assets(superseded_by);
 """
 
 
-def connect(path: Path | str | None = None) -> sqlite3.Connection:
-    target = Path(path) if path is not None else db_path()
-    # FastAPI 的同步依赖可能在线程池的不同线程里初始化与收尾，连接不能沿用
-    # sqlite3 默认的同线程限制；每个连接仍只服务单次请求，不跨请求共享。
-    conn = sqlite3.connect(str(target), timeout=30.0, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    return conn
+class Row:
+    """兼容 sqlite3.Row 的行对象：支持下标（int/str）、keys() 与 dict(row)。"""
+
+    __slots__ = ("_keys", "_index", "_values")
+
+    def __init__(self, keys: Sequence[str], index: dict[str, int],
+                 values: Sequence[Any]) -> None:
+        self._keys = tuple(keys)
+        self._index = index
+        self._values = tuple(values)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return self._values[self._index[key]]
+
+    def keys(self) -> list[str]:
+        return list(self._keys)
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+    def __contains__(self, key) -> bool:
+        return key in self._index
+
+    def __repr__(self) -> str:
+        return f"Row({dict(zip(self._keys, self._values))})"
 
 
-def _ensure_columns(conn: sqlite3.Connection) -> None:
-    """给旧数据库补列：CREATE IF NOT EXISTS 不会修改已存在的表。"""
-    additions = {
-        "sources": {
-            "l0_completed_at": "TEXT",
-            "l1_completed_at": "TEXT",
-            "l2_completed_at": "TEXT",
-            "full_coverage_at": "TEXT",
-            "selection_mode": "INTEGER NOT NULL DEFAULT 0",
-            "kind": "TEXT NOT NULL DEFAULT 'folder'",
-        },
-        "assets": {
-            "superseded_by": "TEXT",
-        },
-        "asset_locations": {
-            "selected": "INTEGER NOT NULL DEFAULT 1",
-            "selected_at": "TEXT",
-        },
-        "content_versions": {
-            "state": "TEXT NOT NULL DEFAULT 'confirmed'",
-        },
-        "version_candidates": {
-            "resolution": "TEXT",
-            "error": "TEXT",
-        },
-        "source_scan_runs": {
-            "files_skipped": "INTEGER NOT NULL DEFAULT 0",
-            "skip_reasons": "TEXT",
-        },
-        "parse_artifacts": {
-            "page_count": "INTEGER NOT NULL DEFAULT 0",
-            "text_pages": "INTEGER NOT NULL DEFAULT 0",
-            "image_count": "INTEGER NOT NULL DEFAULT 0",
-        },
-        "chunks": {
-            "bbox": "TEXT",
-            "char_start": "INTEGER NOT NULL DEFAULT 0",
-            "char_end": "INTEGER NOT NULL DEFAULT 0",
-        },
-        "project_sources": {"path_prefix": "TEXT NOT NULL DEFAULT ''"},
-        "projects": {"kind": "TEXT NOT NULL DEFAULT 'standard'"},
-        "external_clients": {"project_id": "TEXT"},
-        "chunk_embeddings": {"asset_id": "TEXT"},
-        "knowledge_candidates": {
-            "tier": "TEXT",
-            "verification_level": "TEXT",
-            "priority": "INTEGER NOT NULL DEFAULT 0",
-            "evidence_json": "TEXT",
-            "reviewed_at": "TEXT",
-            "reviewed_by": "TEXT",
-        },
-    }
-    for table, columns in additions.items():
-        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
-        for name, ddl in columns.items():
-            if name not in existing:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+def _row_factory(cursor):
+    keys = [item.name for item in cursor.description] if cursor.description else []
+    index = {name: position for position, name in enumerate(keys)}
+
+    def make(values: Sequence[Any]) -> Row:
+        return Row(keys, index, values)
+
+    return make
 
 
-def _schema_version(conn: sqlite3.Connection) -> int:
-    """读取数据库结构版本；没有记录但有 sources 表视为 v1。"""
-    exists = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'"
-    ).fetchone()
-    if exists is None:
-        return 0
-    row = conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()
-    if row is None:
-        return 1
-    try:
-        return int(row["value"])
-    except (TypeError, ValueError):
-        return 1
+_PLACEHOLDER = "\x00"
 
 
-def _database_file(conn: sqlite3.Connection) -> Path | None:
-    for row in conn.execute("PRAGMA database_list"):
-        if row["name"] == "main" and row["file"]:
-            return Path(row["file"])
-    return None
+def _to_pyformat(sql: str) -> str:
+    """把 SQLite 的 `?` 占位符换成 psycopg 的 `%s`，同时转义字面量 `%`。"""
+    if "?" not in sql:
+        return sql.replace("%", "%%")
+    sql = sql.replace("?", _PLACEHOLDER)
+    sql = sql.replace("%", "%%")
+    return sql.replace(_PLACEHOLDER, "%s")
 
 
-def _backfill_embedding_assets(conn: sqlite3.Connection) -> None:
-    """v3：把向量行关联到资产，项目统计与范围过滤不再回表读向量。"""
-    pending = conn.execute(
-        "SELECT 1 FROM chunk_embeddings WHERE asset_id IS NULL LIMIT 1").fetchone()
-    if pending is None:
-        return
-    conn.execute(
-        "UPDATE chunk_embeddings SET asset_id = ("
-        " SELECT c.asset_id FROM chunks c WHERE c.chunk_id = chunk_embeddings.chunk_id)"
-        " WHERE asset_id IS NULL")
+class Connection:
+    """对 psycopg 连接的轻量包装，尽量保持 sqlite3.Connection 的调用习惯。"""
+
+    def __init__(self, conn: psycopg.Connection) -> None:
+        self._conn = conn
+        self._transactions: list = []
+
+    def execute(self, sql: str, params=None):
+        if params is None:
+            return self._conn.execute(sql)
+        return self._conn.execute(_to_pyformat(sql), params)
+
+    def executemany(self, sql: str, seq: Iterable[Sequence[Any]]):
+        cursor = self._conn.cursor()
+        cursor.executemany(_to_pyformat(sql), list(seq))
+        return cursor
+
+    def executescript(self, script: str) -> None:
+        for statement in _split_sql(script):
+            self._conn.execute(statement)
+
+    def commit(self) -> None:
+        # 连接使用 autocommit；显式事务里由事务上下文负责提交，这里保持幂等。
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def cursor(self):
+        return self._conn.cursor()
+
+    def __enter__(self) -> "Connection":
+        # autocommit 连接上显式开启事务，`with conn:` 才具备原子性；
+        # 嵌套调用由 psycopg 自动降级为 SAVEPOINT。
+        transaction = self._conn.transaction()
+        transaction.__enter__()
+        self._transactions.append(transaction)
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        if not self._transactions:
+            if exc_type is None:
+                self._conn.commit()
+            else:
+                self._conn.rollback()
+            return False
+        transaction = self._transactions.pop()
+        return transaction.__exit__(exc_type, exc, tb)
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
 
 
-def _ensure_global_project(conn: sqlite3.Connection) -> None:
-    """确保全局项目存在，并把历史外部连接归入全局项目。
+def _split_sql(script: str) -> list[str]:
+    """按 `;` 切分脚本，忽略 `$$ ... $$` 内的分号（触发器函数体）。"""
+    statements: list[str] = []
+    buffer: list[str] = []
+    in_dollar = False
+    index = 0
+    length = len(script)
+    while index < length:
+        if script.startswith("$$", index):
+            in_dollar = not in_dollar
+            buffer.append("$$")
+            index += 2
+            continue
+        char = script[index]
+        if char == ";" and not in_dollar:
+            statement = "".join(buffer).strip()
+            if statement:
+                statements.append(statement)
+            buffer = []
+        else:
+            buffer.append(char)
+        index += 1
+    tail = "".join(buffer).strip()
+    if tail:
+        statements.append(tail)
+    return statements
 
-    全局项目是虚拟的：数据页录入的文件夹天然属于它，不写 project_sources，
-    也不复制 project_assets；子项目按需通过 source_id 拉取。
+
+def connect(path: Path | str | None = None) -> Connection:
+    """建立 PostgreSQL 连接。
+
+    - 显式传入 `postgresql://` 连接串时直接使用；
+    - 旧的“数据库文件路径”参数在 PostgreSQL 下会被忽略（生产统一用公共 schema）；
+    - 测试通过 `SHIYUAN_DATABASE_SCHEMA` 指定独立 schema。
     """
+    dsn = config.database_url()
+    schema: str | None = config.database_schema()
+    if path is not None:
+        text = str(path)
+        if text.startswith(("postgres://", "postgresql://")):
+            dsn = text
+    conn = psycopg.connect(dsn, autocommit=True, row_factory=_row_factory)
+    if schema:
+        conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+        conn.execute(f'SET search_path TO "{schema}", public, pg_temp')
+    return Connection(conn)
+
+
+def _ensure_global_project(conn: Connection) -> None:
+    """确保全局项目存在，并把历史外部连接归入全局项目。"""
     from .projects import GLOBAL_PROJECT_DESCRIPTION, GLOBAL_PROJECT_ID, GLOBAL_PROJECT_NAME
 
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     conn.execute(
-        "INSERT OR IGNORE INTO projects"
+        "INSERT INTO projects"
         " (project_id, name, description, status, kind, retrieval_policy,"
         "  privacy_policy, created_at, updated_at)"
-        " VALUES (?, ?, ?, 'active', 'global', 'global', 'external_allowed', ?, ?)",
+        " VALUES (?, ?, ?, 'active', 'global', 'global', 'external_allowed', ?, ?)"
+        " ON CONFLICT (project_id) DO NOTHING",
         (GLOBAL_PROJECT_ID, GLOBAL_PROJECT_NAME, GLOBAL_PROJECT_DESCRIPTION, now, now),
     )
     conn.execute(
@@ -844,35 +916,11 @@ def _ensure_global_project(conn: sqlite3.Connection) -> None:
     )
 
 
-def _backup_database(conn: sqlite3.Connection) -> str | None:
-    """结构升级前做一次在线备份，文件名带时间戳，不和正式库混用。"""
-    target = _database_file(conn)
-    if target is None or not target.exists():
-        return None
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup = target.with_name(f"{target.stem}.bak-{stamp}{target.suffix}")
-    dest = sqlite3.connect(str(backup))
-    try:
-        conn.backup(dest)
-    finally:
-        dest.close()
-    return str(backup)
-
-
-def init_db(conn: sqlite3.Connection) -> None:
-    version = _schema_version(conn)
-    if 0 < version < SCHEMA_VERSION:
-        # 迁移失败不能破坏原库：先备份，再执行只增不删的建表与补列。
-        _backup_database(conn)
+def init_db(conn: Connection) -> None:
     conn.executescript(SCHEMA)
-    _ensure_columns(conn)
-    conn.executescript(POST_MIGRATION_INDEXES)
-    if version < 3:
-        _backfill_embedding_assets(conn)
     _ensure_global_project(conn)
     conn.execute(
         "INSERT INTO app_settings (key, value) VALUES ('schema_version', ?)"
-        " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         (str(SCHEMA_VERSION),),
     )
-    conn.commit()

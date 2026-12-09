@@ -483,7 +483,7 @@ def _query_vector(settings: dict, text: str) -> list[float]:
 def _vector_cache_key(conn: sqlite3.Connection, model: str) -> tuple:
     """只查总数与 rowid 水位；MAX(updated_at) 会退化成全表扫描，约 0.6 秒。"""
     row = conn.execute(
-        "SELECT COUNT(*) AS n, COALESCE(MAX(rowid), 0) AS r"
+        "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS r"
         " FROM chunk_embeddings WHERE model = ?", (model,)).fetchone()
     return (model, int(row["n"]), int(row["r"]))
 
@@ -561,10 +561,10 @@ def _build_cache(conn: sqlite3.Connection, model: str) -> dict | None:
     cache["dim"] = int(dim_row["dim"])
     _ensure_capacity(numpy, cache, max(1, key[1]))
     for row in conn.execute(
-            "SELECT e.rowid AS rowid, e.chunk_id AS chunk_id, e.asset_id AS asset_id,"
+            "SELECT e.seq AS rowid, e.chunk_id AS chunk_id, e.asset_id AS asset_id,"
             " e.dim AS dim, e.vector AS vector"
             " FROM chunk_embeddings e"
-            " WHERE e.model = ? ORDER BY e.rowid", (model,)):
+            " WHERE e.model = ? ORDER BY e.seq", (model,)):
         if int(row["dim"]) != cache["dim"]:
             continue
         values = numpy.frombuffer(row["vector"], dtype=numpy.float32)
@@ -587,13 +587,8 @@ def _build_cache(conn: sqlite3.Connection, model: str) -> dict | None:
 
 
 def _connection_path(conn: sqlite3.Connection) -> str | None:
-    """重建线程需要单独连接；沿用当前连接指向的数据库文件。"""
-    try:
-        row = conn.execute("PRAGMA database_list").fetchone()
-    except sqlite3.Error:
-        return None
-    path = row["file"] if row is not None else ""
-    return path or None
+    """PostgreSQL 下无需文件路径；后台重建直接用默认连接串。"""
+    return None
 
 
 def _start_rebuild(model: str, store_path: str | None) -> None:
@@ -645,17 +640,17 @@ def _refresh_cache(conn: sqlite3.Connection, model: str) -> dict:
         return cache
 
     added = conn.execute(
-        "SELECT COUNT(*) FROM chunk_embeddings WHERE model = ? AND rowid > ?",
+        "SELECT COUNT(*) FROM chunk_embeddings WHERE model = ? AND seq > ?",
         (model, cache["max_rowid"])).fetchone()[0]
     if added:
         if added > _APPEND_LIMIT:
             _start_rebuild(model, _connection_path(conn))
             return cache
         rows = conn.execute(
-            "SELECT e.rowid AS rowid, e.chunk_id AS chunk_id, e.asset_id AS asset_id,"
+            "SELECT e.seq AS rowid, e.chunk_id AS chunk_id, e.asset_id AS asset_id,"
             " e.dim AS dim, e.vector AS vector"
             " FROM chunk_embeddings e"
-            " WHERE e.model = ? AND e.rowid > ? ORDER BY e.rowid",
+            " WHERE e.model = ? AND e.seq > ? ORDER BY e.seq",
             (model, cache["max_rowid"])).fetchall()
         last = _append_rows(_numpy_module(), cache, rows)
         if last is None:
@@ -814,14 +809,16 @@ def _scope_clauses(conn: sqlite3.Connection, allowed_assets: set[str] | None,
         conn.execute(f"CREATE TEMP TABLE IF NOT EXISTS {_SCOPE_ALLOWED}"
                      " (asset_id TEXT PRIMARY KEY)")
         conn.execute(f"DELETE FROM {_SCOPE_ALLOWED}")
-        conn.executemany(f"INSERT OR IGNORE INTO {_SCOPE_ALLOWED} (asset_id) VALUES (?)",
+        conn.executemany(f"INSERT INTO {_SCOPE_ALLOWED} (asset_id) VALUES (?)"
+                         " ON CONFLICT (asset_id) DO NOTHING",
                          [(asset_id,) for asset_id in allowed_assets])
         clauses.append(f"AND e.asset_id IN (SELECT asset_id FROM {_SCOPE_ALLOWED})")
     if excluded_assets:
         conn.execute(f"CREATE TEMP TABLE IF NOT EXISTS {_SCOPE_EXCLUDED}"
                      " (asset_id TEXT PRIMARY KEY)")
         conn.execute(f"DELETE FROM {_SCOPE_EXCLUDED}")
-        conn.executemany(f"INSERT OR IGNORE INTO {_SCOPE_EXCLUDED} (asset_id) VALUES (?)",
+        conn.executemany(f"INSERT INTO {_SCOPE_EXCLUDED} (asset_id) VALUES (?)"
+                         " ON CONFLICT (asset_id) DO NOTHING",
                          [(asset_id,) for asset_id in excluded_assets])
         clauses.append(f"AND e.asset_id NOT IN (SELECT asset_id FROM {_SCOPE_EXCLUDED})")
     return clauses

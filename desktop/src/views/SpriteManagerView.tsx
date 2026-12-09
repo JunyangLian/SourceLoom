@@ -9,6 +9,14 @@ import {
   type MonitorInfo,
   type Point,
 } from "../spritePrefs";
+import {
+  DEFAULT_AVATAR,
+  SPRITE_AVATARS,
+  SpriteAvatar,
+  isSpriteAvatar,
+  type SpriteAvatarId,
+} from "../spriteAvatars";
+import Toast from "./Toast";
 
 type Preset = "right-bottom" | "left-bottom" | "right-top" | "left-top" | "center";
 
@@ -25,6 +33,28 @@ async function spriteWindow() {
   return WebviewWindow.getByLabel("sprite");
 }
 
+/** 通知小精灵窗口“用户是主动显示还是隐藏”，切屏校正据此决定是否恢复显示。 */
+async function emitSpriteVisible(visible: boolean) {
+  if (!isTauri()) return;
+  try {
+    const { emit } = await import("@tauri-apps/api/event");
+    await emit("shiyuan:sprite-visible", visible);
+  } catch {
+    /* 事件失败不影响显示/隐藏本身 */
+  }
+}
+
+/** 通知小精灵窗口立即换形象（不必重启窗口）。 */
+async function emitSpriteAvatar(id: SpriteAvatarId) {
+  if (!isTauri()) return;
+  try {
+    const { emit } = await import("@tauri-apps/api/event");
+    await emit("shiyuan:sprite-avatar", id);
+  } catch {
+    /* 事件失败时小精灵会在下次启动时读到新配置 */
+  }
+}
+
 export default function SpriteManagerView() {
   const [supported, setSupported] = useState(isTauri());
   const [ready, setReady] = useState(!isTauri());
@@ -34,6 +64,7 @@ export default function SpriteManagerView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [avatar, setAvatar] = useState<SpriteAvatarId>(DEFAULT_AVATAR);
 
   const refresh = useCallback(async () => {
     if (!isTauri()) return;
@@ -72,6 +103,33 @@ export default function SpriteManagerView() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // 读取已保存的小精灵形象。
+  useEffect(() => {
+    if (!isTauri()) return;
+    void api
+      .spriteWindow()
+      .then((state) => {
+        if (isSpriteAvatar(state.appearance)) setAvatar(state.appearance);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const pickAvatar = useCallback(async (id: SpriteAvatarId) => {
+    setError(null);
+    setNote(null);
+    const previous = avatar;
+    setAvatar(id); // 乐观更新，预览立即切换
+    try {
+      await api.saveSpriteWindow({ appearance: id });
+      await emitSpriteAvatar(id);
+      const found = SPRITE_AVATARS.find((item) => item.id === id);
+      setNote(`已换成${found?.label ?? "新形象"}。`);
+    } catch (err) {
+      setAvatar(previous);
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [avatar]);
 
   useEffect(() => {
     if (!note) return undefined;
@@ -131,11 +189,13 @@ export default function SpriteManagerView() {
           await api.saveSpriteWindow({ visible: true });
         }
         await win.show();
+        await emitSpriteVisible(true);
         setVisible(true);
         setNote("小精灵已显示在桌面上。");
       } else {
         await api.saveSpriteWindow({ visible: false });
         await win.hide();
+        await emitSpriteVisible(false);
         setVisible(false);
         setNote("小精灵已隐藏；随时可以在这里重新显示。");
       }
@@ -159,7 +219,7 @@ export default function SpriteManagerView() {
         </div>
       </header>
 
-      {error && <div className="alert error">{error}</div>}
+      <Toast text={error} tone="error" />
       {note && <div className="sprite-toast" role="status">{note}</div>}
 
       {!supported ? (
@@ -168,6 +228,34 @@ export default function SpriteManagerView() {
         </div>
       ) : (
         <>
+          <section className="panel inventory-panel">
+            <div className="inventory-panel-head">
+              <h3>小精灵形象</h3>
+              <span className="muted small-text">切换后立即生效</span>
+            </div>
+            <div className="sprite-avatar-grid">
+              {SPRITE_AVATARS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`sprite-avatar-card${avatar === item.id ? " active" : ""}`}
+                  aria-pressed={avatar === item.id}
+                  onClick={() => void pickAvatar(item.id)}
+                >
+                  <span className="sprite-avatar-art" aria-hidden="true">
+                    <SpriteAvatar id={item.id} />
+                  </span>
+                  <strong>{item.label}</strong>
+                  <span className="muted small-text">{item.hint}</span>
+                </button>
+              ))}
+            </div>
+            <p className="muted small-text">
+              三只小精灵行为一致：静止时会轻轻浮动和眨眼，被拖动时迈小碎步，
+              把文件拖到它身上会张嘴吞下。
+            </p>
+          </section>
+
           <section className="panel inventory-panel">
             <div className="inventory-panel-head">
               <h3>显示状态</h3>

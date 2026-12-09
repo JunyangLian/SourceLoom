@@ -209,10 +209,11 @@ def _merge_evidence(conn: sqlite3.Connection, atom_id: str,
     for item in evidence:
         evidence_id = _evidence_id(atom_id, item)
         cursor = conn.execute(
-            "INSERT OR IGNORE INTO knowledge_atom_evidence"
+            "INSERT INTO knowledge_atom_evidence"
             " (evidence_id, atom_id, asset_id, version_id, chunk_id, page, sheet,"
             "  char_start, char_end, quote, locator_json, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (evidence_id) DO NOTHING",
             (evidence_id, atom_id, item.get("asset_id"), item.get("version_id"),
              item.get("chunk_id"), item.get("page"), item.get("sheet"),
              item.get("char_start"), item.get("char_end"),

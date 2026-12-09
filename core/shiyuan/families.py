@@ -530,9 +530,10 @@ def _build_content_groups(conn: sqlite3.Connection, family_id: str,
             (group_id, family_id, digest, group["text"], now),
         )
         conn.executemany(
-            "INSERT OR IGNORE INTO family_content_sources"
+            "INSERT INTO family_content_sources"
             " (content_group_id, chunk_id, asset_id, location_id)"
-            " VALUES (?, ?, ?, ?)",
+            " VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (content_group_id, chunk_id) DO NOTHING",
             [
                 (group_id, chunk_id, asset_id, location_id)
                 for chunk_id, asset_id, location_id in group["sources"]

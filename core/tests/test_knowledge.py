@@ -95,10 +95,11 @@ def test_remove_source_purges_knowledge_and_families(conn, tmp_path):
         " VALUES ('q1', ?, '问', '答', ?)", (asset_id, now))
     conn.execute(
         "INSERT INTO knowledge_vectors (knowledge_id, kind, model, dim, vector, updated_at)"
-        " VALUES ('q1', 'question', 'm', 2, X'0000', ?)", (now,))
+        " VALUES ('q1', 'question', 'm', 2, decode('0000', 'hex'), ?)", (now,))
     conn.execute(
         "INSERT INTO chunk_embeddings (chunk_id, asset_id, model, dim, vector, updated_at)"
-        " SELECT chunk_id, asset_id, 'm', 2, X'0000', ? FROM chunks LIMIT 1", (now,))
+        " SELECT chunk_id, asset_id, 'm', 2, decode('0000', 'hex'), ? FROM chunks LIMIT 1",
+        (now,))
     conn.commit()
 
     store.remove_source(conn, source["source_id"])

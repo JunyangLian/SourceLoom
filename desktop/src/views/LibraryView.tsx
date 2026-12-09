@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatSize, formatTime } from "../api";
 import type { InventoryFile, KnowledgeLibrary } from "../api";
 import { pickFiles } from "../tauri";
 import Icon from "../Icon";
+import ConfirmDialog from "./ConfirmDialog";
 import DocumentPreviewModal, { type PreviewTarget } from "./DocumentPreviewModal";
+import DuplicateReviewPanel from "./DuplicateReviewPanel";
+import LibraryUpdatesPanel from "./LibraryUpdatesPanel";
+import Toast from "./Toast";
 
 const STATUS_LABEL: Record<InventoryFile["status"], string> = {
   discovered: "待选",
@@ -16,7 +20,14 @@ interface Row extends InventoryFile {
   source_label: string;
 }
 
-export default function LibraryView() {
+export default function LibraryView({
+  ready = true,
+  visible = true,
+}: {
+  ready?: boolean;
+  /** 页面当前是否显示；隐藏时不轮询，回来时静默刷新。 */
+  visible?: boolean;
+}) {
   const [libraries, setLibraries] = useState<KnowledgeLibrary[]>([]);
   const [active, setActive] = useState<KnowledgeLibrary | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -25,6 +36,7 @@ export default function LibraryView() {
   const [filesLoading, setFilesLoading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<Row | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ name: string; text: string } | null>(null);
@@ -34,9 +46,22 @@ export default function LibraryView() {
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [tab, setTab] = useState<"files" | "updates" | "duplicates">("files");
+  const [updateCount, setUpdateCount] = useState(0);
+  const [duplicateCount, setDuplicateCount] = useState(0);
+  const [retrying, setRetrying] = useState<string | null>(null);
 
-  const loadLibraries = useCallback(async () => {
-    setLoading(true);
+  const notify = (text: string, tone: "info" | "error" = "info") => {
+    if (tone === "error") {
+      setError(text);
+      return;
+    }
+    setError(null);
+    setNotice(text);
+  };
+
+  const loadLibraries = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await api.libraries();
@@ -48,9 +73,15 @@ export default function LibraryView() {
     }
   }, []);
 
+  const entered = useRef(false);
+
+  // 首次进入显示加载态；之后每次回到本页只静默刷新库列表，不闪「读取中」。
   useEffect(() => {
-    void loadLibraries();
-  }, [loadLibraries]);
+    if (!ready || !visible) return;
+    const first = !entered.current;
+    entered.current = true;
+    void loadLibraries(!first);
+  }, [ready, visible, loadLibraries]);
 
   const loadFiles = useCallback(async (library: KnowledgeLibrary) => {
     setFilesLoading(true);
@@ -74,12 +105,19 @@ export default function LibraryView() {
     }
   }, []);
 
+  // 打开某个知识库后每 5 秒刷新文件状态；页面隐藏时不轮询，回来时立即刷新一次。
   useEffect(() => {
-    if (!active) return undefined;
+    if (!active || !ready || !visible) return undefined;
     void loadFiles(active);
     const timer = window.setInterval(() => void loadFiles(active), 5000);
     return () => window.clearInterval(timer);
-  }, [active, loadFiles]);
+  }, [active, ready, visible, loadFiles]);
+
+  const refreshAll = async () => {
+    if (!active) return;
+    await loadFiles(active);
+    await loadLibraries();
+  };
 
   const openLibrary = (library: KnowledgeLibrary) => {
     setActive(library);
@@ -87,6 +125,9 @@ export default function LibraryView() {
     setQuery("");
     setNotice(null);
     setError(null);
+    setTab("files");
+    setUpdateCount(library.update_count ?? 0);
+    setDuplicateCount(0);
   };
 
   const back = () => {
@@ -173,18 +214,14 @@ export default function LibraryView() {
     }
   };
 
-  const removeFile = async (row: Row) => {
-    if (!active) return;
-    const confirmed = window.confirm(
-      `从「${active.name}」移出「${row.name}」？\n\n` +
-      "该文件会退出知识库与检索，保存的副本仍留在磁盘上。",
-    );
-    if (!confirmed) return;
+  const removeFile = async () => {
+    if (!active || !confirmRemove) return;
+    const row = confirmRemove;
     setRemoving(row.location_id);
     setError(null);
     try {
-      await api.selectFiles(active.library_id, [row.location_id], false);
-      setNotice(`已从「${active.name}」移出「${row.name}」。`);
+      await api.removeLibraryFiles(active.library_id, [row.location_id]);
+      setConfirmRemove(null);
       await loadFiles(active);
       await loadLibraries();
     } catch (err) {
@@ -194,12 +231,29 @@ export default function LibraryView() {
     }
   };
 
+  const retryFile = async (row: Row) => {
+    if (!active || !row.job_id) return;
+    setRetrying(row.location_id);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.retryJob(row.job_id);
+      notify(result.state === "ok" ? "已重新解析成功。" : "已重试，仍未解析成功。",
+             result.state === "ok" ? "info" : "error");
+      await loadFiles(active);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), "error");
+    } finally {
+      setRetrying(null);
+    }
+  };
+
   const open = async (row: Row) => {
     if (row.status !== "ingested") {
       setPreview({
         name: row.name,
         text: row.status === "failed"
-          ? "该文件解析失败，暂无正文。可在「更新」页查看失败原因并重试。"
+          ? "该文件解析失败，暂无正文。可在文件列表里点「重试」，或检查原文件是否损坏。"
           : "该文件还在解析中，稍后再打开就会显示正文。",
       });
       return;
@@ -218,7 +272,7 @@ export default function LibraryView() {
     }
   };
 
-  const visible = useMemo(() => {
+  const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return rows;
     return rows.filter((item) =>
@@ -237,7 +291,7 @@ export default function LibraryView() {
       item.status === "ingested"
         ? null
         : item.status === "failed"
-          ? item.message || "该文件解析失败，可到「更新」页查看原因并重试。"
+          ? item.message || "该文件解析失败，可在文件列表里点「重试」。"
           : "该文件还在解析中，稍后再预览就会显示提取的正文。",
     );
   };
@@ -281,9 +335,42 @@ export default function LibraryView() {
           </span>
         </div>
 
-        {error && <div className="alert error">{error}</div>}
-        {notice && <div className="notice">{notice}</div>}
+        <Toast text={error || notice} tone={error ? "error" : "info"} />
 
+        <div className="section-tabs" role="tablist" aria-label="知识库视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "files"}
+            className={`section-tab${tab === "files" ? " active" : ""}`}
+            onClick={() => setTab("files")}
+          >
+            文件
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "updates"}
+            className={`section-tab${tab === "updates" ? " active" : ""}`}
+            onClick={() => setTab("updates")}
+          >
+            文件更新
+            {updateCount > 0 && <span className="tab-badge">{updateCount}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "duplicates"}
+            className={`section-tab${tab === "duplicates" ? " active" : ""}`}
+            onClick={() => setTab("duplicates")}
+          >
+            疑似重复
+            {duplicateCount > 0 && <span className="tab-badge">{duplicateCount}</span>}
+          </button>
+        </div>
+
+        {tab === "files" && (
+          <>
         <div className="inventory-file-filters">
           <input
             value={query}
@@ -293,17 +380,27 @@ export default function LibraryView() {
           />
         </div>
 
-        {visible.length === 0 && !filesLoading ? (
-          <div className="empty">
-            <div className="empty-title">这个知识库还是空的</div>
-            <p>
-              点「添加文件」选择文档，或把图片、PDF、文档拖到桌面小精灵上；
-              放入后会自动解析并进入检索。
-            </p>
-          </div>
+        {filtered.length === 0 && !filesLoading ? (
+          error ? (
+            <div className="empty">
+              <div className="empty-title">读取知识库失败</div>
+              <p>{error}</p>
+              <button className="ghost small" onClick={() => void loadFiles(active)}>
+                重试
+              </button>
+            </div>
+          ) : (
+            <div className="empty">
+              <div className="empty-title">这个知识库还是空的</div>
+              <p>
+                点「添加文件」选择文档，或把图片、PDF、文档拖到桌面小精灵上；
+                放入后会自动解析并进入检索。
+              </p>
+            </div>
+          )
         ) : (
           <div className="inventory-file-list">
-            {visible.map((item) => (
+            {filtered.map((item) => (
               <div
                 key={item.location_id}
                 className={`inventory-file${item.status === "ingested" ? " selected" : ""}`}
@@ -320,29 +417,68 @@ export default function LibraryView() {
                 <span className="inventory-file-meta">
                   {formatSize(item.size)} · {formatTime(item.first_seen_at ?? item.mtime)}
                 </span>
+                {item.status === "failed" && item.message && (
+                  <span className="inventory-file-failure" title={item.message}>
+                    {item.message}
+                  </span>
+                )}
+                {item.status === "failed" && item.job_id && (
+                  <button
+                    className="ghost small"
+                    disabled={retrying === item.location_id}
+                    onClick={() => void retryFile(item)}
+                  >
+                    {retrying === item.location_id ? "重试中…" : "重试"}
+                  </button>
+                )}
                 <button
                   className="ghost small"
+                  title="按页查看版面与正文"
                   onClick={() => openSplitPreview(item)}
                 >
                   预览
                 </button>
                 <button
                   className="ghost small"
+                  title="查看提取出的纯文本"
                   disabled={loadingPreview === item.location_id}
                   onClick={() => void open(item)}
                 >
-                  {loadingPreview === item.location_id ? "读取中…" : "打开"}
+                  {loadingPreview === item.location_id ? "读取中…" : "正文"}
                 </button>
                 <button
                   className="ghost small danger"
                   disabled={removing === item.location_id}
-                  onClick={() => void removeFile(item)}
+                  onClick={() => setConfirmRemove(item)}
                 >
                   {removing === item.location_id ? "移出中…" : "移出"}
                 </button>
               </div>
             ))}
           </div>
+        )}
+          </>
+        )}
+
+        {tab === "updates" && (
+          <LibraryUpdatesPanel
+            libraryId={active.library_id}
+            ready={ready}
+            visible={visible}
+            onNotify={notify}
+            onCount={setUpdateCount}
+            onChanged={() => void refreshAll()}
+          />
+        )}
+
+        {tab === "duplicates" && (
+          <DuplicateReviewPanel
+            sourceId={active.library_id}
+            ready={ready}
+            onNotify={notify}
+            onCount={setDuplicateCount}
+            onChanged={() => void refreshAll()}
+          />
         )}
 
         {preview && (
@@ -367,6 +503,25 @@ export default function LibraryView() {
               setPreviewTarget(null);
               setPreviewHint(null);
             }}
+          />
+        )}
+
+        {confirmRemove && (
+          <ConfirmDialog
+            title={`从「${active.name}」移出文件`}
+            name={confirmRemove.name}
+            path={confirmRemove.path}
+            description={active.kind === "legacy"
+              ? "该文件会从知识库与检索中删除索引记录；原目录里的文件不受影响。"
+              : "该文件会从知识库与检索中彻底删除，拾源保存的副本也会一并删除；"
+                + "你的原始文件不受影响，也不会退回收件箱。"}
+            confirmLabel="移出"
+            busyLabel="移出中…"
+            busy={removing === confirmRemove.location_id}
+            onCancel={() => {
+              if (!removing) setConfirmRemove(null);
+            }}
+            onConfirm={() => void removeFile()}
           />
         )}
       </div>
@@ -461,14 +616,23 @@ export default function LibraryView() {
         </div>
       )}
 
-      {error && <div className="alert error">{error}</div>}
-      {notice && <div className="notice">{notice}</div>}
+      <Toast text={error || notice} tone={error ? "error" : "info"} />
 
       {libraries.length === 0 && !loading ? (
-        <div className="empty">
-          <div className="empty-title">还没有知识库</div>
-          <p>先新建一个知识库，再把文件放进去；不同主题的资料互不干扰。</p>
-        </div>
+        error ? (
+          <div className="empty">
+            <div className="empty-title">读取知识库失败</div>
+            <p>{error}</p>
+            <button className="ghost small" onClick={() => void loadLibraries()}>
+              重试
+            </button>
+          </div>
+        ) : (
+          <div className="empty">
+            <div className="empty-title">还没有知识库</div>
+            <p>先新建一个知识库，再把文件放进去；不同主题的资料互不干扰。</p>
+          </div>
+        )
       ) : (
         <ul className="source-list">
           {libraries.map((library) => (

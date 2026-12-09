@@ -8,6 +8,7 @@ import type {
 } from "../api";
 import { openFile } from "../tauri";
 import Icon from "../Icon";
+import Toast from "./Toast";
 
 const PAGE = 8;
 
@@ -123,7 +124,7 @@ export default function FamilyDetailView({
         </button>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      <Toast text={error} tone="error" />
 
       {loading && !detail ? (
         <p className="muted">正在读取家族详情…</p>

@@ -174,26 +174,8 @@ _SELECT = (
     " c.char_start, c.char_end, cv.mtime_ns AS version_mtime_ns,"
     " l.location_id, l.path, l.mtime_ns, a.parser_signature"
 )
-_JOINS = (
-    " JOIN chunks c ON c.rowid = chunk_fts.rowid"
-    " LEFT JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
-    " JOIN content_versions cv ON cv.version_id = c.version_id AND cv.is_current = 1"
-    " JOIN asset_locations l ON l.asset_id = c.asset_id AND l.selected = 1"
-    " JOIN assets ast ON ast.asset_id = c.asset_id"
-    "  AND (ast.superseded_by IS NULL OR ast.superseded_by = '')"
-    " JOIN sources s ON s.source_id = l.source_id"
-)
 _JOINS_NO_FTS = (
     " FROM chunks c"
-    " LEFT JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
-    " JOIN content_versions cv ON cv.version_id = c.version_id AND cv.is_current = 1"
-    " JOIN asset_locations l ON l.asset_id = c.asset_id AND l.selected = 1"
-    " JOIN assets ast ON ast.asset_id = c.asset_id"
-    "  AND (ast.superseded_by IS NULL OR ast.superseded_by = '')"
-    " JOIN sources s ON s.source_id = l.source_id"
-)
-_JOINS_BIGRAM = (
-    " JOIN chunks c ON c.rowid = chunk_bigram.rowid"
     " LEFT JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
     " JOIN content_versions cv ON cv.version_id = c.version_id AND cv.is_current = 1"
     " JOIN asset_locations l ON l.asset_id = c.asset_id AND l.selected = 1"
@@ -453,7 +435,7 @@ def path_matches(conn: sqlite3.Connection, analysis: dict, *,
         clauses.append("l.mtime_ns >= ?")
         params.append(int(mtime_after_ns))
     clauses.append(
-        "(" + " OR ".join("instr(lower(l.path), ?) > 0" for _ in terms) + ")"
+        "(" + " OR ".join("strpos(lower(l.path), ?) > 0" for _ in terms) + ")"
     )
     params.extend(terms)
     scope_prefix, scope_params, scope_clause = _scope_sql(
@@ -571,92 +553,49 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
     rows: list[sqlite3.Row] = []
     fts_started = profiling.now()
     if fts_units:
-        match = " OR ".join('"' + unit.replace('"', '""') + '"' for unit in fts_units)
-        # ORDER BY rank：按 bm25 相关性取前 limit 条。裸 LIMIT 按插入序截断，
-        # 最晚索引的数据源会被系统性挤出候选（新源里含答案的块整块消失）。
-        sql = (
-            f"{scope_prefix}{_SELECT} FROM chunk_fts{_JOINS}"
-            " WHERE chunk_fts MATCH ? AND "
-            + " AND ".join(where) + f" ORDER BY rank LIMIT {limit}"
-        )
-        rows = conn.execute(sql, [*scope_params, match, *params]).fetchall()
+        tsquery = shortwords.tsquery_or(fts_units)
+        if tsquery:
+            sql = (
+                f"{scope_prefix}{_SELECT}{_JOINS_NO_FTS}"
+                " WHERE c.tsv @@ to_tsquery('simple', ?) AND "
+                + " AND ".join(where)
+                + f" ORDER BY ts_rank(c.tsv, to_tsquery('simple', ?)) DESC LIMIT {limit}"
+            )
+            rows = conn.execute(
+                sql, [*scope_params, tsquery, *params, tsquery]).fetchall()
         profiling.add_ms(profile, "fts_retrieval_ms", fts_started)
     fallback_started = profiling.now()
     if short_units and (not fts_units or len(rows) < FALLBACK_MIN_ROWS):
-        # FTS5 trigram 只索引 ≥3 字符的子串；两字词（如“物种”）需要 LIKE 兜底，
-        # 否则同时含长短变体的问题会漏掉短词。
-        # 兜底是 instr 全表扫描（60 万 chunk，每个短词一次扫），只在**纯两字查询**或
-        # FTS 候选没填满窗口时执行；同时限制短词数量，避免长问句十几个 2-gram 线性叠加。
-        # 缩写（SSR/CDS）优先保留，它们比通用 2-gram 更有区分度。
+        # PostgreSQL 下短词（<3 字符或 2 字母缩写）无法走 tsvector 词项匹配，
+        # 用 strpos 全表兜底；只在纯短词查询或 FTS 候选没填满窗口时执行。
         ascii_units = [unit for unit in short_units
                        if re.fullmatch(r"[a-z0-9_]{2,3}", unit)]
         fallback_units = (ascii_units
                           + [unit for unit in short_units if unit not in ascii_units]
                           )[:LIKE_FALLBACK_UNITS]
-        # 兜底优先走 bigram 倒排（CJK 2-gram + 2–3 字符 ASCII 词）；
-        # 表不存在或没有命中时才退回 instr 全表扫描，兼容旧库与尚未回填的索引。
         like_limit = max(limit, LIKE_FALLBACK_LIMIT)
         extra: list[sqlite3.Row] = []
-        bigram_started = profiling.now()
-        bigram_table = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table'"
-            " AND name = 'chunk_bigram' LIMIT 1").fetchone()
-        bigram_complete = False
-        if bigram_table is not None:
-            # bigram 完整覆盖时，短词的 2-gram 已全部入索引；它 0 命中意味着
-            # instr 也不可能命中，跳过全表扫描（无答案问题的主要慢路径）。
-            # 优先用水位判断（O(1)）；旧库没有水位时才回退到计数。
-            bigram_complete = shortwords.covered(conn)
-            if not bigram_complete:
-                chunks_n = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
-                bigram_n = conn.execute(
-                    "SELECT COUNT(*) FROM chunk_bigram").fetchone()[0]
-                bigram_complete = chunks_n > 0 and bigram_n >= chunks_n
-        if bigram_table is not None and fallback_units:
-            # ASCII 2–3 字符也走 bigram：建库与查询使用同一套切分（连续 2–3 字符
-            # 词），后处理还会按词边界过滤，语义与 instr 一致；bigram 没有命中时
-            # 仍会回退 instr，保证「fe/ont 出现在更长词里」这类情况不漏。
-            try:
-                match = shortwords.match_query(fallback_units)
-                sql = (
-                    f"{scope_prefix}{_SELECT} FROM chunk_bigram{_JOINS_BIGRAM} WHERE "
-                    + " AND ".join(["chunk_bigram MATCH ?"] + where)
-                    + f" ORDER BY rank LIMIT {like_limit}"
-                )
-                extra = conn.execute(
-                    sql, [*scope_params, match, *params]).fetchall()
-            except sqlite3.OperationalError:
-                extra = []
-                bigram_complete = False
-        profiling.add_ms(profile, "bigram_fallback_ms", bigram_started)
-        if not extra and not bigram_complete:
-            # 中文没有大小写：直接 instr(text, ?) 即可，避免对每个短词重复 lower()
-            # 整个正文（60 万 chunk × 800 字，实测占兜底耗时的一半以上）。
-            instr_started = profiling.now()
-            clauses = " OR ".join(
-                "instr(lower(c.text), ?) > 0" if unit.isascii() else "instr(c.text, ?) > 0"
-                for unit in fallback_units
-            )
-            order = ""
-            if analysis.get("howto") or analysis.get("intro"):
-                # 说明类文档的候选可能被大量数据文件挤出候选上限，优先保留它们。
-                order = (" ORDER BY (instr(lower(l.path), 'readme') > 0"
-                         " OR instr(lower(l.path), 'quickstart') > 0) DESC")
-            # LIKE 兜底不能用与 FTS 相同的小上限：instr 按插入序返回，前几百条
-            # 会被早索引的源占满，晚索引的源里只命中 2 字词的块（如「注释」）
-            # 会整块消失。放宽到能覆盖常见 2 字词的全量匹配（实测 ~4k 行、
-            # 全表扫描 3-4s、Python 评分 0.04s）；库规模显著增长时需改用索引方案。
-            sql = (
-                f"{scope_prefix}{_SELECT}{_JOINS_NO_FTS} WHERE "
-                + " AND ".join(where + [f"({clauses})"])
-                + f"{order} LIMIT {like_limit}"
-            )
-            extra = conn.execute(
-                sql,
-                [*scope_params, *params,
-                 *(unit.lower() if unit.isascii() else unit for unit in fallback_units)],
-            ).fetchall()
-            profiling.add_ms(profile, "instr_fallback_ms", instr_started)
+        instr_started = profiling.now()
+        clauses = " OR ".join(
+            "strpos(lower(c.text), ?) > 0" if unit.isascii() else "strpos(c.text, ?) > 0"
+            for unit in fallback_units
+        )
+        order = ""
+        if analysis.get("howto") or analysis.get("intro"):
+            # 说明类文档的候选可能被大量数据文件挤出候选上限，优先保留它们。
+            order = (" ORDER BY (strpos(lower(l.path), 'readme') > 0"
+                     " OR strpos(lower(l.path), 'quickstart') > 0) DESC")
+        sql = (
+            f"{scope_prefix}{_SELECT}{_JOINS_NO_FTS} WHERE "
+            + " AND ".join(where + [f"({clauses})"])
+            + f"{order} LIMIT {like_limit}"
+        )
+        extra = conn.execute(
+            sql,
+            [*scope_params, *params,
+             *(unit.lower() if unit.isascii() else unit for unit in fallback_units)],
+        ).fetchall()
+        profiling.add_ms(profile, "instr_fallback_ms", instr_started)
         if not fts_units:
             rows = extra
         else:

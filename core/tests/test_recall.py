@@ -471,8 +471,8 @@ def test_vector_cache_compacts_after_mass_delete(conn, tmp_path, monkeypatch):
     monkeypatch.setattr(embeddings, "_STALE_MIN", 0)
     monkeypatch.setattr(embeddings, "_STALE_RATIO", 0.0)
     conn.execute(
-        "DELETE FROM chunk_embeddings WHERE rowid IN"
-        " (SELECT rowid FROM chunk_embeddings ORDER BY rowid LIMIT 2)")
+        "DELETE FROM chunk_embeddings WHERE seq IN"
+        " (SELECT seq FROM chunk_embeddings ORDER BY seq LIMIT 2)")
     conn.commit()
 
     assert embeddings.semantic_chunks(conn, "样本量", top_k=5)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shiyuan import db, duplicates, indexer, sprite, store
+from shiyuan import db, duplicates, indexer, libraries, scanner, sprite, store
 
 
 def _open(tmp_path, monkeypatch):
@@ -118,4 +118,36 @@ def test_similar_files_keep_all_is_remembered(tmp_path, monkeypatch):
     duplicates.decide(conn, group["signature"], "keep_all")
     assert duplicates.list_groups(conn)["count"] == 0
     assert Path(first).exists() and Path(second).exists()
+    conn.close()
+
+
+def test_duplicate_groups_can_be_scoped_to_one_library(tmp_path, monkeypatch):
+    conn = _open(tmp_path, monkeypatch)
+    monkeypatch.setattr(scanner, "scan_in_background", lambda *a, **k: True)
+    first_library = libraries.create_library(conn, "甲库")
+    second_library = libraries.create_library(conn, "乙库")
+
+    body = "# 实验报告\n\n样本量 42，质控后保留 40 例。\n" * 12
+    a1 = _write(tmp_path / "a", "报告.md", body)
+    a2 = _write(tmp_path / "a", "报告-副本.md", body)
+    b1 = _write(tmp_path / "b", "报告.md", body)
+    libraries.add_files(conn, first_library["library_id"], [str(a1), str(a2)])
+    libraries.add_files(conn, second_library["library_id"], [str(b1)])
+    for library_id in (first_library["library_id"], second_library["library_id"]):
+        indexer.index_pending(conn, library_id, ignore_budget=True)
+
+    scoped = duplicates.list_groups(conn, source_id=first_library["library_id"])
+    assert scoped["count"] == 1
+    group = scoped["items"][0]
+    assert len(group["items"]) == 2
+    assert {item["source_label"] for item in group["items"]} == {"甲库"}
+
+    # 全局分组包含两个库的文件，但按库过滤后互不影响。
+    assert duplicates.list_groups(conn)["items"][0]["items"]
+    keep = group["items"][0]
+    result = duplicates.decide(conn, group["signature"], "keep_one",
+                               keep["asset_id"], first_library["library_id"])
+    assert result["removed"] == 1
+    assert result["deleted_files"] == 1
+    assert duplicates.list_groups(conn, source_id=first_library["library_id"])["count"] == 0
     conn.close()

@@ -68,6 +68,8 @@ export interface InventoryFile {
   version_state: string | null;
   chars: number;
   message: string | null;
+  job_id: string | null;
+  job_stage: string | null;
 }
 
 export interface InventoryFiles {
@@ -128,13 +130,37 @@ export interface VersionDiff {
     added: number;
     modified: number;
   };
-  added?: { chunk_id: string; page: number | null; text: string }[];
-  removed?: { chunk_id: string; page: number | null; text: string }[];
+  added?: { chunk_id: string | null; page: number | null; text: string }[];
+  removed?: { chunk_id: string | null; page: number | null; text: string }[];
   modified?: {
     similarity: number;
-    left: { chunk_id: string; page: number | null; text: string };
-    right: { chunk_id: string; page: number | null; text: string };
+    left: { chunk_id: string | null; page: number | null; text: string };
+    right: { chunk_id: string | null; page: number | null; text: string };
   }[];
+}
+
+export interface OriginUpdate {
+  candidate_id: string;
+  kind: "origin_update";
+  state: string;
+  reason: string | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+  origin: {
+    origin_id: string;
+    path: string;
+    name: string;
+    state: string;
+    baseline: { size: number; mtime: string | null };
+    last_checked_at: string | null;
+    last_change_at: string | null;
+    last_error: string | null;
+  } | null;
+  left: VersionSide;
+  right: VersionSide;
+  has_diff: boolean;
+  diff?: VersionDiff;
 }
 
 export interface SpriteRecentItem {
@@ -151,6 +177,20 @@ export interface SpriteRecentItem {
   snippet: string;
   collected_at: string;
   version_id: string | null;
+}
+
+export interface IngestRecord {
+  record_id: string;
+  asset_id: string;
+  location_id: string | null;
+  name: string;
+  path: string | null;
+  library_id: string | null;
+  library_name: string | null;
+  status: "success" | "failed" | "processing";
+  message: string | null;
+  chars: number;
+  created_at: string;
 }
 
 export interface SearchItem {
@@ -484,6 +524,69 @@ export interface DocumentText {
   text: string;
 }
 
+export interface RedactionSettings {
+  placeholder_style: "bracket" | "plain";
+  name_mode: "conservative" | "standard" | "manual";
+  detectors: Record<string, boolean>;
+}
+
+export interface RedactionTerm {
+  term_id: string;
+  library_id: string | null;
+  label: string;
+  term: string;
+  case_sensitive: boolean;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RedactionMappingItem {
+  placeholder: string;
+  value: string;
+  type: string;
+  number: number;
+  count: number;
+}
+
+export interface RedactionResult {
+  session_id: string;
+  title: string;
+  created_at: string;
+  source_chars: number;
+  redacted_text: string;
+  stats: { type: string; count: number }[];
+  total: number;
+  mapping: RedactionMappingItem[];
+  prompt: string;
+  warnings: string[];
+  style: "bracket" | "plain";
+}
+
+export interface RedactionSession {
+  session_id: string;
+  title: string;
+  location_id: string | null;
+  source_chars: number;
+  item_count: number;
+  created_at: string;
+}
+
+export interface TranslationSettings {
+  backend: "mt" | "llm";
+  direction: "auto" | "zh-en" | "en-zh";
+}
+
+export interface TranslateModelStatus {
+  pair: string;
+  state: "missing" | "downloading" | "ready" | "error";
+  progress: number;
+  bytes: number;
+  error: string | null;
+}
+
+export type TranslatePair = "zh-en" | "en-zh";
+
 export interface ExternalTestResult {
   client_id: string;
   ok: boolean;
@@ -562,7 +665,7 @@ export interface OverviewStats {
     ocr_locked: number;
     ocr_pending: number;
     mixed_pdf: number;
-    ocr_policy: "auto" | "windows" | "rapidocr";
+    ocr_policy: "windows" | "rapidocr";
     ocr_available: boolean;
     ocr_engine: string;
     ocr_languages: string[];
@@ -822,7 +925,7 @@ export interface OcrEngineInfo {
 }
 
 export interface OcrSettings {
-  policy: "auto" | "windows" | "rapidocr";
+  policy: "windows" | "rapidocr";
   engines: OcrEngineInfo[];
 }
 
@@ -878,6 +981,7 @@ export interface KnowledgeLibrary {
   file_count: number;
   char_count: number;
   updated_at: string | null;
+  update_count: number;
 }
 
 export interface DocumentFamilySummary {
@@ -1290,6 +1394,70 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ path }),
     }),
+  redactionSettings: () => request<RedactionSettings>("/api/settings/redaction"),
+  saveRedactionSettings: (payload: Record<string, unknown>) =>
+    request<RedactionSettings>("/api/settings/redaction", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  redactionTerms: () => request<{ items: RedactionTerm[] }>("/api/redaction/terms"),
+  addRedactionTerms: (items: { term: string; label: string; case_sensitive?: boolean }[]) =>
+    request<{ added: RedactionTerm[]; count: number }>("/api/redaction/terms", {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }),
+  updateRedactionTerm: (termId: string, payload: Record<string, unknown>) =>
+    request<RedactionTerm>(`/api/redaction/terms/${termId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteRedactionTerm: (termId: string) =>
+    request<{ deleted: string }>(`/api/redaction/terms/${termId}`, { method: "DELETE" }),
+  redact: (payload: { text?: string; location_id?: string; title?: string }) =>
+    request<RedactionResult>("/api/redaction/redact", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  restoreRedaction: (sessionId: string, text: string) =>
+    request<{
+      session_id: string;
+      restored_text: string;
+      replaced: number;
+      unknown_placeholders: string[];
+    }>("/api/redaction/restore", {
+      method: "POST",
+      body: JSON.stringify({ session_id: sessionId, text }),
+    }),
+  redactionSessions: (limit = 50) =>
+    request<{ items: RedactionSession[] }>(`/api/redaction/sessions?limit=${limit}`),
+  deleteRedactionSession: (sessionId: string) =>
+    request<{ deleted: string }>(`/api/redaction/sessions/${sessionId}`, {
+      method: "DELETE",
+    }),
+  translationSettings: () => request<TranslationSettings>("/api/settings/translation"),
+  saveTranslationSettings: (payload: Record<string, unknown>) =>
+    request<TranslationSettings>("/api/settings/translation", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  translateModels: () =>
+    request<Record<TranslatePair, TranslateModelStatus>>("/api/translate/models"),
+  downloadTranslateModel: (pair: TranslatePair) =>
+    request<TranslateModelStatus>("/api/translate/models/download", {
+      method: "POST",
+      body: JSON.stringify({ pair }),
+    }),
+  deleteTranslateModel: (pair: TranslatePair) =>
+    request<TranslateModelStatus>(`/api/translate/models/${pair}`, { method: "DELETE" }),
+  translate: (
+    payload: { text: string; direction?: string; backend?: string },
+    signal?: AbortSignal,
+  ) =>
+    request<{ text: string; direction: string; backend: string }>("/api/translate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      signal,
+    }),
   updatesOverview: () => request<UpdateOverview>("/api/updates/overview"),
   checkUpdates: () =>
     request<{ started: string[] }>("/api/updates/check", { method: "POST" }),
@@ -1368,18 +1536,22 @@ export const api = {
         body: JSON.stringify({ source_id: sourceId, location_ids: locationIds, selected }),
       },
     ),
+  ingestRecords: (limit = 50) =>
+    request<{ items: IngestRecord[] }>(`/api/inbox/ingest-records?limit=${limit}`),
   versionCandidates: (state = "active") =>
     request<{ items: VersionCandidate[]; counts: Record<string, number> }>(
       `/api/versions/candidates?state=${encodeURIComponent(state)}`,
     ),
-  duplicates: (limit = 50, offset = 0) =>
+  duplicates: (limit = 50, offset = 0, sourceId?: string) =>
     request<{ items: DuplicateGroup[]; count: number; threshold: number }>(
-      `/api/duplicates?limit=${limit}&offset=${offset}`,
+      `/api/duplicates?limit=${limit}&offset=${offset}`
+      + (sourceId ? `&source_id=${encodeURIComponent(sourceId)}` : ""),
     ),
   decideDuplicates: (
     signature: string,
     decision: "keep_all" | "keep_one",
     keepAssetId?: string,
+    sourceId?: string,
   ) =>
     request<{
       signature: string;
@@ -1393,6 +1565,7 @@ export const api = {
         signature,
         decision,
         ...(keepAssetId ? { keep_asset_id: keepAssetId } : {}),
+        ...(sourceId ? { source_id: sourceId } : {}),
       }),
     }),
   versionCandidate: (candidateId: string) =>
@@ -1459,6 +1632,43 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ location_ids: locationIds }),
     }),
+  removeLibraryFiles: (libraryId: string, locationIds: string[]) =>
+    request<{ library_id: string; removed: number }>(
+      `/api/libraries/${encodeURIComponent(libraryId)}/files/remove`, {
+        method: "POST",
+        body: JSON.stringify({ location_ids: locationIds }),
+      }),
+  libraryUpdates: (libraryId: string, limit = 100) =>
+    request<{ items: OriginUpdate[]; count: number }>(
+      `/api/libraries/${encodeURIComponent(libraryId)}/updates?limit=${limit}`,
+    ),
+  libraryUpdateDetail: (libraryId: string, candidateId: string, diff = true) =>
+    request<OriginUpdate>(
+      `/api/libraries/${encodeURIComponent(libraryId)}/updates/`
+      + `${encodeURIComponent(candidateId)}?diff=${diff ? 1 : 0}`,
+    ),
+  checkLibraryUpdates: (libraryId: string) =>
+    request<{ checked: number; changed: number; created: number; missing: number }>(
+      `/api/libraries/${encodeURIComponent(libraryId)}/updates/check`,
+      { method: "POST" },
+    ),
+  libraryUpdateAction: (
+    libraryId: string,
+    candidateId: string,
+    action: "adopt" | "keep_both" | "dismiss",
+  ) =>
+    request<{
+      candidate_id: string;
+      state: string;
+      resolution?: string;
+      needs_parse?: boolean;
+      message?: string;
+      path?: string;
+    }>(
+      `/api/libraries/${encodeURIComponent(libraryId)}/updates/`
+      + `${encodeURIComponent(candidateId)}/action`,
+      { method: "POST", body: JSON.stringify({ action }) },
+    ),
   spriteCollect: (paths: string[]) =>
     request<{
       source_id: string;
@@ -1488,14 +1698,24 @@ export const api = {
       `/api/sprite/recent?limit=${limit}`,
     ),
   spriteWindow: () =>
-    request<{ x: number | null; y: number | null; visible: boolean }>(
-      "/api/sprite/window",
-    ),
-  saveSpriteWindow: (payload: { x?: number; y?: number; visible?: boolean }) =>
-    request<{ x: number | null; y: number | null; visible: boolean }>(
-      "/api/sprite/window",
-      { method: "PUT", body: JSON.stringify(payload) },
-    ),
+    request<{
+      x: number | null;
+      y: number | null;
+      visible: boolean;
+      appearance: string;
+    }>("/api/sprite/window"),
+  saveSpriteWindow: (payload: {
+    x?: number;
+    y?: number;
+    visible?: boolean;
+    appearance?: string;
+  }) =>
+    request<{
+      x: number | null;
+      y: number | null;
+      visible: boolean;
+      appearance: string;
+    }>("/api/sprite/window", { method: "PUT", body: JSON.stringify(payload) }),
   sourceParseResults: (
     sourceId: string,
     options: { status?: string; limit?: number; offset?: number } = {},

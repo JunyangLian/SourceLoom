@@ -12,12 +12,14 @@ from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 
-from . import config, db, scanner, store
+from . import config, db, origins, scanner, store
 
 INBOX_LABEL = "拾源收件箱"
 MAX_COLLECT = 20
 RECENT_DAYS = 3
 WINDOW_KEY = "sprite.window"
+# 小精灵形象：仓鼠（默认）/ 小猫 / 小狗。
+APPEARANCES = ("hamster", "cat", "dog")
 
 
 def inbox_root() -> Path:
@@ -85,6 +87,17 @@ def _digest(path: Path) -> str:
     return "sha256:" + hasher.hexdigest()
 
 
+def _schedule_immediate_parse(source_id: str) -> None:
+    """拖入收件箱后立即在后台提取正文 / OCR。
+
+    勾选仍是“进入检索”的门槛；这里只是把正文早点解析出来（供预览、摘要）。
+    """
+    try:
+        scanner.scan_in_background(source_id, force_parse=True)
+    except Exception:  # noqa: BLE001 - 触发失败不影响收集本身
+        pass
+
+
 def collect(conn, paths: list[str]) -> dict:
     if not paths:
         raise ValueError("没有收到文件")
@@ -120,9 +133,16 @@ def collect(conn, paths: list[str]) -> dict:
             (source["source_id"], str(target)),
         ).fetchone()
         item["location_id"] = location["location_id"] if location else None
+        if location is not None:
+            # 记录用户磁盘上的原始路径：之后源文件被修改时才能提醒更新。
+            origins.record_for_location(
+                conn, source["source_id"], location["location_id"], str(source_path))
         item["source_id"] = source["source_id"]
         items.append(item)
     conn.commit()
+    if any(item["status"] == "collected" for item in items):
+        # 收件箱扫描不限勾选：拖入即解析正文，检索仍要求「加入知识库」。
+        _schedule_immediate_parse(source["source_id"])
     return {
         "source_id": source["source_id"],
         "inbox": str(root),
@@ -132,8 +152,8 @@ def collect(conn, paths: list[str]) -> dict:
 
 
 def window_state(conn) -> dict:
-    """小精灵窗口的共享状态：位置（物理像素）与是否显示。"""
-    state = {"x": None, "y": None, "visible": True}
+    """小精灵窗口的共享状态：位置（物理像素）、是否显示与形象。"""
+    state = {"x": None, "y": None, "visible": True, "appearance": "hamster"}
     row = conn.execute(
         "SELECT value FROM app_settings WHERE key = ?", (WINDOW_KEY,)).fetchone()
     if row is not None:
@@ -148,11 +168,14 @@ def window_state(conn) -> dict:
                 state["y"] = stored["y"]
             if isinstance(stored.get("visible"), bool):
                 state["visible"] = stored["visible"]
+            if stored.get("appearance") in APPEARANCES:
+                state["appearance"] = stored["appearance"]
     return state
 
 
 def save_window_state(conn, *, x: int | None = None, y: int | None = None,
-                      visible: bool | None = None) -> dict:
+                      visible: bool | None = None,
+                      appearance: str | None = None) -> dict:
     state = window_state(conn)
     if x is not None:
         state["x"] = int(x)
@@ -160,6 +183,8 @@ def save_window_state(conn, *, x: int | None = None, y: int | None = None,
         state["y"] = int(y)
     if visible is not None:
         state["visible"] = bool(visible)
+    if appearance is not None and appearance in APPEARANCES:
+        state["appearance"] = appearance
     conn.execute(
         "INSERT INTO app_settings (key, value) VALUES (?, ?)"
         " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -196,7 +221,9 @@ def recent(conn, limit: int = 20) -> dict:
     items = []
     for row in rows:
         if not row["selected"]:
-            status, message = "pending", "待入库"
+            # 勾选仍是进入检索的门槛；正文已提前解析时给用户一个明确提示。
+            status = "pending"
+            message = "已解析 · 待入库" if row["parse_state"] == "ok" else "待入库"
         elif row["parse_state"] == "ok":
             status, message = "searchable", None
         elif row["parse_state"] in {"failed", "empty"} or row["job_status"] == "failed":
@@ -399,6 +426,7 @@ def paste(conn) -> dict:
         target.write_bytes(payload["data"])
         kind = "image"
     item = _register_pasted(conn, source["source_id"], target)
+    _schedule_immediate_parse(source["source_id"])
     return {
         "kind": kind,
         "source_id": source["source_id"],

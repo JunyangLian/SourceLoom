@@ -13,18 +13,36 @@ APP_DIR_NAME = "ShiyuanData"
 LOCATION_POINTER = "data-location.txt"
 
 
-def _frozen_data_dir() -> Path | None:
-    """安装版的数据目录：<安装根>\\data。
+# 缓存写入权限探测结果（key 用可执行文件路径，避免测试替换 sys.frozen / executable 时串味）。
+_FROZEN_HOME: tuple[str, Path | None] | None = None
 
-    核心可执行文件位于 <安装根>\\binaries\\shiyuan-core\\shiyuan-core.exe，
-    向上三级即安装根；桌面端 Rust 侧按同一规则解析 api-token。
+
+def _frozen_data_dir() -> Path | None:
+    """安装版的数据目录：优先 <安装根>\\data，不可写时返回 None 回退用户目录。
+
+    安装到 Program Files 时普通用户没有写权限，必须回退到
+    %LOCALAPPDATA%\\ShiyuanData，否则核心启动写 api-token 就会失败。
     """
+    global _FROZEN_HOME
     if not getattr(sys, "frozen", False):
         return None
     exe = Path(sys.executable).resolve()
-    if len(exe.parents) < 3:
-        return None
-    return exe.parents[2] / "data"
+    key = str(exe)
+    if _FROZEN_HOME is not None and _FROZEN_HOME[0] == key:
+        return _FROZEN_HOME[1]
+    result: Path | None = None
+    if len(exe.parents) >= 3:
+        candidate = exe.parents[2] / "data"
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            probe = candidate / ".write-test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            result = candidate
+        except OSError:
+            result = None
+    _FROZEN_HOME = (key, result)
+    return result
 
 
 def bootstrap_dir() -> Path:
@@ -91,6 +109,36 @@ def db_path() -> Path:
     return app_home() / "shiyuan.db"
 
 
+def external_database_url() -> str | None:
+    """外部显式配置的 PostgreSQL 连接串（环境变量）；未配置返回 None。"""
+    url = os.environ.get("SHIYUAN_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    return url.strip() if url else None
+
+
+def pg0_uri_path() -> Path:
+    return app_home() / "pg0-uri"
+
+
+def database_url() -> str:
+    """PostgreSQL 连接串优先级：外部环境变量 > pg0 运行记录 > 本机默认实例。"""
+    url = external_database_url()
+    if url:
+        return url
+    try:
+        recorded = pg0_uri_path().read_text(encoding="utf-8").strip()
+    except OSError:
+        recorded = ""
+    if recorded:
+        return recorded
+    return "postgresql://postgres@127.0.0.1:55432/shiyuan"
+
+
+def database_schema() -> str | None:
+    """测试用：为每个用例指定独立的 PostgreSQL schema（后台线程也会继承）。"""
+    value = os.environ.get("SHIYUAN_DATABASE_SCHEMA")
+    return value.strip() if value else None
+
+
 def api_token_path() -> Path:
     """本机 API 的进程级访问令牌；桌面端通过 Tauri 命令读取。"""
     return app_home() / "api-token"
@@ -115,6 +163,15 @@ def reconcile_seconds() -> int:
     except ValueError:
         value = 600
     return max(30, value)
+
+
+def origin_poll_seconds() -> int:
+    """来源文件更新检测间隔；0 表示关闭（最小 60 秒）。"""
+    try:
+        value = int(os.environ.get("SHIYUAN_ORIGIN_POLL_SECONDS", "600"))
+    except ValueError:
+        value = 600
+    return 0 if value <= 0 else max(60, value)
 
 
 def daily_parse_budget() -> int:

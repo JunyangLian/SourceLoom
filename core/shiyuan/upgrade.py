@@ -38,7 +38,7 @@ def pending(conn: sqlite3.Connection) -> dict:
         "  WHERE s.version_id = v.version_id) LIMIT 1").fetchone() is not None
     status = derived.status(conn)
     return {
-        "bigram": _count(conn, "chunk_bigram") < chunks,
+        "bigram": False,
         "sections": missing_sections,
         "topics": not status["topics_built"] or status["topics_stale"],
         "entities": not status["entities_built"] or status["entities_stale"],
@@ -51,8 +51,6 @@ def run(conn: sqlite3.Connection, *, progress=None) -> dict:
     """补齐缺失的派生索引；返回每个步骤的结果。"""
     todo = pending(conn)
     result: dict = {"pending": todo, "steps": {}}
-    if todo["bigram"]:
-        result["steps"]["bigram"] = shortwords.backfill(conn)
     if todo["sections"]:
         result["steps"]["sections"] = sections.rebuild_missing(conn)
     if todo["entities"]:

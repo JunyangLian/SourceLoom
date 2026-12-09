@@ -2,8 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { api, formatTime } from "../api";
 import type { MaintenanceInfo, UpdateOverview } from "../api";
 import Icon from "../Icon";
+import Toast from "./Toast";
 
-export default function HealthView({ embedded = false }: { embedded?: boolean }) {
+export default function HealthView({ embedded = false, ready = true }: {
+  embedded?: boolean;
+  ready?: boolean;
+}) {
   const [overview, setOverview] = useState<UpdateOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +48,11 @@ export default function HealthView({ embedded = false }: { embedded?: boolean })
   }, []);
 
   useEffect(() => {
+    if (!ready) return undefined;
     void load();
     const timer = window.setInterval(load, 5000);
     return () => window.clearInterval(timer);
-  }, [load]);
+  }, [load, ready]);
 
   const auto = overview?.auto_parse ?? true;
   const paused = overview?.paused ?? false;
@@ -200,8 +205,7 @@ export default function HealthView({ embedded = false }: { embedded?: boolean })
         </header>
       )}
 
-      {error && <div className="alert error">{error}</div>}
-      {note && <div className="notice">{note}</div>}
+      <Toast text={error || note} tone={error ? "error" : "info"} />
       {loading && !overview && <div className="notice">正在读取更新状态…</div>}
 
       <section className="panel update-control">

@@ -7,6 +7,7 @@ import type {
   ExternalTransport,
 } from "../api";
 import Icon from "../Icon";
+import Toast from "./Toast";
 
 const PRESETS: {
   key: ExternalPreset;
@@ -184,8 +185,7 @@ export default function ExternalView({
         <span className="chip ok">只读访问</span>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
-      {note && <div className="notice">{note}</div>}
+      <Toast text={error || note} tone={error ? "error" : "info"} />
 
       <div className="external-presets">
         {PRESETS.map((preset) => (

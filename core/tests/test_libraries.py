@@ -126,3 +126,69 @@ def test_import_inbox_file_into_library(tmp_path, monkeypatch):
     ).fetchone()["selected"]
     assert selected == 1
     conn.close()
+
+
+def test_with_conn_rolls_back_on_error(tmp_path, monkeypatch):
+    """autocommit 连接上，`with conn:` 必须是真事务。"""
+    conn = _open(tmp_path, monkeypatch)
+    conn.execute("CREATE TABLE tx_probe (id INTEGER PRIMARY KEY)")
+    with pytest.raises(RuntimeError):
+        with conn:
+            conn.execute("INSERT INTO tx_probe (id) VALUES (1)")
+            raise RuntimeError("boom")
+    assert conn.execute("SELECT COUNT(*) AS n FROM tx_probe").fetchone()["n"] == 0
+    conn.close()
+
+
+def test_remove_file_deletes_records_and_managed_copy(tmp_path, monkeypatch):
+    """移出知识库 = 删除索引记录与拾源副本，不放回收件箱。"""
+    conn = _open(tmp_path, monkeypatch)
+    monkeypatch.setattr(scanner, "scan_in_background", lambda *a, **k: True)
+
+    created = libraries.create_library(conn, "研究丁")
+    source = _write(tmp_path / "src", "资料.md", "样本量 12，质控后保留 10 例。" * 20)
+    added = libraries.add_files(conn, created["library_id"], [str(source)])
+    location_id = added["items"][0]["location_id"]
+    copied = Path(added["items"][0]["path"])
+    indexer.index_pending(conn, created["library_id"], ignore_budget=True)
+    assert copied.exists()
+
+    result = libraries.remove_files(conn, created["library_id"], [location_id])
+
+    assert result["removed"] == 1
+    assert not copied.exists()  # 拾源副本一并删除
+    assert source.exists()      # 用户原始文件不受影响
+    assert conn.execute("SELECT COUNT(*) AS n FROM asset_locations"
+                        " WHERE location_id = ?", (location_id,)).fetchone()["n"] == 0
+    assert conn.execute("SELECT COUNT(*) AS n FROM ingest_records"
+                        " WHERE location_id = ?", (location_id,)).fetchone()["n"] == 0
+    item = next(entry for entry in libraries.list_libraries(conn)["items"]
+                if entry["library_id"] == created["library_id"])
+    assert item["file_count"] == 0
+    conn.close()
+
+
+def test_remove_from_default_library_does_not_return_to_inbox(tmp_path, monkeypatch):
+    conn = _open(tmp_path, monkeypatch)
+    monkeypatch.setattr(scanner, "scan_in_background", lambda *a, **k: True)
+
+    source = _write(tmp_path / "src", "收件.md", "样本量 66。" * 10)
+    collected = sprite.collect(conn, [str(source)])
+    location_id = collected["items"][0]["location_id"]
+    inbox_path = Path(collected["items"][0]["inbox_path"])
+    default = next(item for item in libraries.list_libraries(conn)["items"]
+                   if item["is_default"])
+    libraries.import_locations(conn, default["library_id"], [location_id])
+
+    libraries.remove_files(conn, default["library_id"], [location_id])
+
+    assert not inbox_path.exists()
+    assert conn.execute("SELECT COUNT(*) AS n FROM asset_locations"
+                        " WHERE location_id = ?", (location_id,)).fetchone()["n"] == 0
+    assert conn.execute("SELECT COUNT(*) AS n FROM ingest_records"
+                        " WHERE location_id = ?", (location_id,)).fetchone()["n"] == 0
+    remaining = conn.execute("SELECT COUNT(*) AS n FROM asset_locations"
+                             " WHERE source_id = ?",
+                             (default["library_id"],)).fetchone()["n"]
+    assert remaining == 0
+    conn.close()

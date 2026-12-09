@@ -130,7 +130,7 @@ def list_clients(conn: sqlite3.Connection, project_id: str | None = None) -> lis
         " FROM external_clients c"
         " LEFT JOIN projects p ON p.project_id ="
         "   COALESCE(NULLIF(c.project_id, ''), ?)"
-        f"{where} ORDER BY c.created_at DESC, c.rowid DESC",
+        f"{where} ORDER BY c.created_at DESC, c.client_id DESC",
         [projects.GLOBAL_PROJECT_ID, *params],
     ).fetchall()
     items = []
@@ -175,7 +175,7 @@ def create_client(conn: sqlite3.Connection, *, preset: str, transport: str = "mc
         "  created_at, call_count)"
         " VALUES (?, ?, ?, ?, ?, 'active', ?, ?, 0)",
         (client_id, candidate, preset, transport, _protect(token),
-         project["project_id"], store.now_iso()),
+         project["project_id"], store.now_iso_us()),
     )
     conn.commit()
     row = get_client(conn, client_id)

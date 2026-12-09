@@ -9,6 +9,7 @@ import type {
   OcrSettings,
   StorageInfo,
 } from "../api";
+import Toast from "./Toast";
 
 const MODE_LABELS: Record<string, string> = {
   none: "软件本身（无生成式模型）",
@@ -17,9 +18,8 @@ const MODE_LABELS: Record<string, string> = {
 };
 
 const OCR_POLICY_LABEL: Record<string, string> = {
-  auto: "自动",
+  rapidocr: "PP-OCRv6 small（精度优先）",
   windows: "Windows OCR",
-  rapidocr: "PP-OCRv6 small",
 };
 
 const INGEST_PROFILES: { key: IngestSettings["profile"]; label: string }[] = [
@@ -28,7 +28,7 @@ const INGEST_PROFILES: { key: IngestSettings["profile"]; label: string }[] = [
   { key: "fast", label: "快速" },
 ];
 
-export default function SettingsView() {
+export default function SettingsView({ ready }: { ready: boolean }) {
   const [answer, setAnswer] = useState<AnswerSettings | null>(null);
   const [intelligence, setIntelligence] = useState<IntelligenceStatus | null>(null);
   const [ocr, setOcr] = useState<OcrSettings | null>(null);
@@ -67,8 +67,10 @@ export default function SettingsView() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return undefined;
     void load();
-  }, [load]);
+    return undefined;
+  }, [load, ready]);
 
   const saveAnswer = async (event: FormEvent) => {
     event.preventDefault();
@@ -228,8 +230,7 @@ export default function SettingsView() {
         </div>
       </header>
 
-      {error && <div className="alert error">{error}</div>}
-      {note && <div className="notice">{note}</div>}
+      <Toast text={error || note} tone={error ? "error" : "info"} />
 
       <section className="panel" aria-label="数据存储位置">
         <div className="panel-head">
@@ -259,8 +260,8 @@ export default function SettingsView() {
               </label>
             </div>
             <p className="muted small-text">
-              数据库、收件箱、知识库文件与向量索引都保存在这里（当前约 {formatSize(storage.size_bytes)}）。
-              更改位置会把现有数据完整复制过去，原目录保留不删，重启拾源后生效。
+              收件箱、知识库文件副本与访问令牌保存在这里（当前约 {formatSize(storage.size_bytes)}）；
+              数据库与向量索引由内嵌 pg0 提供（无需单独安装 PostgreSQL）。更改位置只复制文件副本，原目录保留不删，重启拾源后生效。
             </p>
             <div className="panel-actions">
               <button
@@ -377,9 +378,8 @@ export default function SettingsView() {
                     setOcr({ ...ocr, policy: event.target.value as OcrSettings["policy"] })
                   }
                 >
-                  <option value="auto">{OCR_POLICY_LABEL.auto}</option>
-                  <option value="windows">{OCR_POLICY_LABEL.windows}</option>
                   <option value="rapidocr">{OCR_POLICY_LABEL.rapidocr}</option>
+                  <option value="windows">{OCR_POLICY_LABEL.windows}</option>
                 </select>
               </label>
             </div>

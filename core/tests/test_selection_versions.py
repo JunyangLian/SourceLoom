@@ -205,14 +205,17 @@ def test_sprite_window_state_roundtrip(tmp_path, monkeypatch):
     conn = db.connect()
     db.init_db(conn)
 
-    assert sprite.window_state(conn) == {"x": None, "y": None, "visible": True}
+    assert sprite.window_state(conn) == {
+        "x": None, "y": None, "visible": True, "appearance": "hamster"}
     saved = sprite.save_window_state(conn, x=1696, y=798, visible=False)
-    assert saved == {"x": 1696, "y": 798, "visible": False}
+    assert saved == {
+        "x": 1696, "y": 798, "visible": False, "appearance": "hamster"}
     conn.close()
 
     conn = db.connect()
     db.init_db(conn)
-    assert sprite.window_state(conn) == {"x": 1696, "y": 798, "visible": False}
+    assert sprite.window_state(conn) == {
+        "x": 1696, "y": 798, "visible": False, "appearance": "hamster"}
     conn.close()
 
 

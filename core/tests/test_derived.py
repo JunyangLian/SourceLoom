@@ -114,35 +114,34 @@ def test_interrupted_index_batch_resumes(conn, tmp_path):
 
 def test_upgrade_pending_detects_missing_indexes(conn, tmp_path):
     assert not any(upgrade.pending(conn)[key]
-                   for key in ("bigram", "sections", "topics", "entities"))
+                   for key in ("sections", "topics", "entities"))
 
     _seed(conn, tmp_path)
     todo = upgrade.pending(conn)
     assert todo["chunks"] > 0
-    assert todo["bigram"] is False
     assert todo["sections"] is False
     assert todo["topics"] is True
     assert todo["entities"] is True
 
-    # 模拟旧库：bigram 表为空。
-    conn.execute("DELETE FROM chunk_bigram")
+    # 模拟旧库：章节表为空。
+    conn.execute("DELETE FROM document_sections")
     conn.commit()
-    assert upgrade.pending(conn)["bigram"] is True
+    assert upgrade.pending(conn)["sections"] is True
 
 
 def test_upgrade_run_fills_missing_indexes(conn, tmp_path):
     _seed(conn, tmp_path)
-    conn.execute("DELETE FROM chunk_bigram")
+    conn.execute("DELETE FROM document_sections")
     conn.commit()
 
     result = upgrade.run(conn)
-    assert result["pending"]["bigram"] is True
+    assert result["pending"]["sections"] is True
     assert result["pending"]["entities"] is True
-    assert "bigram" in result["steps"]
+    assert "sections" in result["steps"]
     assert "entities" in result["steps"]
     assert not any(result["remaining"][key]
-                   for key in ("bigram", "sections", "topics", "entities"))
-    assert conn.execute("SELECT COUNT(*) FROM chunk_bigram").fetchone()[0] > 0
+                   for key in ("sections", "topics", "entities"))
+    assert conn.execute("SELECT COUNT(*) FROM document_sections").fetchone()[0] > 0
     assert conn.execute("SELECT COUNT(*) FROM doc_entities").fetchone()[0] > 0
     # 主题数取决于语料里的文件夹/文件名主题词；这里只验证构建标记已写入。
     assert derived.built(conn, "topics") is True

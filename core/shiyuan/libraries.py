@@ -11,7 +11,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from . import config, scanner, sprite, store
+from . import config, ingest_records, origins, scanner, sprite, store
 
 LIBRARY_KIND = "library"
 MAX_FILES = sprite.MAX_COLLECT
@@ -24,7 +24,7 @@ def library_root() -> Path:
     return root
 
 
-def _unique_target(root: Path, name: str) -> Path:
+def unique_target(root: Path, name: str) -> Path:
     target = root / name
     if not target.exists():
         return target
@@ -71,6 +71,7 @@ def _item(conn: sqlite3.Connection, row: sqlite3.Row, *, kind: str,
         "is_default": kind == "inbox",
         "can_add": can_add,
         "can_delete": can_delete,
+        "update_count": origins.update_count(conn, row["source_id"]),
         **stats,
     }
 
@@ -189,7 +190,7 @@ def add_files(conn: sqlite3.Connection, library_id: str, paths: list[str]) -> di
             items.append(item)
             continue
         try:
-            target = _unique_target(root, source_path.name)
+            target = unique_target(root, source_path.name)
             shutil.copy2(source_path, target)
             scanner.sync_paths(conn, library_id, [str(target)])
         except Exception as exc:  # noqa: BLE001
@@ -203,6 +204,8 @@ def add_files(conn: sqlite3.Connection, library_id: str, paths: list[str]) -> di
         location_id = location["location_id"] if location else None
         if location_id:
             location_ids.append(location_id)
+            # 记录用户原始路径，之后源文件变化时在「文件更新」里提醒。
+            origins.record_for_location(conn, library_id, location_id, str(source_path))
         item.update(status="collected", message="已保存到知识库",
                     path=str(target), location_id=location_id)
         items.append(item)
@@ -218,6 +221,66 @@ def add_files(conn: sqlite3.Connection, library_id: str, paths: list[str]) -> di
     }
 
 
+def remove_files(conn: sqlite3.Connection, library_id: str,
+                 location_ids: list[str]) -> dict:
+    """把文件从知识库彻底移除：删除索引记录与拾源保存的副本。
+
+    不再“取消勾选”退回收件箱；历史文件夹资料只删索引，原目录文件保持不动。
+    """
+    if not location_ids:
+        raise ValueError("没有选择文件")
+    row = get_library(conn, library_id)
+    if scanner.is_running(library_id):
+        raise ValueError("知识库正在解析，请稍后再移出")
+    if row["kind"] == LIBRARY_KIND:
+        managed_root: Path | None = Path(row["root_uri"]).resolve()
+    elif row["kind"] == "inbox":
+        managed_root = sprite.inbox_root().resolve()
+    else:
+        managed_root = None
+
+    targets: list[tuple[str, Path | None]] = []
+    for location_id in location_ids:
+        location = conn.execute(
+            "SELECT location_id, path FROM asset_locations"
+            " WHERE location_id = ? AND source_id = ?",
+            (location_id, library_id),
+        ).fetchone()
+        if location is None:
+            continue
+        targets.append((location_id, Path(location["path"])))
+    if not targets:
+        return {"library_id": library_id, "removed": 0}
+    removed = [location_id for location_id, _ in targets]
+    marks = ",".join("?" for _ in removed)
+    # 先在一个事务里删干净索引记录，再删拾源副本；
+    # 顺序反过来一旦中途失败，会留下“文件已删、索引还在”的幽灵记录。
+    with conn:
+        conn.execute(
+            f"DELETE FROM ingest_records WHERE location_id IN ({marks})", removed)
+        for location_id in removed:
+            origins.forget_location(conn, location_id)
+        store.drop_locations(conn, removed)
+
+    files_failed = 0
+    for _, path in targets:
+        if managed_root is None:
+            continue
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path
+        # 只删除拾源自己保存的副本，避免误删用户原目录里的文件。
+        if managed_root not in resolved.parents:
+            continue
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            files_failed += 1
+    return {"library_id": library_id, "removed": len(removed),
+            "files_failed": files_failed}
+
+
 def import_locations(conn: sqlite3.Connection, library_id: str,
                      location_ids: list[str]) -> dict:
     """把收件箱里的文件移入指定知识库；默认知识库则原地勾选。"""
@@ -228,6 +291,9 @@ def import_locations(conn: sqlite3.Connection, library_id: str,
         raise ValueError("历史资料不能接收新文件")
     if row["kind"] == "inbox":
         result = store.set_locations_selected(conn, location_ids, True)
+        # 默认知识库（收件箱原地勾选）同样留入库记录。
+        for location_id in location_ids:
+            ingest_records.record(conn, location_id, library_id, DEFAULT_NAME)
         conn.commit()
         started = scanner.scan_in_background(library_id, force_parse=True)
         return {
@@ -254,7 +320,7 @@ def import_locations(conn: sqlite3.Connection, library_id: str,
         if not source_path.exists():
             skipped += 1
             continue
-        target = _unique_target(root, source_path.name)
+        target = unique_target(root, source_path.name)
         try:
             shutil.move(str(source_path), str(target))
         except OSError:
@@ -265,6 +331,10 @@ def import_locations(conn: sqlite3.Connection, library_id: str,
             " availability = 'AVAILABLE' WHERE location_id = ?",
             (library_id, str(target), target.name, location_id),
         )
+        ingest_records.record(conn, location_id, library_id, row["label"],
+                              name=target.name, source_path=str(target))
+        # 收件箱文件移入知识库：位置不变，只把来源绑定换到新库。
+        origins.rebind_location(conn, location_id, library_id)
         moved_ids.append(location_id)
         moved += 1
     if moved_ids:

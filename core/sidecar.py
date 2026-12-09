@@ -51,11 +51,6 @@ if __name__ == "__main__":
 
             mcp_main([arg for arg in args if arg != "--mcp"])
         else:
-            from shiyuan.instance import acquire_http_instance
-
-            port = int(os.environ.get("SHIYUAN_PORT", "8737"))
-            if not acquire_http_instance(port):
-                raise SystemExit(0)
             _bind_log_streams()
             from shiyuan import api  # noqa: F401  让打包工具收集 HTTP 应用
             from shiyuan.__main__ import main

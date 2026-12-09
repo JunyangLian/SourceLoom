@@ -15,10 +15,13 @@ from . import config
 KEY = "budget"
 
 
-def _load(conn: sqlite3.Connection) -> dict:
+def _load(conn: sqlite3.Connection, lock: bool = False) -> dict:
     today = date.today().isoformat()
     data = {"date": today, "l1": 0, "l2": 0, "knowledge": 0}
-    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (KEY,)).fetchone()
+    sql = "SELECT value FROM app_settings WHERE key = ?"
+    if lock:
+        sql += " FOR UPDATE"
+    row = conn.execute(sql, (KEY,)).fetchone()
     if row is not None:
         try:
             stored = json.loads(row["value"])
@@ -31,13 +34,14 @@ def _load(conn: sqlite3.Connection) -> dict:
     return data
 
 
-def _save(conn: sqlite3.Connection, data: dict) -> None:
+def _save(conn: sqlite3.Connection, data: dict, commit: bool = True) -> None:
     conn.execute(
         "INSERT INTO app_settings (key, value) VALUES (?, ?)"
         " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (KEY, json.dumps(data)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def remaining(conn: sqlite3.Connection, stage: str) -> int:
@@ -50,9 +54,11 @@ def remaining(conn: sqlite3.Connection, stage: str) -> int:
 def add(conn: sqlite3.Connection, stage: str, count: int) -> None:
     if count <= 0:
         return
-    data = _load(conn)
-    data["l1" if stage == "l1" else "l2"] += count
-    _save(conn, data)
+    # 行锁 + 单事务，避免多个数据源并行扫描时读改写互相覆盖。
+    with conn:
+        data = _load(conn, lock=True)
+        data["l1" if stage == "l1" else "l2"] += count
+        _save(conn, data, commit=False)
 
 
 def remaining_knowledge(conn: sqlite3.Connection) -> int:
@@ -62,9 +68,10 @@ def remaining_knowledge(conn: sqlite3.Connection) -> int:
 def add_knowledge(conn: sqlite3.Connection, count: int = 1) -> None:
     if count <= 0:
         return
-    data = _load(conn)
-    data["knowledge"] += count
-    _save(conn, data)
+    with conn:
+        data = _load(conn, lock=True)
+        data["knowledge"] += count
+        _save(conn, data, commit=False)
 
 
 def info(conn: sqlite3.Connection) -> dict:

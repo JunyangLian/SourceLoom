@@ -18,7 +18,9 @@ export type IconName =
   | "folder-plus"
   | "refresh"
   | "copy"
-  | "check";
+  | "check"
+  | "shield"
+  | "globe";
 
 const paths: Record<IconName, ReactNode> = {
   search: (
@@ -103,6 +105,18 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   check: <path d="m5 12 4 4L19 6" />,
+  shield: (
+    <>
+      <path d="M12 3.5 19 6v5.6c0 4-3 6.6-7 8.4-4-1.8-7-4.4-7-8.4V6Z" />
+      <path d="m9 11.8 2.2 2.2L15.2 10" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5S14.4 18.1 12 20.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z" />
+    </>
+  ),
 };
 
 type IconProps = {

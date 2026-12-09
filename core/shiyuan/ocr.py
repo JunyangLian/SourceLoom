@@ -1,7 +1,7 @@
-"""L2 深度解析：调用 Windows 本机 OCR 识别图片与无文本层 PDF。
+"""L2 深度解析：默认用随包的 PP-OCRv6（RapidOCR）识别图片与无文本层 PDF。
 
-只使用系统自带的 OCR（Windows.Media.Ocr），不联网、不打包第三方模型；
-语言以系统已安装的 OCR 语言包为准，中文环境通常为 zh-Hans-CN。
+精度优先：默认引擎为 RapidOCR，并对超高图片按水平带切分，保证小字分辨率；
+Windows 系统 OCR 仅作为显式选择或 RapidOCR 不可用时的回退。两者都本地运行、不联网。
 识别结果只是"另一路文本来源"，按行保留像素坐标（x/y/w/h），PDF 页面定位到页码；
 图片没有页码，但同样保留行坐标。混合版式 PDF 可以只识别缺失文本层的页。
 """
@@ -28,8 +28,9 @@ MAX_PPTX_IMAGE_BYTES = 20 * 1024 * 1024
 PREFERRED_LANGUAGES = ("zh-hans", "zh", "en-us", "en")
 
 SETTINGS_KEY = "ocr"
-POLICIES = {"auto", "windows", "rapidocr"}
-DEFAULT_SETTINGS = {"policy": "auto"}
+POLICIES = {"windows", "rapidocr"}
+# 精度优先：默认使用随包 PP-OCRv6；Windows OCR 仅显式选择或 RapidOCR 缺失时使用。
+DEFAULT_SETTINGS = {"policy": "rapidocr"}
 ENGINE_LABELS = {
     "windows": "Windows OCR",
     "rapidocr": "PP-OCRv6 small",
@@ -68,6 +69,17 @@ WINDOWS_TILE_TRIGGER = 20000
 WINDOWS_TILE_SIZE = 8000
 WINDOWS_TILE_OVERLAP = 200
 MAX_PREPROCESS_PIXELS = 800_000_000
+
+# RapidOCR 精度参数：检测输入的最短边提高到 1280（默认 736 会把整页小字压糊），
+# 超高图片再按 1400px 水平带重叠切分，保证每行文字在检测时仍有足够像素高度。
+RAPID_SETTINGS = {
+    "Det.limit_side_len": 1280,
+    "Global.max_side_len": 3000,
+}
+RAPID_TILE_HEIGHT = 1400
+RAPID_TILE_OVERLAP = 120
+RAPID_TILE_TRIGGER = 1800
+MAX_RAPID_PIXELS = 120_000_000
 
 
 def _language_tags() -> list[str]:
@@ -149,11 +161,8 @@ def public_settings(conn: sqlite3.Connection) -> dict:
 
 def update_settings(conn: sqlite3.Connection, payload: dict) -> dict:
     policy = payload.get("policy")
-    if policy is not None:
-        if policy not in POLICIES:
-            raise ValueError("未知的 OCR 策略")
-        if policy == "rapidocr" and not rapidocr_available():
-            raise ValueError("RapidOCR 不可用：未安装 rapidocr 或模型缺失")
+    if policy is not None and policy not in POLICIES:
+        raise ValueError("未知的 OCR 策略")
     settings = load_settings(conn)
     if policy is not None:
         settings["policy"] = policy
@@ -370,13 +379,27 @@ def _rapid_engine():
     if _RAPID_ENGINE is None:
         from rapidocr import RapidOCR
 
-        _RAPID_ENGINE = RapidOCR()
+        _RAPID_ENGINE = RapidOCR(params=RAPID_SETTINGS)
     return _RAPID_ENGINE
 
 
-def _run_rapid(path: str | Path):
+def _run_rapid(content) -> list[tuple[str, list, float]]:
+    """单次识别，返回（文本, 四边形坐标, 置信度）列表。"""
     with _RAPID_LOCK:
-        return _rapid_engine()(str(path))
+        result = _rapid_engine()(content)
+    texts = getattr(result, "txts", None)
+    boxes = getattr(result, "boxes", None)
+    if texts is None or boxes is None:
+        return []
+    scores = getattr(result, "scores", None)
+    items: list[tuple[str, list, float]] = []
+    for index, (text, poly) in enumerate(zip(list(texts), list(boxes))):
+        value = normalize(str(text))
+        if not value or not len(poly):
+            continue
+        score = float(scores[index]) if scores is not None else 1.0
+        items.append((value, [[float(x), float(y)] for x, y in poly], score))
+    return items
 
 
 def order_rapid_items(items: list[tuple[str, list]]) -> list[tuple[str, list]]:
@@ -428,17 +451,63 @@ def _poly_bbox(poly: list) -> list[int]:
             int(round(max(xs) - left)), int(round(max(ys) - top))]
 
 
-def _rapid_section(result, page: int | None) -> Section | None:
-    texts = getattr(result, "txts", None)
-    boxes = getattr(result, "boxes", None)
-    if texts is None or boxes is None:
-        return None
-    items: list[tuple[str, list]] = []
-    for text, poly in zip(list(texts), list(boxes)):
-        value = normalize(str(text))
-        if value and len(poly):
-            items.append((value, poly))
-    ordered = order_rapid_items(items)
+def _same_line(a: list[int], b: list[int]) -> bool:
+    """两个文本框是否指向同一视觉行（用于去掉切带重叠区的重复识别）。"""
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    vertical = min(ay + ah, by + bh) - max(ay, by)
+    horizontal = min(ax + aw, bx + bw) - max(ax, bx)
+    return vertical > 0.5 * min(ah, bh) and horizontal > 0.5 * min(aw, bw)
+
+
+def _merge_rapid_items(items: list[tuple[str, list, float]]) -> list[tuple[str, list, float]]:
+    """合并分带结果：重叠区同一行只保留更完整（更高）或置信度更高的一条。"""
+    kept: list[tuple[str, list, float]] = []
+    boxes: list[list[int]] = []
+    for item in items:
+        box = _poly_bbox(item[1])
+        for index, existing in enumerate(boxes):
+            if not _same_line(box, existing):
+                continue
+            if box[3] > existing[3] * 1.3 or (box[3] >= existing[3] * 0.7
+                                             and item[2] > kept[index][2]):
+                kept[index] = item
+                boxes[index] = box
+            break
+        else:
+            kept.append(item)
+            boxes.append(box)
+    return kept
+
+
+def _rapid_items_for_image(image) -> list[tuple[str, list, float]]:
+    """识别 PIL 图片；超高图片按水平带切分，避免整页缩放把小字压糊。"""
+    width, height = image.size
+    if width <= 0 or height <= 0:
+        raise OcrEmptyFile("图片尺寸为 0")
+    if width * height > MAX_RAPID_PIXELS:
+        from PIL import Image
+
+        scale = (MAX_RAPID_PIXELS / (width * height)) ** 0.5
+        image = image.resize((max(1, int(width * scale)), max(1, int(height * scale))),
+                             Image.LANCZOS)
+        width, height = image.size
+    if height <= RAPID_TILE_TRIGGER:
+        return _run_rapid(image)
+    items: list[tuple[str, list, float]] = []
+    step = RAPID_TILE_HEIGHT - RAPID_TILE_OVERLAP
+    for top in range(0, height, step):
+        bottom = min(top + RAPID_TILE_HEIGHT, height)
+        band = image.crop((0, top, width, bottom)).convert("RGB")
+        for text, poly, score in _run_rapid(band):
+            items.append((text, [[x, y + top] for x, y in poly], score))
+        if bottom >= height:
+            break
+    return _merge_rapid_items(items) if items else []
+
+
+def _rapid_section(items: list[tuple[str, list, float]], page: int | None) -> Section | None:
+    ordered = order_rapid_items([(text, poly) for text, poly, _ in items])
     if not ordered:
         return None
     return Section(
@@ -449,10 +518,15 @@ def _rapid_section(result, page: int | None) -> Section | None:
 
 
 def extract_image_rapid(path: str | Path) -> list[Section]:
+    from PIL import Image
+
     source = Path(path)
     if source.stat().st_size == 0:
         raise OcrEmptyFile("文件为空（0 字节）")
-    section = _rapid_section(_run_rapid(source), None)
+    Image.MAX_IMAGE_PIXELS = None
+    with Image.open(source) as image:
+        items = _rapid_items_for_image(image.convert("RGB"))
+    section = _rapid_section(items, None)
     return [section] if section is not None else []
 
 
@@ -473,15 +547,9 @@ def extract_pdf_rapid(path: str | Path, max_pages: int = MAX_PDF_PAGES,
                 image = page.render(scale=2.0).to_pil()
             finally:
                 page.close()
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as handle:
-                temp_path = Path(handle.name)
-            try:
-                image.save(temp_path)
-                section = _rapid_section(_run_rapid(temp_path), page_number)
-                if section is not None:
-                    sections.append(section)
-            finally:
-                temp_path.unlink(missing_ok=True)
+            section = _rapid_section(_rapid_items_for_image(image), page_number)
+            if section is not None:
+                sections.append(section)
     finally:
         document.close()
     return sections

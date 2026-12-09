@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { chunkText } from "../chunkText";
 import { openFile } from "../tauri";
 
 const IMAGE_EXTS = new Set([
@@ -52,6 +53,13 @@ export function DocumentPreviewContent({
   const [extractedText, setExtractedText] = useState("");
   const [extractedError, setExtractedError] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const [pane, setPane] = useState<"original" | "translated">("original");
+  const [translatedText, setTranslatedText] = useState("");
+  const [translating, setTranslating] = useState(false);
+  const [translateProgress, setTranslateProgress] = useState<
+    { done: number; total: number } | null
+  >(null);
+  const [translateError, setTranslateError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -62,6 +70,11 @@ export function DocumentPreviewContent({
     setOfficeHtml("");
     setExtractedText("");
     setExtractedError(null);
+    setPane("original");
+    setTranslatedText("");
+    setTranslating(false);
+    setTranslateProgress(null);
+    setTranslateError(null);
 
     if (OFFICE_EXTS.has(ext)) {
       setSourceMode("office");
@@ -131,6 +144,34 @@ export function DocumentPreviewContent({
     if (sourceUrl) URL.revokeObjectURL(sourceUrl);
   }, [sourceUrl]);
 
+  const translateExtracted = async () => {
+    if (!extractedText.trim() || translating) return;
+    const chunks = chunkText(extractedText);
+    setTranslating(true);
+    setTranslateError(null);
+    setTranslatedText("");
+    setTranslateProgress({ done: 0, total: chunks.length });
+    setPane("translated");
+    try {
+      const outputs: string[] = [];
+      for (let index = 0; index < chunks.length; index += 1) {
+        const result = await api.translate({ text: chunks[index], direction: "en-zh" });
+        outputs.push(result.text);
+        setTranslatedText(outputs.join(""));
+        setTranslateProgress({ done: index + 1, total: chunks.length });
+      }
+    } catch (err) {
+      setTranslateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTranslating(false);
+      setTranslateProgress(null);
+    }
+  };
+
+  const translatePercent = translateProgress && translateProgress.total > 0
+    ? Math.round((translateProgress.done / translateProgress.total) * 100)
+    : 0;
+
   return (
     <div className="preview-split">
       <section className="preview-pane">
@@ -179,14 +220,51 @@ export function DocumentPreviewContent({
       </section>
 
       <section className="preview-pane">
-        <header>提取正文（Markdown）</header>
+        <header className="preview-pane-head">
+          <span>提取正文（Markdown）</span>
+          <div className="preview-pane-actions">
+            {translatedText && !translating && (
+              <button
+                className="ghost small"
+                onClick={() => setPane(pane === "original" ? "translated" : "original")}
+              >
+                {pane === "original" ? "查看中文译文" : "查看原文"}
+              </button>
+            )}
+            <button
+              className="ghost small"
+              onClick={() => void translateExtracted()}
+              disabled={translating || extracting || !extractedText.trim()
+                || Boolean(extractedError)}
+              title="把提取正文翻译成中文（只翻译当前预览范围）"
+            >
+              {translating && translateProgress
+                ? `翻译中 ${translateProgress.done}/${translateProgress.total}`
+                : "翻译为中文"}
+            </button>
+          </div>
+        </header>
         <div className="preview-pane-body">
           {extracting ? (
             <p className="muted small-text">正在读取提取结果…</p>
           ) : extractedError ? (
             <p className="muted small-text">{extractedError}</p>
           ) : (
-            <pre>{extractedText || "没有可预览的正文。"}</pre>
+            <div className="preview-translate-wrap">
+              {translateError && <div className="alert error">{translateError}</div>}
+              {translating && translateProgress && (
+                <div className="progress-bar" role="progressbar"
+                  aria-valuenow={translatePercent}>
+                  <span style={{ width: `${translatePercent}%` }} />
+                </div>
+              )}
+              <pre>
+                {pane === "translated"
+                  ? (translatedText
+                    || (translating ? "正在翻译…" : (translateError ? "" : "还没有译文。")))
+                  : (extractedText || "没有可预览的正文。")}
+              </pre>
+            </div>
           )}
         </div>
       </section>
@@ -204,6 +282,14 @@ export default function DocumentPreviewModal({
   extractedHint?: string | null;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
     <div className="family-modal-backdrop" role="presentation" onClick={onClose}>
       <div

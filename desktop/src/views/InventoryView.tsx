@@ -3,6 +3,7 @@ import { api, formatSize } from "../api";
 import type { ContentPolicy, InventoryFileTypes } from "../api";
 import Icon from "../Icon";
 import SelectFilesPanel from "./SelectFilesPanel";
+import Toast from "./Toast";
 
 const POLICY_LABEL: Record<ContentPolicy, string> = {
   deep_parse: "深度解析",
@@ -183,7 +184,7 @@ export default function InventoryView({
         </div>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      <Toast text={error} tone="error" />
       {loading && !data && (
         <div className="notice">
           {waitingScan
@@ -323,7 +324,7 @@ export default function InventoryView({
             </div>
           </div>
 
-          {note && <div className="notice">{note}</div>}
+          <Toast text={note} />
             </>
           )}
         </>

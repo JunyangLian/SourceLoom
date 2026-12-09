@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, formatSize, formatTime } from "../api";
 import type { InventoryFile } from "../api";
+import Toast from "./Toast";
 
 const STATUS_LABEL: Record<InventoryFile["status"], string> = {
   discovered: "待选",
@@ -94,7 +95,7 @@ export default function IngestedFilesPanel() {
         </button>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      <Toast text={error} tone="error" />
 
       {!loading && visible.length === 0 ? (
         <p className="muted small-text" style={{ padding: "12px 4px" }}>

@@ -66,7 +66,7 @@ def _folder_parts(path: str) -> list[str]:
 
 def _documents(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        "SELECT l.asset_id, l.path, l.ext,"
+        "SELECT l.asset_id, MIN(l.path) AS path, MIN(l.ext) AS ext,"
         " (SELECT COUNT(*) FROM chunks c WHERE c.asset_id = l.asset_id) AS chunks"
         " FROM asset_locations l"
         " JOIN sources s ON s.source_id = l.source_id"

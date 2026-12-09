@@ -12,8 +12,18 @@ datas += collect_data_files('onnxruntime')
 binaries += collect_dynamic_libs('onnxruntime')
 hiddenimports += collect_submodules('uvicorn')
 hiddenimports += collect_submodules('winsdk')
+hiddenimports += ['pg0']
+datas += collect_data_files('pg0', includes=['bin/*', 'py.typed'])
 tmp_ret = collect_all('pypdfium2')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+# 本地翻译：ctranslate2 自带 CPU 动态库，随 onedir 一起分发。
+# 构建机未安装时跳过，运行时会给出「缺少本地翻译组件」的提示。
+try:
+    binaries += collect_dynamic_libs('ctranslate2')
+    hiddenimports += collect_submodules('ctranslate2')
+    hiddenimports += ['sentencepiece']
+except Exception:
+    pass
 
 
 a = Analysis(

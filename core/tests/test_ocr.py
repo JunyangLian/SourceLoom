@@ -220,7 +220,7 @@ def test_api_ocr_rejects_when_engine_unavailable(client, tmp_path, monkeypatch):
     assert response.status_code == 400
 
 
-def test_auto_routes_scanned_pdf_to_rapidocr(conn, tmp_path, monkeypatch):
+def test_default_routes_scanned_pdf_to_rapidocr(conn, tmp_path, monkeypatch):
     _fake_engine(monkeypatch)
     monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", True)
     calls = {"windows": 0, "rapid": 0}
@@ -268,11 +268,10 @@ def test_rapid_reading_order_handles_skewed_line_segments():
 
 def test_ocr_policy_settings_default_and_validation(client, monkeypatch):
     initial = client.get("/api/settings/ocr").json()
-    assert initial["policy"] == "auto"
+    assert initial["policy"] == "rapidocr"
     rapid = next(item for item in initial["engines"] if item["engine"] == "rapidocr")
     assert rapid["available"] is False
 
-    assert client.put("/api/settings/ocr", json={"policy": "rapidocr"}).status_code == 400
     assert client.put("/api/settings/ocr", json={"policy": "bad"}).status_code == 400
     saved = client.put("/api/settings/ocr", json={"policy": "windows"})
     assert saved.status_code == 200

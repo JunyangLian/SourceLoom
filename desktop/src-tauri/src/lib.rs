@@ -45,23 +45,29 @@ fn custom_data_dir() -> Option<PathBuf> {
 /// SHIYUAN_HOME > 设置页指针 > 安装目录 data\（release）> %LOCALAPPDATA%\ShiyuanData（源码调试）。
 #[tauri::command]
 fn api_token(app: tauri::AppHandle) -> Result<String, String> {
-    let base = if let Ok(home) = std::env::var("SHIYUAN_HOME") {
-        PathBuf::from(home)
-    } else if let Some(custom) = custom_data_dir() {
-        custom
-    } else if !cfg!(debug_assertions) {
-        app.path()
-            .resource_dir()
-            .map_err(|err| format!("无法确定安装目录：{err}"))?
-            .join("data")
-    } else if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        PathBuf::from(local).join("ShiyuanData")
-    } else {
-        return Err("无法确定应用数据目录".to_string());
-    };
-    std::fs::read_to_string(base.join("api-token"))
-        .map(|value| value.trim().to_string())
-        .map_err(|err| format!("读取本地访问令牌失败：{err}"))
+    // 与核心一致：优先安装目录 data\（可写时），不可写时回退 %LOCALAPPDATA%。
+    // 逐个候选尝试读取，避免安装到 Program Files 后拿不到令牌。
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(home) = std::env::var("SHIYUAN_HOME") {
+        candidates.push(PathBuf::from(home));
+    }
+    if let Some(custom) = custom_data_dir() {
+        candidates.push(custom);
+    }
+    if !cfg!(debug_assertions) {
+        if let Ok(root) = app.path().resource_dir() {
+            candidates.push(root.join("data"));
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        candidates.push(PathBuf::from(local).join("ShiyuanData"));
+    }
+    for base in candidates {
+        if let Ok(value) = std::fs::read_to_string(base.join("api-token")) {
+            return Ok(value.trim().to_string());
+        }
+    }
+    Err("读取本地访问令牌失败：未找到 api-token".to_string())
 }
 
 /// 用系统默认关联打开原件；关联缺失（例如 .md 指向已卸载的应用）时

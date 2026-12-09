@@ -757,7 +757,7 @@ def files(conn: sqlite3.Connection, source_id: str, *, query: str | None = None,
         " l.mtime_ns, l.selected, l.selected_at, l.first_seen_at,"
         " v.version_id, v.state AS version_state, v.is_current,"
         " a.state AS parse_state, a.char_count, a.message,"
-        " j.status AS job_status, j.error AS job_error"
+        " j.job_id, j.status AS job_status, j.stage AS job_stage, j.error AS job_error"
         " FROM asset_locations l"
         " LEFT JOIN content_versions v ON v.version_id = ("
         "   SELECT version_id FROM content_versions WHERE asset_id = l.asset_id"
@@ -801,6 +801,8 @@ def files(conn: sqlite3.Connection, source_id: str, *, query: str | None = None,
             "version_state": row["version_state"],
             "chars": int(row["char_count"] or 0),
             "message": row["message"] or row["job_error"],
+            "job_id": row["job_id"],
+            "job_stage": row["job_stage"],
         })
     return {
         "items": items,

@@ -4,6 +4,7 @@ import type { Project, ProjectAsset, ProjectSource, Source } from "../api";
 import { pickDirectory } from "../tauri";
 import Icon from "../Icon";
 import ExternalView from "./ExternalView";
+import Toast from "./Toast";
 
 const MEMBERSHIP_LABEL: Record<string, string> = {
   primary: "主资料",
@@ -261,8 +262,7 @@ export default function ProjectsView({ embedded = false }: { embedded?: boolean 
         </div>
       )}
 
-      {error && <div className="alert error">{error}</div>}
-      {note && <div className="alert ok">{note}</div>}
+      <Toast text={error || note} tone={error ? "error" : "info"} />
 
       {showCreate && (
         <section className="panel">

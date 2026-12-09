@@ -24,6 +24,11 @@ def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def now_iso_us() -> str:
+    """需要稳定排序的短生命周期对象用微秒时间戳，避免同秒创建时次序随机。"""
+    return datetime.now().astimezone().isoformat(timespec="microseconds")
+
+
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
@@ -259,12 +264,7 @@ def set_source_state(conn: sqlite3.Connection, source_id: str, state: str) -> sq
 
 
 def _purge_content_cache(conn: sqlite3.Connection, asset_id: str) -> None:
-    """删除资产的全部派生文本缓存（FTS → chunks → artifacts）。"""
-    conn.execute(
-        "DELETE FROM chunk_fts WHERE version_id IN"
-        " (SELECT version_id FROM content_versions WHERE asset_id = ?)",
-        (asset_id,),
-    )
+    """删除资产的全部派生文本缓存（chunks → artifacts）。"""
     conn.execute("DELETE FROM chunks WHERE asset_id = ?", (asset_id,))
     conn.execute(
         "DELETE FROM parse_artifacts WHERE version_id IN"
@@ -354,6 +354,8 @@ def drop_locations(conn: sqlite3.Connection, location_ids: list[str]) -> int:
                 continue
             asset_ids.add(row["asset_id"])
             conn.execute(
+                "DELETE FROM source_origins WHERE location_id = ?", (location_id,))
+            conn.execute(
                 "DELETE FROM asset_locations WHERE location_id = ?", (location_id,))
         for asset_id in asset_ids:
             remaining = conn.execute(
@@ -384,6 +386,7 @@ def remove_source(conn: sqlite3.Connection, source_id: str) -> dict[str, int]:
     ]
     with conn:
         conn.execute("DELETE FROM project_sources WHERE source_id = ?", (source_id,))
+        conn.execute("DELETE FROM source_origins WHERE library_id = ?", (source_id,))
         conn.execute("DELETE FROM asset_locations WHERE source_id = ?", (source_id,))
         for asset_id in asset_ids:
             remaining = conn.execute(
@@ -532,7 +535,6 @@ def _purge_other_versions(conn: sqlite3.Connection, asset_id: str,
             "DELETE FROM chunk_embeddings WHERE chunk_id IN"
             " (SELECT chunk_id FROM chunks WHERE version_id = ?)", (version_id,)
         )
-        conn.execute("DELETE FROM chunk_fts WHERE version_id = ?", (version_id,))
         conn.execute("DELETE FROM chunks WHERE version_id = ?", (version_id,))
         conn.execute("DELETE FROM document_sections WHERE version_id = ?", (version_id,))
         conn.execute("DELETE FROM parse_artifacts WHERE version_id = ?", (version_id,))
@@ -660,7 +662,15 @@ def set_locations_selected(conn: sqlite3.Connection, location_ids: list[str],
                     " ORDER BY observed_at DESC LIMIT 1", (row["asset_id"],)
                 ).fetchone()
                 if observed is not None:
-                    activate_version(conn, observed["version_id"], state="confirming")
+                    # 收件箱已提前解析正文：勾选时直接激活为当前版，无需再解析。
+                    parsed = conn.execute(
+                        "SELECT 1 FROM parse_artifacts WHERE version_id = ?"
+                        " AND state = 'ok' LIMIT 1", (observed["version_id"],)
+                    ).fetchone()
+                    activate_version(
+                        conn, observed["version_id"],
+                        state="confirmed" if parsed is not None else "confirming",
+                    )
                     activated += 1
             else:
                 conn.execute(

@@ -185,14 +185,24 @@ export default function SpritePanelApp() {
       const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
       const main = await WebviewWindow.getByLabel("main");
       if (main) {
+        await main.unminimize().catch(() => undefined);
         await main.show();
-        await main.unminimize();
         await main.setFocus();
+        // 已存在的主窗口已经注册好事件监听，直接切换页面。
+        const { emit } = await import("@tauri-apps/api/event");
+        await emit("shiyuan:navigate", "inbox");
       } else {
-        void new WebviewWindow("main", { url: "index.html" });
+        // 新建窗口直接带 view 参数，避免事件在监听注册前丢失。
+        void new WebviewWindow("main", {
+          url: "index.html?view=inbox",
+          title: "拾源 SourceLoom",
+          width: 1180,
+          height: 780,
+          minWidth: 960,
+          minHeight: 640,
+          center: true,
+        });
       }
-      const { emit } = await import("@tauri-apps/api/event");
-      await emit("shiyuan:navigate", "inbox");
       await closePanel();
     } catch (err) {
       showFlash(err instanceof Error ? err.message : "打开收件箱失败");
@@ -212,7 +222,7 @@ export default function SpritePanelApp() {
       item.status === "searchable"
         ? ""
         : item.status === "failed"
-          ? item.message || "该文件解析失败，可在「更新」页重试。"
+          ? item.message || "该文件解析失败，可在所属知识库的文件列表里重试。"
           : item.status === "pending"
             ? item.chars > 0
               ? ""

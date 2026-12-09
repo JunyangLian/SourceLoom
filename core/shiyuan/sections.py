@@ -170,7 +170,14 @@ def rebuild_version(conn: sqlite3.Connection, version_id: str,
     conn.executemany(
         "INSERT INTO document_sections (section_id, version_id, asset_id,"
         " parent_section_id, title, level, ordinal, page_start, page_end, sheet,"
-        " chunk_count, built_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " chunk_count, built_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT (section_id) DO UPDATE SET"
+        " version_id = EXCLUDED.version_id, asset_id = EXCLUDED.asset_id,"
+        " parent_section_id = EXCLUDED.parent_section_id, title = EXCLUDED.title,"
+        " level = EXCLUDED.level, ordinal = EXCLUDED.ordinal,"
+        " page_start = EXCLUDED.page_start, page_end = EXCLUDED.page_end,"
+        " sheet = EXCLUDED.sheet, chunk_count = EXCLUDED.chunk_count,"
+        " built_at = EXCLUDED.built_at",
         [(section["section_id"], section["version_id"], asset_value,
           section["parent_section_id"], section["title"], section["level"],
           section["ordinal"], section["page_start"], section["page_end"],
@@ -178,7 +185,10 @@ def rebuild_version(conn: sqlite3.Connection, version_id: str,
          for section in sections])
     conn.executemany(
         "INSERT INTO chunk_sections (chunk_id, section_id, section_ordinal)"
-        " VALUES (?, ?, ?)", mapping)
+        " VALUES (?, ?, ?)"
+        " ON CONFLICT (chunk_id) DO UPDATE SET"
+        " section_id = EXCLUDED.section_id,"
+        " section_ordinal = EXCLUDED.section_ordinal", mapping)
     return {"skipped": False, "sections": len(sections), "chunks": len(mapping)}
 
 

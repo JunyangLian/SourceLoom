@@ -325,95 +325,28 @@ def test_external_token_is_bound_to_one_project(conn, tmp_path):
     assert external.get_client(conn, client["client_id"]) is None
 
 
-def test_migration_is_idempotent_and_backs_up(tmp_path):
-    path = tmp_path / "legacy.db"
+def test_init_db_is_idempotent_on_postgres(tmp_path):
+    """PostgreSQL 全新库：重复执行建表脚本不报错，版本号与全局项目保持稳定。"""
+    path = tmp_path / "idempotent.db"
     conn = db.connect(path)
     db.init_db(conn)
     root = tmp_path / "资料"
     root.mkdir()
     store.add_source(conn, root)
 
-    conn.execute("UPDATE app_settings SET value = '1' WHERE key = 'schema_version'")
-    conn.commit()
+    db.init_db(conn)
     db.init_db(conn)
 
     assert conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == str(db.SCHEMA_VERSION)
+        "SELECT value FROM app_settings WHERE key = 'schema_version'"
+    ).fetchone()[0] == str(db.SCHEMA_VERSION)
     assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 1
     assert conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'projects'"
-    ).fetchone() is not None
-    assert conn.execute(
         "SELECT COUNT(*) FROM projects WHERE kind = 'global'").fetchone()[0] >= 1
-
-    backups = list(tmp_path.glob("legacy.bak-*.db"))
-    assert len(backups) == 1
-    db.init_db(conn)
-    assert len(list(tmp_path.glob("legacy.bak-*.db"))) == 1
-    conn.close()
-
-
-def test_v3_to_v4_migration_keeps_data_and_adds_knowledge_tables(tmp_path):
-    """v3 旧库升级：只增表，不丢数据，并先留一份可回滚备份。"""
-    path = tmp_path / "v3.db"
-    conn = db.connect(path)
-    db.init_db(conn)
-    root = tmp_path / "资料"
-    root.mkdir()
-    source = store.add_source(conn, root)
-    for table in ("knowledge_atom_assets", "knowledge_candidates",
-                  "knowledge_atom_evidence", "knowledge_atoms"):
-        conn.execute(f"DROP TABLE {table}")
-    conn.execute("UPDATE app_settings SET value = '3' WHERE key = 'schema_version'")
-    conn.commit()
-
-    db.init_db(conn)
-
-    assert conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == str(db.SCHEMA_VERSION)
-    assert conn.execute(
-        "SELECT COUNT(*) FROM sources WHERE source_id = ?",
-        (source["source_id"],)).fetchone()[0] == 1
     for table in ("knowledge_atoms", "knowledge_atom_evidence",
                   "knowledge_candidates", "knowledge_atom_assets"):
-        assert conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-            (table,)).fetchone() is not None, table
-    assert len(list(tmp_path.glob("v3.bak-*.db"))) == 1
+        assert conn.execute("SELECT to_regclass(?)", (table,)).fetchone()[0] is not None, table
     conn.close()
-
-
-def test_migration_backup_can_be_used_to_roll_back(tmp_path):
-    """迁移前备份必须是可启动的 v3 库，回滚时直接换回即可。"""
-    path = tmp_path / "rollback.db"
-    conn = db.connect(path)
-    db.init_db(conn)
-    root = tmp_path / "资料"
-    root.mkdir()
-    source = store.add_source(conn, root)
-    for table in ("knowledge_atom_assets", "knowledge_candidates",
-                  "knowledge_atom_evidence", "knowledge_atoms"):
-        conn.execute(f"DROP TABLE {table}")
-    conn.execute("UPDATE app_settings SET value = '3' WHERE key = 'schema_version'")
-    conn.commit()
-
-    db.init_db(conn)
-    conn.close()
-
-    backups = list(tmp_path.glob("rollback.bak-*.db"))
-    assert len(backups) == 1
-    restored = db.connect(backups[0])
-    try:
-        assert restored.execute(
-            "SELECT value FROM app_settings WHERE key = 'schema_version'").fetchone()[0] == "3"
-        assert restored.execute(
-            "SELECT COUNT(*) FROM sources WHERE source_id = ?",
-            (source["source_id"],)).fetchone()[0] == 1
-        assert restored.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_atoms'"
-        ).fetchone() is None
-    finally:
-        restored.close()
 
 
 def test_removing_source_cleans_project_links(conn, tmp_path):

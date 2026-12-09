@@ -10,6 +10,15 @@ import {
   defaultPosition,
   type MonitorInfo,
 } from "./spritePrefs";
+import {
+  DEFAULT_AVATAR,
+  SpriteAvatar,
+  isSpriteAvatar,
+  type SpriteAvatarId,
+} from "./spriteAvatars";
+
+/** 管理页切换小精灵形象后广播，小精灵窗口据此立即换形。 */
+const SPRITE_AVATAR_EVENT = "shiyuan:sprite-avatar";
 
 type Phase = "idle" | "dragging" | "collecting" | "ready" | "error";
 
@@ -73,6 +82,7 @@ export default function SpriteApp() {
   const [walking, setWalking] = useState(false);
   const [message, setMessage] = useState("");
   const [flash, setFlash] = useState("");
+  const [avatar, setAvatar] = useState<SpriteAvatarId>(DEFAULT_AVATAR);
   const flashTimerRef = useRef<number | undefined>(undefined);
   const pinGuardRef = useRef<number | undefined>(undefined);
   const panelRef = useRef(false);
@@ -161,7 +171,12 @@ export default function SpriteApp() {
       winRef.current = win;
 
       // 管理页可能把小精灵设为隐藏；重启后保持隐藏，直到用户在页面里重新显示。
-      let shared = { x: null as number | null, y: null as number | null, visible: true };
+      let shared = {
+        x: null as number | null,
+        y: null as number | null,
+        visible: true,
+        appearance: DEFAULT_AVATAR as string,
+      };
       try {
         shared = await api.spriteWindow();
       } catch {
@@ -171,6 +186,9 @@ export default function SpriteApp() {
         await win.hide();
       }
       spriteVisibleRef.current = shared.visible;
+      if (isSpriteAvatar(shared.appearance)) {
+        setAvatar(shared.appearance);
+      }
 
       // 小精灵本体窗口固定 196×210：无论上次面板是否开着，这里都只校正尺寸，
       // 不再把窗口放大成面板（面板是独立窗口，见 togglePanel）。
@@ -216,6 +234,10 @@ export default function SpriteApp() {
       // 管理页显示/隐藏小精灵时同步，切屏校正才不会把用户主动隐藏的窗口叫回来。
       addCleanup(await listen<boolean>("shiyuan:sprite-visible", ({ payload }) => {
         spriteVisibleRef.current = !!payload;
+      }));
+      // 管理页切换形象后立即换形，不必重启小精灵窗口。
+      addCleanup(await listen<string>(SPRITE_AVATAR_EVENT, ({ payload }) => {
+        if (isSpriteAvatar(payload)) setAvatar(payload);
       }));
       const moved = await win.onMoved(({ payload }) => {
         // 展开/收起面板会主动改位置；这类移动不写回“小精灵位置”。
@@ -328,16 +350,14 @@ export default function SpriteApp() {
   }, [handleDrop]);
 
   useEffect(() => {
-    if (phase === "ready" || phase === "error") {
-      const timer = window.setTimeout(() => {
-        if (!panelRef.current) {
-          setPhase("idle");
-          setMessage("");
-        }
-      }, phase === "error" ? 5200 : 3600);
-      return () => window.clearTimeout(timer);
-    }
-    return undefined;
+    if (phase !== "ready" && phase !== "error") return undefined;
+    // 无论面板是否打开都要收起提示：之前只在面板关闭时重置，
+    // 面板开着拖入文件后提示会永久停在「已收下」。
+    const timer = window.setTimeout(() => {
+      setPhase("idle");
+      setMessage("");
+    }, phase === "error" ? 5200 : 3600);
+    return () => window.clearTimeout(timer);
   }, [phase]);
 
 
@@ -662,6 +682,18 @@ export default function SpriteApp() {
     await main.setFocus();
   };
 
+  const openInbox = async () => {
+    setMenuOpen(false);
+    if (!isTauri()) return;
+    try {
+      await openMain("inbox");
+      const { emit } = await import("@tauri-apps/api/event");
+      await emit("shiyuan:navigate", "inbox");
+    } catch (err) {
+      showFlash(err instanceof Error ? err.message : "打开收件箱失败");
+    }
+  };
+
   const closeAllPins = async () => {
     setMenuOpen(false);
     if (!isTauri()) return;
@@ -710,89 +742,7 @@ export default function SpriteApp() {
         title="点击查看最近收集，拖动可移动"
       >
         <span className="sprite-ring" aria-hidden="true" />
-        <svg viewBox="0 0 120 128" role="img" aria-hidden="true">
-          <defs>
-            <linearGradient id="spriteFur" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#ffe9c4" />
-              <stop offset="55%" stopColor="#ffd08e" />
-              <stop offset="100%" stopColor="#f3ae63" />
-            </linearGradient>
-            <radialGradient id="spriteCheek" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#ff9fb4" stopOpacity="0.85" />
-              <stop offset="100%" stopColor="#ff9fb4" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          {/* 地面阴影 */}
-          <ellipse cx="60" cy="120" rx="30" ry="5.5" fill="#7a4a24" opacity="0.16" />
-
-          {/* 小尾巴 */}
-          <g className="sprite-tail">
-            <circle cx="97" cy="94" r="7.5" fill="#f7b87e" />
-            <circle cx="97" cy="94" r="4" fill="#ffdcae" />
-          </g>
-
-          {/* 小短腿：被拖动时交替迈步 */}
-          <g className="sprite-legs">
-            <ellipse className="sprite-leg sprite-leg-left" cx="45" cy="110"
-                     rx="9.5" ry="7.5" fill="#eda866" />
-            <ellipse className="sprite-leg sprite-leg-right" cx="75" cy="110"
-                     rx="9.5" ry="7.5" fill="#eda866" />
-          </g>
-
-          <g className="sprite-body-group">
-            {/* 耳朵 */}
-            <circle cx="37" cy="43" r="11.5" fill="#ffcf8d" />
-            <circle cx="37" cy="43" r="5.5" fill="#ffb9c6" />
-            <circle cx="83" cy="43" r="11.5" fill="#ffcf8d" />
-            <circle cx="83" cy="43" r="5.5" fill="#ffb9c6" />
-
-            {/* 圆滚滚的身体和肚皮 */}
-            <path d="M60 30C38 30 24 47 24 70c0 26 16 42 36 42s36-16 36-42c0-23-14-40-36-40z"
-                  fill="url(#spriteFur)" />
-            <ellipse cx="60" cy="92" rx="21" ry="16" fill="#fff3da" />
-
-            {/* 平时搭在肚皮上的小手 */}
-            <ellipse className="sprite-arm-left" cx="36" cy="94" rx="6.5" ry="9"
-                     fill="#f2ad6b" transform="rotate(24 36 94)" />
-            <ellipse className="sprite-arm-right" cx="84" cy="94" rx="6.5" ry="9"
-                     fill="#f2ad6b" transform="rotate(-24 84 94)" />
-
-            {/* 脸 */}
-            <g className="sprite-face">
-              <g className="sprite-eye sprite-eye-left">
-                <ellipse cx="46" cy="70" rx="4.8" ry="5.8" fill="#40291d" />
-                <circle cx="47.8" cy="67.6" r="1.8" fill="#ffffff" />
-              </g>
-              <g className="sprite-eye sprite-eye-right">
-                <ellipse cx="74" cy="70" rx="4.8" ry="5.8" fill="#40291d" />
-                <circle cx="75.8" cy="67.6" r="1.8" fill="#ffffff" />
-              </g>
-              <ellipse cx="36" cy="82" rx="7.5" ry="4.5" fill="url(#spriteCheek)" />
-              <ellipse cx="84" cy="82" rx="7.5" ry="4.5" fill="url(#spriteCheek)" />
-              <ellipse cx="60" cy="77.5" rx="3" ry="2.2" fill="#e98a95" />
-
-              {/* 平时抿着的小嘴 */}
-              <path className="sprite-mouth-closed" d="M53 84Q60 88.5 67 84"
-                    stroke="#7a4a24" strokeWidth="2.6" strokeLinecap="round" fill="none" />
-
-              {/* 拖着文件靠近时张大嘴巴 */}
-              <g className="sprite-mouth-open">
-                <ellipse cx="60" cy="92" rx="12.5" ry="11" fill="#692b2b" />
-                <ellipse cx="60" cy="98" rx="6.5" ry="5" fill="#ff8fa3" />
-              </g>
-
-              {/* 举起小手指向嘴巴 */}
-              <g className="sprite-point">
-                <path d="M93 90Q93 76 84 78" stroke="#f2ad6b" strokeWidth="9"
-                      strokeLinecap="round" fill="none" />
-                <circle cx="84" cy="79" r="6" fill="#f2ad6b" />
-                <path d="M81 80.5L71 86" stroke="#f2ad6b" strokeWidth="5"
-                      strokeLinecap="round" />
-              </g>
-            </g>
-          </g>
-        </svg>
+        <SpriteAvatar id={avatar} />
       </button>
 
       {/* 「最近收集」面板是独立窗口（SpritePanelApp），这里不再内嵌渲染。 */}
@@ -809,6 +759,7 @@ export default function SpriteApp() {
           <div className="sprite-menu-backdrop" onPointerDown={() => setMenuOpen(false)} />
           <div className="sprite-menu" role="menu" aria-label="小精灵菜单">
             <button role="menuitem" onClick={() => void pasteClipboard()}>粘贴到收件箱</button>
+            <button role="menuitem" onClick={() => void openInbox()}>打开收件箱</button>
             <button role="menuitem" onClick={() => void openSettings()}>设置</button>
             <button role="menuitem" onClick={() => void closeAllPins()}>关闭全部贴屏</button>
             <button role="menuitem" onClick={() => void hideSprite()}>隐藏</button>

@@ -425,7 +425,6 @@ def test_remove_source_clears_content_cache(conn, tmp_path):
 
     store.remove_source(conn, source_id)
     assert conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM chunk_fts").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM parse_artifacts").fetchone()[0] == 0
     assert search.search(conn, "样本量")["total"] == 0
 

@@ -10,7 +10,7 @@ import json
 import sqlite3
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import (budget, db, derived, extractors, ingest, inventory, knowledge,
@@ -26,12 +26,15 @@ PARSER_SIGNATURE = (
 )
 OCR_SIGNATURES = {
     "windows": f"l2.v2:windows-ocr:maxpages={ocr.MAX_PDF_PAGES}:mixed=pages",
-    "rapidocr": f"l2.v2:rapidocr-v6-small:maxpages={ocr.MAX_PDF_PAGES}:mixed=pages",
+    "rapidocr": (f"l2.v3:rapidocr-v6-small:det={ocr.RAPID_SETTINGS['Det.limit_side_len']}"
+                 f":tile={ocr.RAPID_TILE_HEIGHT}/{ocr.RAPID_TILE_OVERLAP}"
+                 f":maxpages={ocr.MAX_PDF_PAGES}:mixed=pages"),
 }
 # PPTX 内嵌图片单独签名，避免升级后把已有 PDF / 图片 OCR 结果全部作废。
 PPTX_OCR_SIGNATURES = {
     "windows": "l2.v1:windows-ocr:pptx=images",
-    "rapidocr": "l2.v1:rapidocr-v6-small:pptx=images",
+    "rapidocr": (f"l2.v2:rapidocr-v6-small:det={ocr.RAPID_SETTINGS['Det.limit_side_len']}"
+                 ":pptx=images"),
 }
 OCR_SIGNATURE = OCR_SIGNATURES["windows"]
 
@@ -124,38 +127,38 @@ def _write_artifact(conn: sqlite3.Connection, row: sqlite3.Row, *, state: str, q
                     page_count: int = 0, text_pages: int = 0,
                     image_count: int = 0) -> str:
     artifact_id = store.new_id("art")
-    # 只有库原本已被 bigram 完整覆盖时才能推进水位；否则水位会跳过
-    # 尚未回填的旧 chunk（升级后先入库、后跑回填的场景）。
-    can_advance = shortwords.covered(conn)
     char_count = sum(len(section.text) for section in sections)
-    conn.execute(
-        "INSERT INTO parse_artifacts (artifact_id, version_id, parser_signature, state, quality,"
-        " char_count, page_count, text_pages, image_count, message, created_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (artifact_id, row["version_id"], signature, state, quality, char_count,
-         page_count, text_pages, image_count, message, store.now_iso()),
-    )
-    for ordinal, chunk in enumerate(chunks):
-        chunk_id = store.new_id("chk")
-        bbox = json.dumps(chunk.boxes, ensure_ascii=False) if chunk.boxes else None
-        cursor = conn.execute(
-            "INSERT INTO chunks (chunk_id, artifact_id, version_id, asset_id, ordinal, text,"
-            " page, sheet, bbox, char_start, char_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (chunk_id, artifact_id, row["version_id"], row["asset_id"], ordinal, chunk.text,
-             chunk.page, chunk.sheet, bbox, chunk.start, chunk.end),
-        )
-        conn.execute(
-            "INSERT INTO chunk_fts (rowid, text, chunk_id, version_id) VALUES (?, ?, ?, ?)",
-            (cursor.lastrowid, chunk.text, chunk_id, row["version_id"]),
-        )
-        conn.execute(
-            "INSERT INTO chunk_bigram (rowid, tokens) VALUES (?, ?)",
-            (cursor.lastrowid, shortwords.tokens(chunk.text)),
-        )
-        last_rowid = int(cursor.lastrowid)
-    if chunks and can_advance:
-        # 新 chunk 已同步写入 bigram，推进水位；短词查询据此跳过整表计数。
-        shortwords.advance(conn, last_rowid)
+    # 产物与全部 chunk 必须一起提交：中途崩溃时不能留下“有产物、正文不全”的版本。
+    # 同一版本可能被扫描线程与收件箱即时解析同时处理，这里用 upsert 收敛，
+    # 后写入者覆盖前者的正文，避免 UNIQUE(version_id, signature) 直接报错。
+    with conn:
+        inserted = conn.execute(
+            "INSERT INTO parse_artifacts (artifact_id, version_id, parser_signature, state,"
+            " quality, char_count, page_count, text_pages, image_count, message, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (version_id, parser_signature) DO UPDATE SET"
+            " state = excluded.state, quality = excluded.quality,"
+            " char_count = excluded.char_count, page_count = excluded.page_count,"
+            " text_pages = excluded.text_pages, image_count = excluded.image_count,"
+            " message = excluded.message, created_at = excluded.created_at"
+            " RETURNING artifact_id",
+            (artifact_id, row["version_id"], signature, state, quality, char_count,
+             page_count, text_pages, image_count, message, store.now_iso()),
+        ).fetchone()
+        if inserted is not None:
+            artifact_id = inserted[0]
+        conn.execute("DELETE FROM chunks WHERE artifact_id = ?", (artifact_id,))
+        for ordinal, chunk in enumerate(chunks):
+            chunk_id = store.new_id("chk")
+            bbox = json.dumps(chunk.boxes, ensure_ascii=False) if chunk.boxes else None
+            conn.execute(
+                "INSERT INTO chunks (chunk_id, artifact_id, version_id, asset_id, ordinal, text,"
+                " search_text, page, sheet, bbox, char_start, char_end)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (chunk_id, artifact_id, row["version_id"], row["asset_id"], ordinal, chunk.text,
+                 shortwords.segment(chunk.text), chunk.page, chunk.sheet, bbox,
+                 chunk.start, chunk.end),
+            )
     return state
 
 
@@ -172,6 +175,20 @@ def _job_update(conn: sqlite3.Connection, row: sqlite3.Row, stage: str, status: 
         (store.new_id("job"), row["source_id"], row["version_id"], row["asset_id"], stage,
          status, 1 if count_attempt else 0, error, store.now_iso()),
     )
+
+
+def _reset_stale_jobs(conn: sqlite3.Connection, stage: str,
+                      minutes: int = 30) -> None:
+    """核心异常退出后 running 任务会永久卡住：超时视为中断并转 failed。"""
+    cutoff = (datetime.now().astimezone() - timedelta(minutes=minutes)).isoformat(
+        timespec="seconds")
+    conn.execute(
+        "UPDATE index_jobs SET status = 'failed',"
+        " error = COALESCE(error, '上次运行中断')"
+        " WHERE stage = ? AND status = 'running' AND updated_at < ?",
+        (stage, cutoff),
+    )
+    conn.commit()
 
 
 def _requeue_failed(conn: sqlite3.Connection, stage: str, signature: str,
@@ -195,9 +212,6 @@ def _requeue_failed(conn: sqlite3.Connection, stage: str, signature: str,
         params.append(source_id)
     artifacts = [row["artifact_id"] for row in conn.execute(" ".join(sql), params)]
     for artifact_id in artifacts:
-        conn.execute(
-            "DELETE FROM chunk_fts WHERE rowid IN"
-            " (SELECT rowid FROM chunks WHERE artifact_id = ?)", (artifact_id,))
         conn.execute("DELETE FROM chunks WHERE artifact_id = ?", (artifact_id,))
         conn.execute("DELETE FROM parse_artifacts WHERE artifact_id = ?", (artifact_id,))
     return len(artifacts)
@@ -206,11 +220,23 @@ def _requeue_failed(conn: sqlite3.Connection, stage: str, signature: str,
 def index_version(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
     """解析单个内容版本，返回 ok / empty / failed / skipped。"""
     existing = conn.execute(
-        "SELECT state FROM parse_artifacts WHERE version_id = ? AND parser_signature = ?",
+        "SELECT artifact_id, state FROM parse_artifacts"
+        " WHERE version_id = ? AND parser_signature = ?",
         (row["version_id"], PARSER_SIGNATURE),
     ).fetchone()
     if existing is not None:
-        return existing["state"]
+        if existing["state"] != "ok":
+            return existing["state"]
+        # 旧版本可能在上次写入中途中断：产物在、正文为空，删掉重跑。
+        chunk_count = conn.execute(
+            "SELECT COUNT(*) FROM chunks WHERE artifact_id = ?",
+            (existing["artifact_id"],),
+        ).fetchone()[0]
+        if chunk_count:
+            return "ok"
+        conn.execute("DELETE FROM parse_artifacts WHERE artifact_id = ?",
+                     (existing["artifact_id"],))
+        conn.commit()
     if not extractors.is_supported(row["ext"]):
         return "skipped"
 
@@ -266,16 +292,25 @@ def index_version(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
 
 def pending_rows(conn: sqlite3.Connection, source_id: str | None = None,
                  limit: int = 500,
-                 allowed_exts: set[str] | None = None) -> list[sqlite3.Row]:
+                 allowed_exts: set[str] | None = None,
+                 include_unselected: bool = False) -> list[sqlite3.Row]:
+    """待解析版本。include_unselected=True 供收件箱“拖入即解析正文”使用。
+
+    勾选（selected）仍然是进入检索的门槛；这里只放宽“是否解析正文”，
+    检索、项目、MCP 侧仍以 l.selected = 1 过滤，未勾选的文件不会被搜到。
+    """
     exts = sorted(extractors.SUPPORTED_EXTS)
     placeholders = ",".join("?" for _ in exts)
+    selection = "" if include_unselected else "l.selected = 1 AND "
+    # 未勾选文件的版本是 observed 且非 current；收件箱即时解析要把它一并纳入。
+    observed = " OR v.state = 'observed'" if include_unselected else ""
     sql = [
         "SELECT v.version_id, v.asset_id, v.state AS version_state, l.path, l.ext, l.source_id",
         "FROM content_versions v",
         "JOIN asset_locations l ON l.asset_id = v.asset_id",
         "JOIN sources s ON s.source_id = l.source_id",
-        "WHERE (v.is_current = 1 OR v.state IN ('pending', 'preview', 'confirming'))",
-        "AND l.selected = 1 AND l.availability = 'AVAILABLE' AND s.state = 'active'",
+        f"WHERE (v.is_current = 1 OR v.state IN ('pending', 'preview', 'confirming'){observed})",
+        f"AND {selection}l.availability = 'AVAILABLE' AND s.state = 'active'",
         f"AND l.ext IN ({placeholders})",
         "AND NOT EXISTS (SELECT 1 FROM parse_artifacts a"
         " WHERE a.version_id = v.version_id AND a.parser_signature = ?)",
@@ -297,15 +332,18 @@ def pending_rows(conn: sqlite3.Connection, source_id: str | None = None,
 
 
 def pending_count(conn: sqlite3.Connection, source_id: str | None = None,
-                  allowed_exts: set[str] | None = None) -> int:
+                  allowed_exts: set[str] | None = None,
+                  include_unselected: bool = False) -> int:
     exts = sorted(extractors.SUPPORTED_EXTS)
     placeholders = ",".join("?" for _ in exts)
+    selection = "" if include_unselected else "l.selected = 1 AND "
+    observed = " OR v.state = 'observed'" if include_unselected else ""
     sql = [
         "SELECT COUNT(*) FROM content_versions v",
         "JOIN asset_locations l ON l.asset_id = v.asset_id",
         "JOIN sources s ON s.source_id = l.source_id",
-        "WHERE (v.is_current = 1 OR v.state IN ('pending', 'preview', 'confirming'))",
-        "AND l.selected = 1 AND l.availability = 'AVAILABLE' AND s.state = 'active'",
+        f"WHERE (v.is_current = 1 OR v.state IN ('pending', 'preview', 'confirming'){observed})",
+        f"AND {selection}l.availability = 'AVAILABLE' AND s.state = 'active'",
         f"AND l.ext IN ({placeholders})",
         "AND NOT EXISTS (SELECT 1 FROM parse_artifacts a"
         " WHERE a.version_id = v.version_id AND a.parser_signature = ?)",
@@ -327,7 +365,8 @@ def pending_count(conn: sqlite3.Connection, source_id: str | None = None,
 def index_pending(conn: sqlite3.Connection, source_id: str | None = None,
                   batch: int = 200, *, ignore_budget: bool = False,
                   pause_check=None, row_delay: float = 0.0,
-                  allowed_exts: set[str] | None = None) -> dict:
+                  allowed_exts: set[str] | None = None,
+                  include_unselected: bool = False) -> dict:
     """按批处理待解析版本。
 
     首次建库使用 ignore_budget=True，持续处理到队列为空；日常维护仍按每日
@@ -336,6 +375,7 @@ def index_pending(conn: sqlite3.Connection, source_id: str | None = None,
     counters = {"indexed": 0, "empty": 0, "failed": 0, "locked": 0, "skipped": 0,
                 "budget_exhausted": False, "paused": False, "remaining": 0}
     failures: list[str] = []
+    _reset_stale_jobs(conn, "l1")
     _requeue_failed(conn, "l1", PARSER_SIGNATURE, source_id)
     conn.commit()
 
@@ -344,7 +384,8 @@ def index_pending(conn: sqlite3.Connection, source_id: str | None = None,
     paused = False
     while processed < allow and not paused:
         rows = pending_rows(conn, source_id, min(batch, allow - processed),
-                            allowed_exts=allowed_exts)
+                            allowed_exts=allowed_exts,
+                            include_unselected=include_unselected)
         if not rows:
             break
         for row in rows:
@@ -365,11 +406,15 @@ def index_pending(conn: sqlite3.Connection, source_id: str | None = None,
         # 用户显式触发的完整解析不占每日后台预算，否则大库会被 500/日卡住。
         budget.add(conn, "l1", processed)
     if not ignore_budget and allow == 0 and pending_rows(
-        conn, source_id, 1, allowed_exts=allowed_exts
+        conn, source_id, 1, allowed_exts=allowed_exts,
+        include_unselected=include_unselected,
     ):
         counters["budget_exhausted"] = True
     counters["paused"] = paused
-    counters["remaining"] = pending_count(conn, source_id, allowed_exts=allowed_exts)
+    counters["remaining"] = pending_count(
+        conn, source_id, allowed_exts=allowed_exts,
+        include_unselected=include_unselected,
+    )
 
     if any(counters[key] for key in ("indexed", "empty", "failed")) or counters["budget_exhausted"]:
         store.log_event(
@@ -422,20 +467,13 @@ def index_incremental_in_new_connection(source_id: str | None = None,
 # ---------------------------------------------------------------- L2 OCR
 
 def _route_engine(ext: str, text_pages: int, plan: dict) -> str | None:
-    """按策略选择 OCR 引擎；返回 None 表示当前文件没有可用引擎。"""
+    """按策略选择 OCR 引擎；返回 None 表示当前文件没有可用引擎。
+
+    精度优先：默认 rapidocr；显式选择 windows 时用系统 OCR，缺失才回退 rapidocr。
+    """
     if plan["policy"] == "windows":
-        return "windows" if plan["windows"] else None
-    if plan["policy"] == "rapidocr":
-        if plan["rapidocr"]:
-            return "rapidocr"
-        return "windows" if plan["windows"] else None
-    # auto：有 Windows 时，整份扫描 PDF 走 PP-OCRv6，其余走 Windows；
-    # 没有 Windows 时全部交给随包的 PP-OCRv6 兜底。
-    if plan["windows"]:
-        if ext == "pdf" and (text_pages or 0) == 0 and plan["rapidocr"]:
-            return "rapidocr"
-        return "windows"
-    return "rapidocr" if plan["rapidocr"] else None
+        return "windows" if plan["windows"] else ("rapidocr" if plan["rapidocr"] else None)
+    return "rapidocr" if plan["rapidocr"] else ("windows" if plan["windows"] else None)
 
 
 def _ocr_plan_sql(conn: sqlite3.Connection) -> tuple[dict, str | None, str | None, str, list]:
@@ -445,6 +483,9 @@ def _ocr_plan_sql(conn: sqlite3.Connection) -> tuple[dict, str | None, str | Non
     签名表达式与引擎表达式使用同一套路由，保证待处理判断与执行引擎一致。
     """
     plan = ocr.plan_engines(conn)
+    engine = _route_engine("", 0, plan)
+    if engine is None:
+        return plan, None, None, "0", []
     images = sorted(ocr.IMAGE_EXTS)
     placeholders = ",".join("?" for _ in images)
     scanned = "(l.ext = 'pdf' AND COALESCE(l1.text_pages, 0) = 0)"
@@ -453,58 +494,27 @@ def _ocr_plan_sql(conn: sqlite3.Connection) -> tuple[dict, str | None, str | Non
                "  OR l1.page_count > l1.text_pages)))")
     image_part = f"l.ext IN ({placeholders})"
     pptx_images = "(l.ext = 'pptx' AND COALESCE(l1.image_count, 0) > 0)"
-    params: list[str] = []
+    params: list[str] = [*images]
 
-    if plan["policy"] == "windows":
-        if not plan["windows"]:
-            return plan, None, None, "0", []
-        engine_expr = "'windows'"
-        sig_expr = (f"CASE WHEN l.ext = 'pptx' THEN '{PPTX_OCR_SIGNATURES['windows']}'"
-                    f" ELSE '{OCR_SIGNATURES['windows']}' END")
-    elif plan["policy"] == "rapidocr":
-        if plan["rapidocr"]:
-            engine_expr = "'rapidocr'"
-            sig_expr = (f"CASE WHEN l.ext = 'pptx' THEN '{PPTX_OCR_SIGNATURES['rapidocr']}'"
-                        f" ELSE '{OCR_SIGNATURES['rapidocr']}' END")
-        elif plan["windows"]:
-            engine_expr = "'windows'"
-            sig_expr = (f"CASE WHEN l.ext = 'pptx' THEN '{PPTX_OCR_SIGNATURES['windows']}'"
-                        f" ELSE '{OCR_SIGNATURES['windows']}' END")
-        else:
-            return plan, None, None, "0", []
-    else:  # auto
-        if plan["windows"] and plan["rapidocr"]:
-            engine_expr = f"CASE WHEN {scanned} THEN 'rapidocr' ELSE 'windows' END"
-            sig_expr = (f"CASE WHEN l.ext = 'pptx' THEN '{PPTX_OCR_SIGNATURES['windows']}'"
-                        f" WHEN {scanned} THEN '{OCR_SIGNATURES['rapidocr']}'"
-                        f" ELSE '{OCR_SIGNATURES['windows']}' END")
-        elif plan["windows"]:
-            engine_expr = "'windows'"
-            sig_expr = (f"CASE WHEN l.ext = 'pptx' THEN '{PPTX_OCR_SIGNATURES['windows']}'"
-                        f" ELSE '{OCR_SIGNATURES['windows']}' END")
-        elif plan["rapidocr"]:
-            # 没有 Windows OCR 时，auto 用随包的 RapidOCR 兜底图片与混合 PDF。
-            engine_expr = "'rapidocr'"
-            sig_expr = (f"CASE WHEN l.ext = 'pptx' THEN '{PPTX_OCR_SIGNATURES['rapidocr']}'"
-                        f" ELSE '{OCR_SIGNATURES['rapidocr']}' END")
-        else:
-            return plan, None, None, "0", []
-
-    if not (plan["windows"] or plan["rapidocr"]):
-        return plan, None, None, "0", []
+    engine_expr = f"'{engine}'"
+    sig_expr = (f"CASE WHEN l.ext = 'pptx' THEN '{PPTX_OCR_SIGNATURES[engine]}'"
+                f" ELSE '{OCR_SIGNATURES[engine]}' END")
     eligible = f"({image_part} OR {pdf_gap} OR {pptx_images})"
-    return plan, engine_expr, sig_expr, eligible, [*images]
+    return plan, engine_expr, sig_expr, eligible, params
 
 
 def _ocr_query(conn: sqlite3.Connection, source_id: str | None,
                select: str, tail: str,
-               allowed_exts: set[str] | None = None) -> tuple[list[sqlite3.Row], dict]:
+               allowed_exts: set[str] | None = None,
+               include_unselected: bool = False) -> tuple[list[sqlite3.Row], dict]:
     plan, engine_expr, sig_expr, eligible, image_params = _ocr_plan_sql(conn)
     if engine_expr is None or sig_expr is None:
         return [], plan
-    where = [
-        "(v.is_current = 1 OR v.state = 'confirming')",
-        "l.selected = 1",
+    where = ["(v.is_current = 1 OR v.state = 'confirming'"
+             + (" OR v.state = 'observed'" if include_unselected else "") + ")"]
+    if not include_unselected:
+        where.append("l.selected = 1")
+    where += [
         "l.availability = 'AVAILABLE'",
         "s.state = 'active'",
         eligible,
@@ -536,12 +546,14 @@ def _ocr_query(conn: sqlite3.Connection, source_id: str | None,
 
 def ocr_candidate_rows(conn: sqlite3.Connection, source_id: str | None = None,
                        limit: int = OCR_BATCH,
-                       allowed_exts: set[str] | None = None) -> list[sqlite3.Row]:
+                       allowed_exts: set[str] | None = None,
+                       include_unselected: bool = False) -> list[sqlite3.Row]:
     rows, _ = _ocr_query(
         conn, source_id,
         "SELECT v.version_id, v.asset_id, l.path, l.ext, l.source_id",
         f"ORDER BY v.observed_at DESC LIMIT {limit}",
         allowed_exts=allowed_exts,
+        include_unselected=include_unselected,
     )
     if not rows:
         return []
@@ -562,9 +574,11 @@ def ocr_candidate_rows(conn: sqlite3.Connection, source_id: str | None = None,
 
 
 def ocr_pending_count(conn: sqlite3.Connection, source_id: str | None = None,
-                      allowed_exts: set[str] | None = None) -> int:
+                      allowed_exts: set[str] | None = None,
+                      include_unselected: bool = False) -> int:
     rows, _ = _ocr_query(conn, source_id, "SELECT COUNT(*) AS n", "",
-                         allowed_exts=allowed_exts)
+                         allowed_exts=allowed_exts,
+                         include_unselected=include_unselected)
     return rows[0]["n"] if rows else 0
 
 
@@ -603,11 +617,22 @@ def index_ocr_version(conn: sqlite3.Connection, row, engine: str | None = None) 
     signatures = PPTX_OCR_SIGNATURES if row["ext"] == "pptx" else OCR_SIGNATURES
     signature = signatures[engine]
     existing = conn.execute(
-        "SELECT state FROM parse_artifacts WHERE version_id = ? AND parser_signature = ?",
+        "SELECT artifact_id, state FROM parse_artifacts"
+        " WHERE version_id = ? AND parser_signature = ?",
         (row["version_id"], signature),
     ).fetchone()
     if existing is not None:
-        return existing["state"]
+        if existing["state"] != "ok":
+            return existing["state"]
+        chunk_count = conn.execute(
+            "SELECT COUNT(*) FROM chunks WHERE artifact_id = ?",
+            (existing["artifact_id"],),
+        ).fetchone()[0]
+        if chunk_count:
+            return "ok"
+        conn.execute("DELETE FROM parse_artifacts WHERE artifact_id = ?",
+                     (existing["artifact_id"],))
+        conn.commit()
 
     _job_update(conn, row, "l2", "running", count_attempt=True)
     conn.commit()
@@ -671,7 +696,8 @@ def index_ocr_version(conn: sqlite3.Connection, row, engine: str | None = None) 
 def index_ocr_pending(conn: sqlite3.Connection, source_id: str | None = None,
                       limit: int = OCR_RUN_LIMIT, *, ignore_budget: bool = False,
                       pause_check=None, row_delay: float = 0.0,
-                      allowed_exts: set[str] | None = None) -> dict:
+                      allowed_exts: set[str] | None = None,
+                      include_unselected: bool = False) -> dict:
     counters = {"available": True, "indexed": 0, "empty": 0, "failed": 0,
                 "locked": 0, "processed": 0, "remaining": 0,
                 "budget_exhausted": False, "paused": False}
@@ -681,7 +707,8 @@ def index_ocr_pending(conn: sqlite3.Connection, source_id: str | None = None,
     if not available and plan["rapidocr"] and plan["policy"] == "rapidocr":
         available = True
     if not available and plan["rapidocr"] and ocr_pending_count(
-        conn, source_id, allowed_exts=allowed_exts
+        conn, source_id, allowed_exts=allowed_exts,
+        include_unselected=include_unselected,
     ):
         available = True
     if not available:
@@ -689,6 +716,7 @@ def index_ocr_pending(conn: sqlite3.Connection, source_id: str | None = None,
                 "message": windows_info["message"] or "没有可用的 OCR 引擎",
                 "engine": windows_info["engine"], "languages": windows_info["languages"]}
 
+    _reset_stale_jobs(conn, "l2")
     for signature in [*OCR_SIGNATURES.values(), *PPTX_OCR_SIGNATURES.values()]:
         _requeue_failed(conn, "l2", signature, source_id)
     conn.commit()
@@ -698,7 +726,8 @@ def index_ocr_pending(conn: sqlite3.Connection, source_id: str | None = None,
     paused = False
     while processed < allow and not paused:
         rows = ocr_candidate_rows(conn, source_id, min(OCR_BATCH, allow - processed),
-                                  allowed_exts=allowed_exts)
+                                  allowed_exts=allowed_exts,
+                                  include_unselected=include_unselected)
         if not rows:
             break
         for row in rows:
@@ -716,16 +745,21 @@ def index_ocr_pending(conn: sqlite3.Connection, source_id: str | None = None,
     if not ignore_budget:
         budget.add(conn, "l2", processed)
     if not ignore_budget and allow == 0 and ocr_candidate_rows(
-        conn, source_id, 1, allowed_exts=allowed_exts
+        conn, source_id, 1, allowed_exts=allowed_exts,
+        include_unselected=include_unselected,
     ):
         counters["budget_exhausted"] = True
     counters["processed"] = processed
     counters["paused"] = paused
-    counters["remaining"] = ocr_pending_count(conn, source_id,
-                                              allowed_exts=allowed_exts)
-    counters["engine"] = plan["policy"]
-    counters["languages"] = (windows_info["languages"] if plan["windows"]
-                             else ["zh-Hans", "en"])
+    counters["remaining"] = ocr_pending_count(
+        conn, source_id, allowed_exts=allowed_exts,
+        include_unselected=include_unselected,
+    )
+    engine = _route_engine("", 0, plan)
+    counters["engine"] = engine or plan["policy"]
+    counters["languages"] = (windows_info["languages"] if engine == "windows"
+                             else ["zh-Hans", "en"] if engine == "rapidocr"
+                             else windows_info["languages"])
     if processed:
         store.log_event(
             conn, "ocr_completed", source_id,
@@ -799,12 +833,8 @@ def retry_job(conn: sqlite3.Connection, job_id: str) -> dict:
         engine = _row_engine(conn, row)
         if engine is None:
             raise ValueError("当前没有可用的 OCR 引擎")
-        signature = OCR_SIGNATURES[engine]
-    conn.execute(
-        "DELETE FROM chunk_fts WHERE rowid IN (SELECT c.rowid FROM chunks c"
-        " JOIN parse_artifacts a ON a.artifact_id = c.artifact_id"
-        " WHERE a.version_id = ? AND a.parser_signature = ?)",
-        (row["version_id"], signature))
+        signatures = PPTX_OCR_SIGNATURES if row["ext"] == "pptx" else OCR_SIGNATURES
+        signature = signatures[engine]
     conn.execute(
         "DELETE FROM chunks WHERE artifact_id IN (SELECT artifact_id FROM parse_artifacts"
         " WHERE version_id = ? AND parser_signature = ?)",
@@ -1207,14 +1237,16 @@ def _seconds_between(start: str | None, end: str | None) -> int | None:
         return None
 
 
-def full_coverage(conn: sqlite3.Connection) -> dict:
+def full_coverage(conn: sqlite3.Connection,
+                  content: dict | None = None) -> dict:
     """首次建库的 L0/L1/L2 时间线与 Time to Full Coverage。"""
     rows = conn.execute(
         "SELECT source_id, label, root_uri, created_at, l0_completed_at,"
         " l1_completed_at, l2_completed_at, full_coverage_at"
         " FROM sources WHERE state = 'active' ORDER BY created_at"
     ).fetchall()
-    content = coverage(conn)
+    if content is None:
+        content = coverage(conn)
     started_at = min((row["created_at"] for row in rows), default=None)
     stage_ts = {
         "l0": max((row["l0_completed_at"] for row in rows if row["l0_completed_at"]),

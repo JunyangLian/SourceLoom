@@ -9,6 +9,7 @@ import type {
 import { openFile } from "../tauri";
 import Icon from "../Icon";
 import DocumentPreviewModal, { type PreviewTarget } from "./DocumentPreviewModal";
+import Toast from "./Toast";
 
 const SEARCH_LIMIT = 50;
 
@@ -57,7 +58,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [libraryId, setLibraryId] = useState("");
-  const [showWeak] = useState(false);
+  const [showWeak, setShowWeak] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -255,7 +256,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
         </div>
       )}
 
-      {error && <div className="alert error">{error}</div>}
+      <Toast text={error} tone="error" />
 
       {result && (
         <section className="view-section" aria-label="检索结果">
@@ -271,7 +272,22 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
             {result.truncated && <span className="chip warn">候选已截断</span>}
             {result.rewritten && <span className="chip subtle">改写：{result.rewritten}</span>}
             {hiddenWeak > 0 && (
-              <span className="chip subtle">已折叠 {hiddenWeak} 条弱相关</span>
+              <button
+                className="chip subtle"
+                type="button"
+                onClick={() => setShowWeak(true)}
+              >
+                显示 {hiddenWeak} 条弱相关
+              </button>
+            )}
+            {showWeak && (
+              <button
+                className="chip subtle"
+                type="button"
+                onClick={() => setShowWeak(false)}
+              >
+                收起弱相关
+              </button>
             )}
             {groupFamilies && groups.length < visible.length && (
               <span className="chip subtle">

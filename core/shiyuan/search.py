@@ -1076,6 +1076,6 @@ def stats(conn: sqlite3.Connection, project_id: str | None = None) -> dict:
         "maintenance": maintenance.stats(conn),
         "derived": derived.status(conn),
         "ingest": ingest.public_settings(conn),
-        "full_coverage": indexer.full_coverage(conn),
+        "full_coverage": indexer.full_coverage(conn, content),
         "freshness": index_freshness(conn, project_id),
     }

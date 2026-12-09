@@ -2081,7 +2081,7 @@ def main(argv: list[str] | None = None) -> None:
     conn = db.connect(path)
     try:
         db.init_db(conn)
-        conn.execute("PRAGMA query_only = ON")
+        conn.execute("SET default_transaction_read_only = on")
         # 后台预热向量矩阵与本地模型，避免 Agent 的第一次检索等冷启动。
         embeddings.warm_cache_async()
         serve(conn, once=args.once, bound_project_id=bound_project_id,

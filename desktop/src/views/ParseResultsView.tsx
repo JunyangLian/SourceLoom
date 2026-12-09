@@ -4,6 +4,7 @@ import type { DocumentText, ParseResultStatus, ParseResults, ParseResultItem } f
 import { openFile } from "../tauri";
 import type { InventorySource } from "./InventoryView";
 import Icon from "../Icon";
+import Toast from "./Toast";
 
 type Filter = "all" | ParseResultStatus;
 
@@ -172,7 +173,7 @@ export default function ParseResultsView({
         </button>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      <Toast text={error} tone="error" />
 
       <div className="inventory-summary">
         <div>

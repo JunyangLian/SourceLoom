@@ -23,11 +23,11 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import (__version__, config, db, duplicates, embeddings, external, families,
-               indexer, ingest, intelligence, inventory, knowledge,
+               indexer, ingest, ingest_records, intelligence, inventory, knowledge,
                knowledge_governance, knowledge_pack, libraries, maintenance,
-               model_settings, ocr, preview, projects, query, scanner, search,
-               secrets_store, sprite, storage, store, updates, upgrade, versioning,
-               watcher)
+               model_settings, ocr, origins, preview, projects, query, redaction,
+               scanner, search, secrets_store, sprite, storage, store, translation,
+               updates, upgrade, versioning, watcher)
 from .config import db_path
 
 
@@ -92,6 +92,12 @@ async def lifespan(app: FastAPI):
         manager = watcher.WatcherManager(db_path())
         manager.start()
     app.state.watcher = manager
+    # 来源文件更新检测：启动后立即跑一轮，之后按间隔轮询；不改库内副本。
+    origin_monitor = None
+    if manager is not None and config.origin_poll_seconds() > 0:
+        origin_monitor = origins.OriginMonitor(config.origin_poll_seconds())
+        origin_monitor.start()
+    app.state.origin_monitor = origin_monitor
     # 首次建库未完成的数据源在重启后自动续跑；已有队列在数据库里，不会重复解析。
     scanner.resume_incomplete_sources()
     # 文档家族在后台重建，不阻塞核心启动。
@@ -104,6 +110,8 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         knowledge.stop_worker()
+        if origin_monitor is not None:
+            origin_monitor.stop()
         if manager is not None:
             manager.stop()
         _remove_api_token(app)
@@ -307,6 +315,11 @@ class DuplicateDecisionPayload(BaseModel):
     signature: str = Field(min_length=1)
     decision: str = Field(pattern="^(keep_all|keep_one)$")
     keep_asset_id: str | None = None
+    source_id: str | None = None
+
+
+class OriginActionPayload(BaseModel):
+    action: str = Field(pattern="^(adopt|keep_both|dismiss)$")
 
 
 class SpriteCollectPayload(BaseModel):
@@ -333,6 +346,8 @@ class SpriteWindowPayload(BaseModel):
     x: int | None = None
     y: int | None = None
     visible: bool | None = None
+    # 小精灵形象：hamster（默认）/ cat / dog；非法值由后端忽略。
+    appearance: str | None = Field(default=None, max_length=16)
 
 
 class ExternalClientPayload(BaseModel):
@@ -342,9 +357,58 @@ class ExternalClientPayload(BaseModel):
     project_id: str | None = None
 
 
+class RedactionSettingsPayload(BaseModel):
+    placeholder_style: str | None = None
+    name_mode: str | None = None
+    detectors: dict[str, bool] | None = None
+
+
+class RedactionTermPayload(BaseModel):
+    term: str = Field(min_length=1, max_length=100)
+    label: str = Field(min_length=1, max_length=8)
+    case_sensitive: bool = False
+
+
+class RedactionTermsPayload(BaseModel):
+    items: list[RedactionTermPayload] = Field(min_length=1, max_length=500)
+
+
+class RedactionTermUpdatePayload(BaseModel):
+    term: str | None = Field(default=None, min_length=1, max_length=100)
+    label: str | None = Field(default=None, min_length=1, max_length=8)
+    case_sensitive: bool | None = None
+    enabled: bool | None = None
+
+
+class RedactPayload(BaseModel):
+    text: str | None = Field(default=None, max_length=2_000_000)
+    location_id: str | None = None
+    title: str | None = Field(default=None, max_length=120)
+
+
+class RedactionRestorePayload(BaseModel):
+    session_id: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=2_000_000)
+
+
+class TranslationSettingsPayload(BaseModel):
+    backend: str | None = None
+    direction: str | None = None
+
+
+class TranslatePayload(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+    direction: str | None = None
+    backend: str | None = None
+
+
+class TranslateModelPayload(BaseModel):
+    pair: str = Field(pattern="^(zh-en|en-zh)$")
+
+
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "version": __version__, "db": str(db_path())}
+    return {"status": "ok", "version": __version__, "db": "postgresql"}
 
 
 @app.get("/api/sources")
@@ -360,7 +424,8 @@ def list_sources(request: Request,
             continue
         items.append({
             "source_id": row["source_id"],
-            "root_uri": row["root_uri"],
+            # 外部令牌不暴露本机绝对路径，只给标签与统计。
+            "root_uri": None if bound else row["root_uri"],
             "label": row["label"],
             "state": row["state"],
             "health": row["health"],
@@ -458,7 +523,7 @@ def _run_ocr(source_id: str) -> None:
 
 @app.post("/api/sources/{source_id}/ocr", status_code=202)
 def start_ocr(source_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    """按策略做深度解析：文本型 PDF 用 Windows OCR，整份扫描 PDF 用 PP-OCRv6 small。"""
+    """按策略做深度解析：默认使用随包的 PP-OCRv6（精度优先），可显式切换 Windows OCR。"""
     if store.get_source(conn, source_id) is None:
         raise HTTPException(status_code=404, detail="数据源不存在")
     plan = ocr.plan_engines(conn)
@@ -468,7 +533,7 @@ def start_ocr(source_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> d
         raise HTTPException(status_code=409, detail="该数据源正在同步，请稍后再试")
     threading.Thread(target=_run_ocr, args=(source_id,), name=f"ocr-{source_id}",
                      daemon=True).start()
-    info = ocr.engine_info()
+    info = ocr.engine_info(plan["policy"])
     return {"source_id": source_id, "state": "running",
             "pending": indexer.ocr_pending_count(conn, source_id),
             "engine": plan["policy"], "languages": info["languages"]}
@@ -937,6 +1002,141 @@ def put_storage_settings(payload: StorageLocationPayload) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/settings/redaction")
+def get_redaction_settings(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return redaction.public_settings(conn)
+
+
+@app.put("/api/settings/redaction")
+def put_redaction_settings(payload: RedactionSettingsPayload,
+                           conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return redaction.update_settings(conn, payload.model_dump(exclude_unset=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/redaction/terms")
+def list_redaction_terms(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return redaction.list_terms(conn)
+
+
+@app.post("/api/redaction/terms", status_code=201)
+def add_redaction_terms(payload: RedactionTermsPayload,
+                        conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return redaction.add_terms(conn, [item.model_dump() for item in payload.items])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.patch("/api/redaction/terms/{term_id}")
+def update_redaction_term(term_id: str, payload: RedactionTermUpdatePayload,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return redaction.update_term(conn, term_id, payload.model_dump(exclude_unset=True))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/redaction/terms/{term_id}")
+def delete_redaction_term(term_id: str,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return redaction.delete_term(conn, term_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+
+
+@app.post("/api/redaction/redact")
+def redact_document(payload: RedactPayload,
+                    conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return redaction.redact(conn, text=payload.text, location_id=payload.location_id,
+                                title=payload.title)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/redaction/restore")
+def restore_redaction(payload: RedactionRestorePayload,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return redaction.restore(conn, payload.session_id, payload.text)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/redaction/sessions")
+def list_redaction_sessions(limit: int = 50,
+                            conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return redaction.list_sessions(conn, limit=limit)
+
+
+@app.delete("/api/redaction/sessions/{session_id}")
+def delete_redaction_session(session_id: str,
+                             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return redaction.delete_session(conn, session_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+
+
+@app.get("/api/settings/translation")
+def get_translation_settings(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return translation.public_settings(conn)
+
+
+@app.put("/api/settings/translation")
+def put_translation_settings(payload: TranslationSettingsPayload,
+                             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return translation.update_settings(conn, payload.model_dump(exclude_unset=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/translate/models")
+def translate_models() -> dict:
+    return translation.models_status()
+
+
+@app.post("/api/translate/models/download")
+def download_translate_model(payload: TranslateModelPayload) -> dict:
+    try:
+        return translation.start_download(payload.pair)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/translate/models/{pair}")
+def delete_translate_model(pair: str) -> dict:
+    try:
+        return translation.delete_model(pair)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/translate")
+def translate_text(payload: TranslatePayload,
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return translation.translate(conn, payload.text, direction=payload.direction,
+                                     backend=payload.backend)
+    except translation.ModelMissing as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except knowledge.KnowledgeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/updates/overview")
 def updates_overview(request: Request,
                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
@@ -1110,7 +1310,13 @@ def inventory_select(payload: InventorySelectPayload,
     location_ids = [item for item in payload.location_ids if item in valid]
     if not location_ids:
         raise HTTPException(status_code=400, detail="没有可更新的文件")
+    source = store.get_source(conn, payload.source_id)
     result = store.set_locations_selected(conn, location_ids, payload.selected)
+    # 收件箱加入默认知识库：留下入库记录，成功/失败按解析结果判定。
+    if payload.selected and source is not None and source["kind"] == "inbox":
+        for location_id in location_ids:
+            ingest_records.record(conn, location_id, payload.source_id,
+                                  libraries.DEFAULT_NAME)
     conn.commit()
     started = False
     if payload.selected and result["changed"]:
@@ -1121,12 +1327,15 @@ def inventory_select(payload: InventorySelectPayload,
 
 @app.get("/api/versions/candidates")
 def list_version_candidates(state: str | None = None, limit: int = 100,
+                            source_id: str | None = None,
                             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     states = None
     if state and state != "active":
         states = tuple(part for part in state.split(",") if part)
     return versioning.list_candidates(conn, states=states,
-                                      limit=max(1, min(limit, 500)))
+                                      limit=max(1, min(limit, 500)),
+                                      source_id=source_id,
+                                      kinds=("overwrite", "similar"))
 
 
 @app.get("/api/versions/candidates/{candidate_id}")
@@ -1162,9 +1371,10 @@ def asset_version_history(asset_id: str,
 @app.get("/api/duplicates")
 def list_duplicate_files(limit: int = Query(50, ge=1, le=200),
                          offset: int = Query(0, ge=0),
+                         source_id: str | None = None,
                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    """用户放入的资料里，内容高度相似的文件分组（分页返回）。"""
-    return duplicates.list_groups(conn, limit, offset)
+    """用户放入的资料里，内容高度相似的文件分组（可按知识库过滤）。"""
+    return duplicates.list_groups(conn, limit, offset, source_id)
 
 
 @app.post("/api/duplicates/decide")
@@ -1172,7 +1382,7 @@ def decide_duplicate_files(payload: DuplicateDecisionPayload,
                            conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     try:
         return duplicates.decide(conn, payload.signature, payload.decision,
-                                 payload.keep_asset_id)
+                                 payload.keep_asset_id, payload.source_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
     except ValueError as exc:
@@ -1206,6 +1416,13 @@ def sprite_paste(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/inbox/ingest-records")
+def inbox_ingest_records(limit: int = 50,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """收件箱「入库记录」：成功/失败以解析结果为准。"""
+    return ingest_records.list_recent(conn, limit=limit)
+
+
 @app.get("/api/sprite/window")
 def sprite_window(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     """小精灵窗口位置与可见性；主窗口与悬浮窗共享同一份设置。"""
@@ -1216,7 +1433,8 @@ def sprite_window(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
 def save_sprite_window(payload: SpriteWindowPayload,
                        conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     return sprite.save_window_state(
-        conn, x=payload.x, y=payload.y, visible=payload.visible)
+        conn, x=payload.x, y=payload.y, visible=payload.visible,
+        appearance=payload.appearance)
 
 
 @app.get("/api/sprite/recent")
@@ -1286,6 +1504,70 @@ def import_library_locations(library_id: str, payload: LibraryImportPayload,
         return libraries.import_locations(conn, library_id, payload.location_ids)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/libraries/{library_id}/files/remove")
+def remove_library_files(library_id: str, payload: LibraryImportPayload,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """把文件从知识库彻底移除：删除索引记录与拾源保存的副本，不退回收件箱。"""
+    try:
+        return libraries.remove_files(conn, library_id, payload.location_ids)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/libraries/{library_id}/updates")
+def list_library_updates(library_id: str, limit: int = 100,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """该知识库里来源文件已变化的待处理更新。"""
+    try:
+        libraries.get_library(conn, library_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    return origins.list_updates(conn, library_id, limit=max(1, min(limit, 300)))
+
+
+@app.get("/api/libraries/{library_id}/updates/{candidate_id}")
+def library_update_detail(library_id: str, candidate_id: str, diff: int = 0,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        libraries.get_library(conn, library_id)
+        return origins.update_detail(conn, library_id, candidate_id, diff=bool(diff))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+
+
+@app.post("/api/libraries/{library_id}/updates/check")
+def check_library_updates(library_id: str,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """立即检查该库的来源文件（与后台轮询共用同一套逻辑）。"""
+    try:
+        libraries.get_library(conn, library_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    return origins.check_library(conn, library_id)
+
+
+@app.post("/api/libraries/{library_id}/updates/{candidate_id}/action")
+def library_update_action(library_id: str, candidate_id: str,
+                          payload: OriginActionPayload,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """处理来源更新：adopt 使用新版本 / keep_both 两份都保留 / dismiss 保持旧版。"""
+    try:
+        libraries.get_library(conn, library_id)
+        if payload.action == "adopt":
+            return origins.adopt(conn, library_id, candidate_id)
+        if payload.action == "keep_both":
+            return origins.keep_both(conn, library_id, candidate_id)
+        return origins.dismiss(conn, library_id, candidate_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+    except origins.BusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from shiyuan import db as shiyuan_db  # noqa: E402 - 需要先补 sys.path
 
 # 按任务书 7.2 的建议分布（共 100 道可答题 + 20 道无答案占位）。
 PLAN = (
@@ -36,15 +37,13 @@ NO_ANSWER_SLOTS = 20
 QUOTE_CHARS = 160
 
 
-def _open(db_path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+def _open(db_path: Path) -> shiyuan_db.Connection:
+    return shiyuan_db.connect(db_path)
 
 
-def _candidates(conn: sqlite3.Connection, *, exts: set[str] | None,
+def _candidates(conn: shiyuan_db.Connection, *, exts: set[str] | None,
                 versioned: bool, limit: int,
-                exclude: set[str] | None = None) -> list[sqlite3.Row]:
+                exclude: set[str] | None = None) -> list:
     where = [
         "l.availability = 'AVAILABLE'",
         "s.state = 'active'",
@@ -57,17 +56,21 @@ def _candidates(conn: sqlite3.Connection, *, exts: set[str] | None,
         params.extend(sorted(exts))
     if versioned:
         where.append(
-            "l.asset_id IN (SELECT asset_id FROM document_family_members"
-            " GROUP BY family_id HAVING COUNT(*) > 1)")
+            "l.asset_id IN (SELECT m.asset_id FROM document_family_members m"
+            " WHERE m.family_id IN (SELECT family_id FROM document_family_members"
+            " GROUP BY family_id HAVING COUNT(*) > 1))")
+    # PostgreSQL 没有 rowid，用 row_number 生成稳定的抽样序号。
     base = (
-        "SELECT c.chunk_id, c.text, c.page, c.sheet, c.char_start, c.char_end,"
-        " l.asset_id, l.path, l.ext, l.source_id, l.mtime_ns"
+        "WITH sampled AS ("
+        " SELECT c.chunk_id, c.text, c.page, c.sheet, c.char_start, c.char_end,"
+        " l.asset_id, l.path, l.ext, l.source_id, l.mtime_ns,"
+        " ROW_NUMBER() OVER (ORDER BY c.chunk_id) AS rn"
         " FROM chunks c"
         " JOIN content_versions v ON v.version_id = c.version_id AND v.is_current = 1"
         " JOIN asset_locations l ON l.asset_id = v.asset_id"
         " JOIN sources s ON s.source_id = l.source_id"
         " WHERE " + " AND ".join(where)
-        + " AND (c.rowid % ?) = 0 ORDER BY c.rowid LIMIT ?"
+        + ") SELECT * FROM sampled WHERE (rn % ?) = 0 ORDER BY rn LIMIT ?"
     )
     total = conn.execute(
         "SELECT COUNT(*) FROM chunks c"
@@ -81,7 +84,7 @@ def _candidates(conn: sqlite3.Connection, *, exts: set[str] | None,
     while stride > 1:
         stride = max(1, stride // 4)
         strides.append(stride)
-    picked: list[sqlite3.Row] = []
+    picked: list = []
     for step in strides:
         rows = conn.execute(base, [*params, step, max(limit * 12, 400)]).fetchall()
         seen: set[str] = set(exclude or ())
@@ -96,7 +99,7 @@ def _candidates(conn: sqlite3.Connection, *, exts: set[str] | None,
     return picked
 
 
-def _record(index: int, message_type: str, row: sqlite3.Row | None) -> dict:
+def _record(index: int, message_type: str, row) -> dict:
     base = {
         "question_id": f"real_{index:03d}",
         "query": "",
@@ -179,10 +182,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", required=True)
     parser.add_argument("--out", default="D:/ShiyuanData/evals/real_world_queue.jsonl")
     args = parser.parse_args(argv)
-    db_path = Path(args.db)
-    if not db_path.exists():
-        raise SystemExit(f"数据库不存在：{db_path}")
-    summary = build(db_path, Path(args.out))
+    if not args.db.startswith(("postgres://", "postgresql://")) and not Path(args.db).exists():
+        raise SystemExit(f"数据库不存在：{args.db}")
+    summary = build(args.db, Path(args.out))
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print("注意：pending 记录只是待标注队列，未人工核验，不能计入正式评测结果。")
     return 0

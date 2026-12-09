@@ -61,7 +61,9 @@ def _side(conn: sqlite3.Connection, asset_id: str | None,
 
 def _candidate_rows(conn: sqlite3.Connection, candidate_id: str | None = None,
                     states: tuple[str, ...] | None = None,
-                    limit: int = 100) -> list[sqlite3.Row]:
+                    limit: int = 100,
+                    source_id: str | None = None,
+                    kinds: tuple[str, ...] | None = None) -> list[sqlite3.Row]:
     sql = ["SELECT * FROM version_candidates"]
     clauses: list[str] = []
     params: list = []
@@ -71,6 +73,12 @@ def _candidate_rows(conn: sqlite3.Connection, candidate_id: str | None = None,
     if states:
         clauses.append("state IN (" + ",".join("?" for _ in states) + ")")
         params.extend(states)
+    if source_id:
+        clauses.append("source_id = ?")
+        params.append(source_id)
+    if kinds:
+        clauses.append("kind IN (" + ",".join("?" for _ in kinds) + ")")
+        params.extend(kinds)
     if clauses:
         sql.append("WHERE " + " AND ".join(clauses))
     sql.append("ORDER BY updated_at DESC LIMIT ?")
@@ -80,10 +88,13 @@ def _candidate_rows(conn: sqlite3.Connection, candidate_id: str | None = None,
 
 def list_candidates(conn: sqlite3.Connection, *,
                     states: tuple[str, ...] | None = None,
-                    limit: int = 100) -> dict:
+                    limit: int = 100,
+                    source_id: str | None = None,
+                    kinds: tuple[str, ...] | None = None) -> dict:
     states = states or ACTIVE_STATES
     items = []
-    for row in _candidate_rows(conn, states=states, limit=limit):
+    for row in _candidate_rows(conn, states=states, limit=limit,
+                               source_id=source_id, kinds=kinds):
         right = _side(conn, row["asset_id"], row["right_version_id"])
         left = _side(conn, row["base_asset_id"] or row["asset_id"],
                      row["left_version_id"])
@@ -140,20 +151,34 @@ def version_text(conn: sqlite3.Connection, version_id: str,
 
 def diff_versions(conn: sqlite3.Connection, left_version_id: str,
                   right_version_id: str, limit: int = 80) -> dict:
-    left_rows = _chunks(conn, left_version_id)
-    right_rows = _chunks(conn, right_version_id)
+    left_rows = [
+        {"chunk_id": row["chunk_id"], "page": row["page"], "text": row["text"]}
+        for row in _chunks(conn, left_version_id)
+    ]
+    right_rows = [
+        {"chunk_id": row["chunk_id"], "page": row["page"], "text": row["text"]}
+        for row in _chunks(conn, right_version_id)
+    ]
+    if not left_rows and not right_rows:
+        return {"available": False, "reason": "两侧都还没有解析内容"}
+    return diff_chunk_lists(left_rows, right_rows, limit)
+
+
+def diff_chunk_lists(left_rows: list[dict], right_rows: list[dict],
+                     limit: int = 80) -> dict:
+    """对比两组正文块；调用方负责提供 chunk_id/page/text。"""
     if not left_rows and not right_rows:
         return {"available": False, "reason": "两侧都还没有解析内容"}
 
-    def item(row: sqlite3.Row) -> dict:
+    def item(row: dict) -> dict:
         return {
-            "chunk_id": row["chunk_id"],
-            "page": row["page"],
-            "text": (row["text"] or "")[:600],
+            "chunk_id": row.get("chunk_id"),
+            "page": row.get("page"),
+            "text": (row.get("text") or "")[:600],
         }
 
-    def normalized(row: sqlite3.Row) -> str:
-        return families._normalize_text(row["text"] or "").strip()
+    def normalized(row: dict) -> str:
+        return families._normalize_text(row.get("text") or "").strip()
 
     left_map = {normalized(row): row for row in left_rows if normalized(row)}
     right_map = {normalized(row): row for row in right_rows if normalized(row)}
@@ -216,7 +241,9 @@ def candidate_detail(conn: sqlite3.Connection, candidate_id: str) -> dict:
         if entry["candidate_id"] == candidate_id), None)
     if item is None:
         raise KeyError("版本候选不存在")
-    if row["left_version_id"] and row["right_version_id"]:
+    if row["kind"] == "origin_update":
+        item["diff"] = {"available": False, "reason": "请在知识库的「文件更新」里查看差异"}
+    elif row["left_version_id"] and row["right_version_id"]:
         item["diff"] = diff_versions(conn, row["left_version_id"],
                                      row["right_version_id"])
     else:
@@ -305,10 +332,11 @@ def discover_similar(conn: sqlite3.Connection, source_id: str,
             continue
         stamp = store.now_iso()
         conn.execute(
-            "INSERT OR IGNORE INTO version_candidates (candidate_id, source_id, kind,"
+            "INSERT INTO version_candidates (candidate_id, source_id, kind,"
             " asset_id, base_asset_id, family_id, left_version_id, right_version_id,"
             " similarity, reason, state, created_at, updated_at)"
-            " VALUES (?, ?, 'similar', ?, ?, NULL, ?, ?, ?, ?, 'pending', ?, ?)",
+            " VALUES (?, ?, 'similar', ?, ?, NULL, ?, ?, ?, ?, 'pending', ?, ?)"
+            " ON CONFLICT DO NOTHING",
             (store.new_id("vc"), source_id, pending["asset_id"], base["asset_id"],
              base["version_id"], pending["version_id"], similarity, reason,
              stamp, stamp),
@@ -398,6 +426,8 @@ def act(conn: sqlite3.Connection, candidate_id: str, action: str, *,
     ).fetchone()
     if row is None:
         raise KeyError("版本候选不存在")
+    if row["kind"] == "origin_update":
+        raise ValueError("请在知识库的「文件更新」里处理来源更新")
     if row["state"] == "resolved":
         return {"candidate_id": candidate_id, "state": "resolved",
                 "resolution": row["resolution"]}

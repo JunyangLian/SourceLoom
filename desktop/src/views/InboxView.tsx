@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatSize, formatTime } from "../api";
-import type { InventoryFile, KnowledgeLibrary, Source } from "../api";
+import type { IngestRecord, InventoryFile, KnowledgeLibrary, Source } from "../api";
 import Icon from "../Icon";
+import ConfirmDialog from "./ConfirmDialog";
 import DocumentPreviewModal, { type PreviewTarget } from "./DocumentPreviewModal";
+import Toast from "./Toast";
 
 const STATUS_LABEL: Record<InventoryFile["status"], string> = {
   discovered: "待入库",
@@ -11,11 +13,19 @@ const STATUS_LABEL: Record<InventoryFile["status"], string> = {
   failed: "失败",
 };
 
-export default function InboxView() {
+export default function InboxView({
+  ready = true,
+  visible = true,
+}: {
+  ready?: boolean;
+  /** 页面当前是否显示；隐藏时不轮询，回来时静默刷新。 */
+  visible?: boolean;
+}) {
   const [source, setSource] = useState<Source | null>(null);
   const [libraries, setLibraries] = useState<KnowledgeLibrary[]>([]);
   const [target, setTarget] = useState("");
   const [files, setFiles] = useState<InventoryFile[]>([]);
+  const [records, setRecords] = useState<IngestRecord[]>([]);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -24,9 +34,12 @@ export default function InboxView() {
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   const [previewHint, setPreviewHint] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [removingRecord, setRemovingRecord] = useState<string | null>(null);
+  const [confirmRecord, setConfirmRecord] = useState<IngestRecord | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (resetChecked = false) => {
+    if (resetChecked) setLoading(true);
     setError(null);
     try {
       const listed = await api.sources();
@@ -34,15 +47,28 @@ export default function InboxView() {
       setSource(inbox);
       if (!inbox) {
         setFiles([]);
+        setRecords([]);
         return;
       }
       const data = await api.inventoryFiles(inbox.source_id, { limit: 400 });
-      const items = [...data.items].sort((left, right) =>
-        (right.first_seen_at ?? "").localeCompare(left.first_seen_at ?? ""));
+      // 已入库的文件不再占用“等待处理”，统一移入下方“入库记录”。
+      const items = [...data.items]
+        .filter((item) => !item.selected)
+        .sort((left, right) =>
+          (right.first_seen_at ?? "").localeCompare(left.first_seen_at ?? ""));
       setFiles(items);
-      setChecked(new Set(items
-        .filter((item) => !item.selected && item.status === "discovered")
-        .map((item) => item.location_id)));
+      const discovered = items
+        .filter((item) => item.status === "discovered")
+        .map((item) => item.location_id);
+      // 轮询只保留仍然存在的勾选；只有首次加载/手动刷新才重置为全选，
+      // 否则用户刚取消的勾选会被 2.5s 后的轮询悄悄勾回来。
+      setChecked((current) => {
+        if (resetChecked) return new Set(discovered);
+        const alive = new Set(discovered);
+        return new Set([...current].filter((id) => alive.has(id)));
+      });
+      const history = await api.ingestRecords(30);
+      setRecords(history.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -67,23 +93,28 @@ export default function InboxView() {
     }
   }, []);
 
+  const entered = useRef(false);
+
+  // 首次进入显示加载态并默认全选；之后每次回到本页只静默刷新，保留用户的勾选。
   useEffect(() => {
+    if (!ready || !visible) return;
+    const first = !entered.current;
+    entered.current = true;
     void loadLibraries();
-  }, [loadLibraries]);
+    void load(first);
+  }, [ready, visible, load, loadLibraries]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // 有文件处于处理中时轮询刷新状态。
+  // 有文件处于处理中（解析/入库）时轮询刷新状态；页面隐藏时不轮询。
   useEffect(() => {
     window.clearInterval(timer.current);
-    const processing = files.some((item) => item.status === "queued");
+    if (!visible) return undefined;
+    const processing = files.some((item) => item.status === "queued")
+      || records.some((item) => item.status === "processing");
     if (processing || saving) {
       timer.current = window.setInterval(() => void load(), 2500);
     }
     return () => window.clearInterval(timer.current);
-  }, [files, load, saving]);
+  }, [files, records, load, saving, visible]);
 
   const pending = useMemo(
     () => files.filter((item) => item.status === "discovered"),
@@ -152,6 +183,25 @@ export default function InboxView() {
     }
   };
 
+  const removeRecord = async () => {
+    if (!confirmRecord) return;
+    const { library_id: libraryId, location_id: locationId } = confirmRecord;
+    if (!libraryId || !locationId) return;
+    const record = confirmRecord;
+    setRemovingRecord(record.record_id);
+    setError(null);
+    try {
+      await api.removeLibraryFiles(libraryId, [locationId]);
+      setConfirmRecord(null);
+      await load();
+      await loadLibraries();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRemovingRecord(null);
+    }
+  };
+
   const openPreview = (item: InventoryFile) => {
     setPreview({
       name: item.name,
@@ -160,11 +210,11 @@ export default function InboxView() {
       ext: (item.ext || "").toLowerCase(),
     });
     setPreviewHint(
-      item.status === "ingested"
+      item.status === "ingested" || item.chars > 0
         ? null
         : item.status === "failed"
           ? item.message || "该文件解析失败，加入知识库后可重试。"
-          : "加入知识库并解析完成后，这里会显示提取的正文。",
+          : "正在提取正文，稍后刷新即可预览；加入知识库后会进入检索。",
     );
   };
 
@@ -177,17 +227,16 @@ export default function InboxView() {
     <div className="view">
       <header className="view-head view-head-stack">
         <div>
-          <p className="eyebrow">拖入资料 · 确认后入库</p>
+          <p className="eyebrow">拖入资料 · 立即解析 · 确认后入库</p>
           <h1>收件箱</h1>
           <p className="sub">
-            从桌面拖给小精灵的文件会先保存在本地收件箱；勾选并加入知识库后，
-            才会提取正文、按需 OCR 并建立索引。
+            从桌面拖给小精灵的文件会立即提取正文（按需 OCR）；勾选并加入知识库后，
+            才会进入检索、项目检索与 MCP 知识查询。
           </p>
         </div>
       </header>
 
-      {error && <div className="alert error">{error}</div>}
-      {note && <div className="notice">{note}</div>}
+      <Toast text={error || note} tone={error ? "error" : "info"} />
 
       {!source && !loading && (
         <div className="empty">
@@ -206,7 +255,7 @@ export default function InboxView() {
               </span>
             </div>
             <p className="muted small-text" style={{ marginTop: 0 }}>
-              未勾选的文件不会进入解析队列，也不会出现在检索、项目检索或 MCP 知识查询中。
+              拖入后会自动提取正文供预览；未勾选的文件不会进入检索、项目检索或 MCP 知识查询。
             </p>
 
             <div className="inventory-bulk">
@@ -220,16 +269,26 @@ export default function InboxView() {
               <button className="ghost small" onClick={() => toggleAll(false)}>
                 取消勾选
               </button>
-              <button className="ghost small" disabled={loading} onClick={() => void load()}>
+              <button className="ghost small" disabled={loading} onClick={() => void load(true)}>
                 {loading ? "读取中…" : "刷新"}
               </button>
               <span className="muted small-text">{checked.size} 个待加入</span>
             </div>
 
             {files.length === 0 && !loading ? (
-              <p className="muted small-text" style={{ padding: "12px 4px" }}>
-                收件箱是空的。把文件拖到桌面小精灵上即可收集。
-              </p>
+              error ? (
+                <div className="empty">
+                  <div className="empty-title">读取收件箱失败</div>
+                  <p>{error}</p>
+                  <button className="ghost small" onClick={() => void load(true)}>
+                    重试
+                  </button>
+                </div>
+              ) : (
+                <p className="muted small-text" style={{ padding: "12px 4px" }}>
+                  收件箱是空的。把文件拖到桌面小精灵上即可收集。
+                </p>
+              )
             ) : (
               <div className="inventory-file-list">
                 {files.map((item) => {
@@ -253,13 +312,15 @@ export default function InboxView() {
                         </span>
                       </span>
                       <span className={`inventory-file-status ${item.status}`}>
-                        {STATUS_LABEL[item.status]}
+                        {item.status === "discovered" && item.chars > 0
+                          ? "已解析 · 待入库"
+                          : STATUS_LABEL[item.status]}
                       </span>
                       <span className="inventory-file-meta">
                         {formatSize(item.size)}
                         {item.status === "failed" && item.message
                           ? ` · ${item.message}`
-                          : item.status === "ingested" && item.chars > 0
+                          : item.chars > 0
                             ? ` · ${item.chars} 字`
                             : ""}
                       </span>
@@ -286,7 +347,9 @@ export default function InboxView() {
 
             <div className="inventory-actions">
               <span className="muted small-text">
-                收件箱里的副本会移入所选知识库；重复提交不会产生重复记录。
+                {libraries.find((item) => item.library_id === target)?.is_default
+                  ? "默认知识库会在收件箱原地勾选，不移动文件。"
+                  : "收件箱里的副本会移入所选知识库；重复提交不会产生重复记录。"}
               </span>
               <div className="inbox-target">
                 <label>
@@ -316,6 +379,60 @@ export default function InboxView() {
               </div>
             </div>
           </section>
+
+          {records.length > 0 && (
+            <section className="panel inventory-panel">
+              <div className="inventory-panel-head">
+                <h3>入库记录</h3>
+                <span className="muted small-text">
+                  最近 {records.length} 条 · 成功/失败以解析结果为准
+                </span>
+              </div>
+              <div className="inventory-file-list">
+                {records.map((record) => (
+                  <div key={record.record_id} className="inventory-file">
+                    <span
+                      className={`inventory-file-status ${
+                        record.status === "success"
+                          ? "ingested"
+                          : record.status === "failed"
+                            ? "failed"
+                            : "queued"
+                      }`}
+                    >
+                      {record.status === "success"
+                        ? "入库成功"
+                        : record.status === "failed"
+                          ? "入库失败"
+                          : "处理中"}
+                    </span>
+                    <span className="inventory-file-main">
+                      <span className="inventory-file-name" title={record.path ?? record.name}>
+                        {record.name}
+                      </span>
+                      <span className="inventory-file-path">
+                        {record.library_name || "默认知识库"}
+                        {record.message ? ` · ${record.message}` : ""}
+                      </span>
+                    </span>
+                    <span className="inventory-file-meta">
+                      {record.chars > 0 ? `${record.chars} 字 · ` : ""}
+                      入库于 {formatTime(record.created_at)}
+                    </span>
+                    {record.library_id && record.location_id && (
+                      <button
+                        className="ghost small danger"
+                        disabled={removingRecord === record.record_id}
+                        onClick={() => setConfirmRecord(record)}
+                      >
+                        {removingRecord === record.record_id ? "移出中…" : "移出"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
 
@@ -324,6 +441,23 @@ export default function InboxView() {
           target={preview}
           extractedHint={previewHint}
           onClose={closePreview}
+        />
+      )}
+
+      {confirmRecord && (
+        <ConfirmDialog
+          title={`从「${confirmRecord.library_name || "知识库"}」移出文件`}
+          name={confirmRecord.name}
+          path={confirmRecord.path}
+          description={"文件会从知识库与检索中彻底删除，拾源保存的副本也会一并删除；"
+            + "原始文件不受影响，也不会退回收件箱。"}
+          confirmLabel="移出"
+          busyLabel="移出中…"
+          busy={removingRecord === confirmRecord.record_id}
+          onCancel={() => {
+            if (!removingRecord) setConfirmRecord(null);
+          }}
+          onConfirm={() => void removeRecord()}
         />
       )}
     </div>

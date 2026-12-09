@@ -97,6 +97,9 @@ def _run_pipeline(source_id: str, force_parse: bool = False) -> None:
             source = store.get_source(conn, source_id)
             if source is None:
                 return
+            # 收件箱是“拖入即解析正文”的区域：不要求先勾选，解析正文与 OCR 立即执行；
+            # 但勾选仍是进入检索的门槛（检索/项目/MCP 都以 selected=1 过滤）。
+            is_inbox = source["kind"] == "inbox"
             if result.get("state") == "done":
                 store.mark_ingest_stage(conn, source_id, "l0")
 
@@ -129,18 +132,19 @@ def _run_pipeline(source_id: str, force_parse: bool = False) -> None:
                 l1 = indexer.index_pending(
                     conn, source_id, batch=batch, ignore_budget=True,
                     pause_check=pause, row_delay=delay,
-                    allowed_exts=allowed_exts,
+                    allowed_exts=allowed_exts, include_unselected=is_inbox,
                 )
                 if (not l1["paused"]
                         and indexer.pending_count(
-                            conn, source_id, allowed_exts=allowed_exts) == 0):
+                            conn, source_id, allowed_exts=allowed_exts,
+                            include_unselected=is_inbox) == 0):
                     store.mark_ingest_stage(conn, source_id, "l1")
 
                 if not l1["paused"] and not pause():
                     ocr_result = indexer.index_ocr_pending(
                         conn, source_id, limit=10 ** 9, ignore_budget=True,
                         pause_check=pause, row_delay=delay,
-                        allowed_exts=allowed_exts,
+                        allowed_exts=allowed_exts, include_unselected=is_inbox,
                     )
                     if not ocr_result.get("available"):
                         store.log_event(
@@ -151,7 +155,8 @@ def _run_pipeline(source_id: str, force_parse: bool = False) -> None:
                         store.mark_ingest_stage(conn, source_id, "l2")
                     elif (not ocr_result.get("paused")
                           and indexer.ocr_pending_count(
-                              conn, source_id, allowed_exts=allowed_exts) == 0):
+                              conn, source_id, allowed_exts=allowed_exts,
+                              include_unselected=is_inbox) == 0):
                         store.mark_ingest_stage(conn, source_id, "l2")
 
                 store.refresh_full_coverage(conn, source_id)
@@ -167,11 +172,13 @@ def _run_pipeline(source_id: str, force_parse: bool = False) -> None:
                     return
                 indexer.index_pending(conn, source_id, batch=batch,
                                       ignore_budget=force_parse,
-                                      allowed_exts=allowed_exts)
+                                      allowed_exts=allowed_exts,
+                                      include_unselected=is_inbox)
                 try:
                     indexer.index_ocr_pending(conn, source_id,
                                               ignore_budget=force_parse,
-                                              allowed_exts=allowed_exts)
+                                              allowed_exts=allowed_exts,
+                                              include_unselected=is_inbox)
                 except Exception:
                     pass
                 try:

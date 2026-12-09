@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, formatSize, formatTime } from "../api";
 import type { InventoryFacets, InventoryFile } from "../api";
 import Icon from "../Icon";
+import Toast from "./Toast";
 
 const STATUS_LABEL: Record<InventoryFile["status"], string> = {
   discovered: "已发现",
@@ -169,7 +170,7 @@ export default function SelectFilesPanel({
         </button>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      <Toast text={error} tone="error" />
 
       <div className="inventory-bulk">
         <button className="ghost small" onClick={() => toggleAll(true)}>勾选当前列表</button>
@@ -225,7 +226,7 @@ export default function SelectFilesPanel({
                   : "加入知识库"}
         </button>
       </div>
-      {note && <div className="notice">{note}</div>}
+      <Toast text={note} />
     </section>
   );
 }

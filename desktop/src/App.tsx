@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { isTauri } from "./tauri";
 import logoMark from "./assets/sourceloom-mark.svg";
 import LibraryView from "./views/LibraryView";
 import InboxView from "./views/InboxView";
-import UpdatesView from "./views/UpdatesView";
+import RedactionView from "./views/RedactionView";
 import SpriteManagerView from "./views/SpriteManagerView";
 import SettingsView from "./views/SettingsView";
 import SearchView from "./views/SearchView";
+import TranslationView from "./views/TranslationView";
 import Icon, { type IconName } from "./Icon";
 
-export type View = "search" | "library" | "inbox" | "updates" | "sprite" | "settings";
+export type View = "search" | "library" | "inbox" | "redaction" | "translation" | "sprite" | "settings";
 
 const SIDEBAR_COLLAPSED_KEY = "shiyuan.sidebar.collapsed";
 
@@ -18,7 +19,8 @@ const NAV: { key: View; label: string; hint: string; icon: IconName }[] = [
   { key: "search", label: "检索", hint: "全文 · 证据定位", icon: "search" },
   { key: "library", label: "知识库", hint: "放入 · 解析 · 打开", icon: "library" },
   { key: "inbox", label: "收件箱", hint: "待处理 · 入库", icon: "inbox" },
-  { key: "updates", label: "更新", hint: "版本 · 索引", icon: "updates" },
+  { key: "redaction", label: "脱敏", hint: "占位符 · 一键还原", icon: "shield" },
+  { key: "translation", label: "翻译", hint: "离线 · 中英互译", icon: "globe" },
   { key: "sprite", label: "小精灵", hint: "显示 · 位置", icon: "spark" },
   { key: "settings", label: "设置", hint: "OCR · 模型 · 向量", icon: "settings" },
 ];
@@ -31,16 +33,31 @@ export default function App() {
     const requested = new URLSearchParams(window.location.search).get("view");
     return requested && VIEW_KEYS.has(requested) ? (requested as View) : "search";
   });
+  const [visited, setVisited] = useState<Set<View>>(() => new Set([view]));
   const [online, setOnline] = useState<boolean | null>(null);
   const [version, setVersion] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1",
   );
+  const [translationSeed, setTranslationSeed] = useState<
+    { text: string; title: string; key: number } | null
+  >(null);
   const mainRef = useRef<HTMLElement>(null);
+  // 每个页面各自记住滚动位置，切回来时恢复。
+  const scrollMemory = useRef<Partial<Record<View, number>>>({});
 
   const changeView = (next: View) => {
     setView(next);
-    if (mainRef.current) mainRef.current.scrollTop = 0;
+    setVisited((current) => (current.has(next) ? current : new Set(current).add(next)));
+  };
+
+  // 页面保活：访问过的页面只隐藏不卸载，切回去不重新加载，输入与选中状态都还在。
+  useLayoutEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = scrollMemory.current[view] ?? 0;
+  }, [view]);
+
+  const rememberScroll = () => {
+    if (mainRef.current) scrollMemory.current[view] = mainRef.current.scrollTop;
   };
 
   useEffect(() => {
@@ -92,6 +109,36 @@ export default function App() {
     };
   }, []);
 
+  const pages: { key: View; node: ReactNode }[] = [
+    { key: "search", node: <SearchView ready={online === true} /> },
+    { key: "library", node: <LibraryView ready={online === true} visible={view === "library"} /> },
+    { key: "inbox", node: <InboxView ready={online === true} visible={view === "inbox"} /> },
+    {
+      key: "redaction",
+      node: (
+        <RedactionView
+          ready={online === true}
+          onTranslate={(text, title) => {
+            setTranslationSeed({ text, title, key: Date.now() });
+            changeView("translation");
+          }}
+        />
+      ),
+    },
+    {
+      key: "translation",
+      node: (
+        <TranslationView
+          ready={online === true}
+          seed={translationSeed}
+          visible={view === "translation"}
+        />
+      ),
+    },
+    { key: "sprite", node: <SpriteManagerView /> },
+    { key: "settings", node: <SettingsView ready={online === true} /> },
+  ];
+
   return (
     <div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
       <aside className="sidebar">
@@ -119,6 +166,7 @@ export default function App() {
             <button
               key={item.key}
               className={`nav-item${view === item.key ? " active" : ""}`}
+              aria-current={view === item.key ? "page" : undefined}
               onClick={() => changeView(item.key)}
               title={item.label}
             >
@@ -137,37 +185,19 @@ export default function App() {
             <div className="foot-line">
               {online === null ? "连接本地核心…" : online ? "本地核心已就绪" : "本地核心未启动"}
             </div>
-            <div className="foot-sub">v{version || "0.4.1"} · 默认离线</div>
+            <div className="foot-sub">v{version || "0.6.0"} · 默认离线</div>
           </div>
         </div>
       </aside>
 
-      <main className="main" ref={mainRef}>
-        {view === "search" ? (
-          <div className="page">
-            <SearchView ready={online === true} />
-          </div>
-        ) : view === "library" ? (
-          <div className="page">
-            <LibraryView />
-          </div>
-        ) : view === "inbox" ? (
-          <div className="page">
-            <InboxView />
-          </div>
-        ) : view === "updates" ? (
-          <div className="page">
-            <UpdatesView />
-          </div>
-        ) : view === "sprite" ? (
-          <div className="page">
-            <SpriteManagerView />
-          </div>
-        ) : (
-          <div className="page">
-            <SettingsView />
-          </div>
-        )}
+      <main className="main" ref={mainRef} onScroll={rememberScroll}>
+        {pages
+          .filter((page) => visited.has(page.key))
+          .map((page) => (
+            <div key={page.key} className="page" hidden={view !== page.key}>
+              {page.node}
+            </div>
+          ))}
       </main>
     </div>
   );
