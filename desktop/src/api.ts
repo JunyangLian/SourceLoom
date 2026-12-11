@@ -249,6 +249,90 @@ export interface SearchResponse {
   vector_error: string | null;
 }
 
+export interface AgentCitation {
+  n: number;
+  location_id: string;
+  asset_id: string;
+  name: string;
+  rel_path: string | null;
+  ext: string;
+  page: number | null;
+  range: SearchItem["range"];
+  snippet: string | null;
+  sub: number;
+}
+
+export interface AgentFile {
+  name: string;
+  rel_path: string | null;
+  ext: string;
+  location_id: string;
+  cited: number;
+}
+
+export interface AgentPlanEvent {
+  type: "plan";
+  sub_questions: { question: string; queries: string[] }[];
+  /** 追问被改写后的独立问题；未改写时为 null。 */
+  rewritten?: string | null;
+  mode: "model" | "fallback";
+}
+
+export interface AgentStepEvent {
+  type: "step";
+  id: number;
+  tool: "search" | "read" | "pack";
+  label: string;
+  sub: number;
+}
+
+export interface AgentStepDoneEvent {
+  type: "step_done";
+  id: number;
+  summary: string;
+  ms: number;
+  count: number;
+}
+
+export interface AgentEvidence {
+  n: number;
+  cite: number | null;
+  location_id: string;
+  name: string;
+  rel_path: string | null;
+  ext: string;
+  page: number | null;
+  range: SearchItem["range"];
+  snippet: string | null;
+  sub: number;
+}
+
+export interface AgentAnswerEvent {
+  type: "answer";
+  mode: "model" | "fallback";
+  /** 降级时的说明；模型正常作答时为 null。 */
+  note: string | null;
+  answer: [string, string][];
+  citations: AgentCitation[];
+  evidence: AgentEvidence[];
+  gaps: string[];
+  conflicts: string[];
+  files: AgentFile[];
+}
+
+export interface AgentDoneEvent {
+  type: "done";
+  usage: { steps: number; reads: number; chars: number; ms: number; model_calls: number };
+}
+
+export type AgentEvent =
+  | AgentPlanEvent
+  | AgentStepEvent
+  | AgentStepDoneEvent
+  | AgentAnswerEvent
+  | AgentDoneEvent
+  | { type: "error"; message: string };
+
 export interface IndexFreshness {
   stale: boolean;
   stale_files: number;
@@ -524,52 +608,46 @@ export interface DocumentText {
   text: string;
 }
 
-export interface RedactionSettings {
-  placeholder_style: "bracket" | "plain";
-  name_mode: "conservative" | "standard" | "manual";
-  detectors: Record<string, boolean>;
+/** 版式还原译文：译文覆盖层里的一个条目（坐标单位为 PDF 点）。 */
+export interface FacsimileItem {
+  rect: number[];
+  text: string;
+  orig: string;
+  mark: string;
+  indent: number;
 }
 
-export interface RedactionTerm {
-  term_id: string;
-  library_id: string | null;
-  label: string;
-  term: string;
-  case_sensitive: boolean;
-  enabled: boolean;
-  created_at: string;
-  updated_at: string;
+/** 版式还原译文：原页上的一个文字块（整块去字后由译文覆盖）。 */
+export interface FacsimileUnit {
+  rect: number[];
+  size: number;
+  bold: boolean;
+  color: string;
+  align: string;
+  items: FacsimileItem[];
 }
 
-export interface RedactionMappingItem {
-  placeholder: string;
-  value: string;
-  type: string;
+/** 版式还原译文：一页的版面数据。 */
+export interface FacsimilePage {
   number: number;
-  count: number;
+  width: number;
+  height: number;
+  units: FacsimileUnit[];
 }
 
-export interface RedactionResult {
-  session_id: string;
-  title: string;
-  created_at: string;
-  source_chars: number;
-  redacted_text: string;
-  stats: { type: string; count: number }[];
+/** 版式还原译文的进度与结果。 */
+export interface FacsimileStatus {
+  location_id: string;
+  state: "idle" | "running" | "done" | "error";
+  stage: "layout" | "translate" | null;
+  done: number;
   total: number;
-  mapping: RedactionMappingItem[];
-  prompt: string;
-  warnings: string[];
-  style: "bracket" | "plain";
-}
-
-export interface RedactionSession {
-  session_id: string;
-  title: string;
-  location_id: string | null;
-  source_chars: number;
-  item_count: number;
-  created_at: string;
+  percent?: number;
+  message: string | null;
+  page_count: number;
+  translated_pages: number;
+  model: string | null;
+  pages: FacsimilePage[];
 }
 
 export interface TranslationSettings {
@@ -1148,7 +1226,8 @@ async function requestBlob(path: string, retry = true): Promise<Blob> {
   const token = await readApiToken();
   const response = await fetchWithTimeout(
     `${API_BASE}${path}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    // 文件内容可能很大：绕过 HTTP 缓存直接取，避免缓存读写卡住时请求迟迟不到达核心
+    { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
     path,
   );
   if (response.status === 401 && retry) {
@@ -1212,6 +1291,71 @@ function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> 
   return task;
 }
 
+// 代理式检索用 SSE 推送执行步骤；不设整体超时，由调用方的 AbortSignal 控制。
+async function requestStream(
+  path: string,
+  body: unknown,
+  onEvent: (event: unknown) => void,
+  signal?: AbortSignal,
+  retry = true,
+): Promise<void> {
+  const token = await readApiToken();
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (response.status === 401 && retry) {
+    apiToken = null;
+    return requestStream(path, body, onEvent, signal, false);
+  }
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`;
+    try {
+      const data = await response.json();
+      if (data?.detail) detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+    } catch {
+      /* 保留状态码信息 */
+    }
+    throw new Error(detail);
+  }
+  if (!response.body) throw new Error("本地核心没有返回流式响应");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const dispatch = (frame: string) => {
+    const payload = frame
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join("\n");
+    if (!payload) return;
+    try {
+      onEvent(JSON.parse(payload));
+    } catch {
+      /* 忽略无法解析的帧，避免单帧错误打断整条流 */
+    }
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let index = buffer.indexOf("\n\n");
+    while (index >= 0) {
+      dispatch(buffer.slice(0, index));
+      buffer = buffer.slice(index + 2);
+      index = buffer.indexOf("\n\n");
+    }
+  }
+  if (buffer.trim()) dispatch(buffer);
+}
+
 export const api = {
   health: () => request<{ status: string; version: string; db: string }>("/api/health"),
   sources: () => request<{ items: Source[] }>("/api/sources"),
@@ -1241,6 +1385,30 @@ export const api = {
     if (options.mtimeDays) params.set("mtime_days", String(options.mtimeDays));
     return request<SearchResponse>(`/api/search?${params.toString()}`);
   },
+  // 代理式检索：输入问题，按 SSE 事件逐步回调；signal 用于「停止」。
+  agentQuery: (
+    input: {
+      question: string;
+      sourceId?: string;
+      ext?: string;
+      mtimeDays?: number;
+      history?: { question: string; answer: string }[];
+    },
+    onEvent: (event: AgentEvent) => void,
+    signal?: AbortSignal,
+  ) =>
+    requestStream(
+      "/api/agent/query",
+      {
+        question: input.question,
+        source_id: input.sourceId,
+        ext: input.ext,
+        mtime_days: input.mtimeDays,
+        history: input.history ?? [],
+      },
+      (event) => onEvent(event as AgentEvent),
+      signal,
+    ),
   stats: () => request<OverviewStats>("/api/stats"),
   freshness: (projectId?: string) => {
     const params = new URLSearchParams();
@@ -1393,46 +1561,6 @@ export const api = {
     request<StorageInfo>("/api/settings/storage", {
       method: "PUT",
       body: JSON.stringify({ path }),
-    }),
-  redactionSettings: () => request<RedactionSettings>("/api/settings/redaction"),
-  saveRedactionSettings: (payload: Record<string, unknown>) =>
-    request<RedactionSettings>("/api/settings/redaction", {
-      method: "PUT",
-      body: JSON.stringify(payload),
-    }),
-  redactionTerms: () => request<{ items: RedactionTerm[] }>("/api/redaction/terms"),
-  addRedactionTerms: (items: { term: string; label: string; case_sensitive?: boolean }[]) =>
-    request<{ added: RedactionTerm[]; count: number }>("/api/redaction/terms", {
-      method: "POST",
-      body: JSON.stringify({ items }),
-    }),
-  updateRedactionTerm: (termId: string, payload: Record<string, unknown>) =>
-    request<RedactionTerm>(`/api/redaction/terms/${termId}`, {
-      method: "PATCH",
-      body: JSON.stringify(payload),
-    }),
-  deleteRedactionTerm: (termId: string) =>
-    request<{ deleted: string }>(`/api/redaction/terms/${termId}`, { method: "DELETE" }),
-  redact: (payload: { text?: string; location_id?: string; title?: string }) =>
-    request<RedactionResult>("/api/redaction/redact", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  restoreRedaction: (sessionId: string, text: string) =>
-    request<{
-      session_id: string;
-      restored_text: string;
-      replaced: number;
-      unknown_placeholders: string[];
-    }>("/api/redaction/restore", {
-      method: "POST",
-      body: JSON.stringify({ session_id: sessionId, text }),
-    }),
-  redactionSessions: (limit = 50) =>
-    request<{ items: RedactionSession[] }>(`/api/redaction/sessions?limit=${limit}`),
-  deleteRedactionSession: (sessionId: string) =>
-    request<{ deleted: string }>(`/api/redaction/sessions/${sessionId}`, {
-      method: "DELETE",
     }),
   translationSettings: () => request<TranslationSettings>("/api/settings/translation"),
   saveTranslationSettings: (payload: Record<string, unknown>) =>
@@ -1743,6 +1871,20 @@ export const api = {
   documentPreview: (locationId: string) =>
     request<{ kind: string; ext: string; html: string }>(
       `/api/document/preview?location_id=${encodeURIComponent(locationId)}`,
+    ),
+  documentFacsimile: (locationId: string) =>
+    request<FacsimileStatus>(
+      `/api/document/facsimile?location_id=${encodeURIComponent(locationId)}`,
+    ),
+  startDocumentFacsimile: (locationId: string) =>
+    request<FacsimileStatus>("/api/document/facsimile", {
+      method: "POST",
+      body: JSON.stringify({ location_id: locationId }),
+    }),
+  documentFacsimilePage: (locationId: string, page: number, kind: "bg" | "orig") =>
+    requestBlob(
+      `/api/document/facsimile/page?location_id=${encodeURIComponent(locationId)}`
+      + `&page=${page}&kind=${kind}`,
     ),
   externalClients: (projectId?: string) =>
     request<{ items: ExternalClient[] }>(

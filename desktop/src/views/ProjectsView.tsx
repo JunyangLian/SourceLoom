@@ -250,10 +250,6 @@ export default function ProjectsView({ embedded = false }: { embedded?: boolean 
           <div>
             <div className="inventory-kicker">项目知识空间</div>
             <h2>项目</h2>
-            <p className="sub">
-              「知识库 · 资料」录入的文件夹自动属于全局项目；子项目按需拉取资料。文件留在原位置，
-              同一份内容只解析一次，可被多个项目共享。每个项目可单独创建只读外部接口。
-            </p>
           </div>
           <button className="primary small icon-label" onClick={() => setShowCreate((value) => !value)}>
             <Icon name="plus" size={14} />

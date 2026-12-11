@@ -110,7 +110,6 @@ export default function SourcesView({
         <header className="view-head">
           <div>
             <h1>数据源</h1>
-            <p className="sub">只授权目录，不搬迁文件；任何时候都可以暂停或撤销。</p>
           </div>
           <button className="primary icon-label" disabled={busy === "add"} onClick={() => void addFolder()}>
             <Icon name="folder-plus" size={16} />

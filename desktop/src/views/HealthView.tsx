@@ -182,9 +182,6 @@ export default function HealthView({ embedded = false, ready = true }: {
           <div>
             <p className="eyebrow">持续更新</p>
             <h1>更新</h1>
-            <p className="sub">
-              监听授权目录，只解析新增或修改后的文件；已解析且未变化的文件不会重复处理。
-            </p>
           </div>
           <div className="chip-row">
             <span className={`chip ${auto && !paused ? "ok" : "warn"}`}>

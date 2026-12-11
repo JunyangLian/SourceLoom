@@ -79,16 +79,9 @@ const mocks = vi.hoisted(() => ({
   checkLibraryUpdates: vi.fn(),
   libraryUpdateAction: vi.fn(),
   documentSourceBlob: vi.fn(),
-  redactionSettings: vi.fn(),
-  saveRedactionSettings: vi.fn(),
-  redactionTerms: vi.fn(),
-  addRedactionTerms: vi.fn(),
-  updateRedactionTerm: vi.fn(),
-  deleteRedactionTerm: vi.fn(),
-  redact: vi.fn(),
-  restoreRedaction: vi.fn(),
-  redactionSessions: vi.fn(),
-  deleteRedactionSession: vi.fn(),
+  documentFacsimile: vi.fn(),
+  startDocumentFacsimile: vi.fn(),
+  documentFacsimilePage: vi.fn(),
   translationSettings: vi.fn(),
   saveTranslationSettings: vi.fn(),
   translateModels: vi.fn(),
@@ -333,25 +326,6 @@ beforeEach(() => {
   });
   mocks.libraryUpdateAction.mockResolvedValue({ state: "resolved" });
   mocks.removeLibraryFiles.mockResolvedValue({ library_id: "lib_1", removed: 1 });
-  mocks.redactionSettings.mockResolvedValue({
-    placeholder_style: "bracket",
-    name_mode: "standard",
-    detectors: {
-      id_card: true, phone: true, email: true, bank_card: true,
-      uscc: true, passport: true, plate: true, name: true,
-    },
-  });
-  mocks.saveRedactionSettings.mockResolvedValue({
-    placeholder_style: "bracket",
-    name_mode: "standard",
-    detectors: {
-      id_card: true, phone: true, email: true, bank_card: true,
-      uscc: true, passport: true, plate: true, name: true,
-    },
-  });
-  mocks.redactionTerms.mockResolvedValue({ items: [] });
-  mocks.addRedactionTerms.mockResolvedValue({ added: [], count: 0 });
-  mocks.redactionSessions.mockResolvedValue({ items: [] });
   mocks.translationSettings.mockResolvedValue({ backend: "mt", direction: "auto" });
   mocks.saveTranslationSettings.mockResolvedValue({ backend: "mt", direction: "auto" });
   mocks.translateModels.mockResolvedValue({
@@ -422,12 +396,12 @@ async function openLibraryDetail() {
 }
 
 describe("页面整合", () => {
-  it("一级导航按检索、知识库、收件箱、脱敏、翻译、小精灵、设置排序", async () => {
+  it("一级导航按检索、知识库、收件箱、翻译、小精灵、设置排序", async () => {
     const { container } = await renderApp();
     const labels = [...container.querySelectorAll(".nav .nav-label")].map(
       (element) => element.textContent,
     );
-    expect(labels).toEqual(["检索", "知识库", "收件箱", "脱敏", "翻译", "小精灵", "设置"]);
+    expect(labels).toEqual(["检索", "知识库", "收件箱", "翻译", "小精灵", "设置"]);
   });
 
   it("知识库可以列出多个知识库并打开文件预览", async () => {
@@ -584,6 +558,153 @@ describe("页面整合", () => {
       direction: "en-zh",
     }));
     expect(await within(dialog).findByText(/样本量 42。/)).toBeTruthy();
+  });
+
+  it("PDF 预览可以切换到版式译文并整篇翻译", async () => {
+    mocks.libraries.mockResolvedValue({
+      items: [
+        {
+          library_id: "lib_1",
+          name: "研究甲",
+          kind: "library",
+          path: "D:\\ShiyuanData\\libraries\\lib_1",
+          is_default: false,
+          can_add: true,
+          can_delete: true,
+          file_count: 1,
+          char_count: 24,
+          updated_at: "2026-12-05T10:00:00+08:00",
+        },
+      ],
+      count: 1,
+    });
+    mocks.inventoryFiles.mockResolvedValue({
+      items: [
+        {
+          location_id: "loc_1",
+          asset_id: "ast_1",
+          name: "论文.pdf",
+          path: "D:\\ShiyuanData\\libraries\\lib_1\\论文.pdf",
+          rel_path: "论文.pdf",
+          ext: "pdf",
+          size: 2048,
+          mtime: "2026-11-22T10:00:00+08:00",
+          first_seen_at: "2026-11-22T10:00:00+08:00",
+          status: "ingested",
+          selected: true,
+          char_count: 24,
+        },
+      ],
+      total: 1,
+      limit: 500,
+      offset: 0,
+    });
+    mocks.documentSourceBlob.mockResolvedValue({ text: async () => "" });
+    mocks.documentText.mockResolvedValue({
+      location_id: "loc_1",
+      name: "论文.pdf",
+      path: "D:\\ShiyuanData\\libraries\\lib_1\\论文.pdf",
+      rel_path: "论文.pdf",
+      ext: "pdf",
+      chars: 0,
+      truncated: false,
+      text: "",
+    });
+    const idle = {
+      location_id: "loc_1",
+      state: "idle" as const,
+      stage: null,
+      done: 0,
+      total: 0,
+      message: null,
+      page_count: 9,
+      translated_pages: 0,
+      model: null,
+      pages: [],
+    };
+    const running = {
+      ...idle,
+      state: "running" as const,
+      stage: "translate" as const,
+      total: 20,
+    };
+    mocks.documentFacsimile.mockResolvedValueOnce(idle).mockResolvedValue(running);
+    mocks.startDocumentFacsimile.mockResolvedValue(running);
+    // jsdom 没有对象地址接口
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: () => "blob:preview",
+    });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
+
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^知识库/ }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "预览" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "论文.pdf 的预览" });
+    fireEvent.click(within(dialog).getByRole("tab", { name: "版式译文" }));
+    expect(mocks.documentFacsimile).toHaveBeenCalledWith("loc_1");
+    const start = await within(dialog).findByRole("button", { name: "翻译整篇（共 9 页）" });
+    fireEvent.click(start);
+    await waitFor(() => expect(mocks.startDocumentFacsimile).toHaveBeenCalledWith("loc_1"));
+    expect(await within(dialog).findByText("正在翻译 0/20")).toBeTruthy();
+  });
+
+  it.each([
+    ["图版.png", true],
+    ["扫描件.tif", true],
+    ["动图.gif", false],
+  ])("图片 %s 的预览%s提供版式译文", async (name, supported) => {
+    const ext = name.split(".").pop() as string;
+    mocks.libraries.mockResolvedValue({
+      items: [{
+        library_id: "lib_1", name: "研究甲", kind: "library",
+        path: "D:\\ShiyuanData\\libraries\\lib_1", is_default: false,
+        can_add: true, can_delete: true, file_count: 1, char_count: 0,
+        updated_at: "2026-12-05T10:00:00+08:00",
+      }],
+      count: 1,
+    });
+    mocks.inventoryFiles.mockResolvedValue({
+      items: [{
+        location_id: "loc_1", asset_id: "ast_1", name,
+        path: `D:\\ShiyuanData\\libraries\\lib_1\\${name}`, rel_path: name, ext,
+        size: 2048, mtime: "2026-11-22T10:00:00+08:00",
+        first_seen_at: "2026-11-22T10:00:00+08:00", status: "ingested",
+        selected: true, char_count: 0,
+      }],
+      total: 1, limit: 500, offset: 0,
+    });
+    mocks.documentSourceBlob.mockResolvedValue({ text: async () => "" });
+    mocks.documentText.mockResolvedValue({
+      location_id: "loc_1", name, path: "", rel_path: name, ext,
+      chars: 0, truncated: false, text: "",
+    });
+    mocks.documentFacsimile.mockResolvedValue({
+      location_id: "loc_1", state: "idle", stage: null, done: 0, total: 0,
+      message: null, page_count: 1, translated_pages: 0, model: null, pages: [],
+    });
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: () => "blob:preview" });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
+
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^知识库/ }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "预览" }));
+
+    const dialog = await screen.findByRole("dialog", { name: `${name} 的预览` });
+    const tab = within(dialog).queryByRole("tab", { name: "版式译文" });
+    if (!supported) {
+      expect(tab).toBeNull();
+      return;
+    }
+    fireEvent.click(tab as HTMLElement);
+    expect(mocks.documentFacsimile).toHaveBeenCalledWith("loc_1");
   });
 
   it("知识库可以新建并进入新库", async () => {    const created = {
@@ -1328,13 +1449,13 @@ describe("页面整合", () => {
     mocks.health.mockImplementation(() => new Promise(() => undefined));
     await renderApp();
 
-    fireEvent.click(screen.getByRole("button", { name: /^脱敏/ }));
-    expect(screen.getByRole("heading", { name: "脱敏" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^收件箱/ }));
+    expect(screen.getByRole("heading", { name: "收件箱" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "检索" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /^翻译/ }));
     expect(screen.getByRole("heading", { name: "翻译" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "脱敏" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "收件箱" })).toBeNull();
   });
 
   it("切走再切回设置页不会重新加载，未保存的输入也还在", async () => {
@@ -1359,53 +1480,6 @@ describe("页面整合", () => {
     expect((screen.getByLabelText("模型") as HTMLInputElement).value).toBe("qwen2.5");
     expect(mocks.answerSettings).toHaveBeenCalledTimes(1);
     expect(mocks.storageInfo).toHaveBeenCalledTimes(1);
-  });
-
-  it("脱敏页可以生成占位符并一键还原", async () => {
-    mocks.redact.mockResolvedValue({
-      session_id: "rsn_1",
-      title: "粘贴文本",
-      created_at: "2026-12-08T10:00:00+08:00",
-      source_chars: 14,
-      redacted_text: "作者：【姓名1】",
-      stats: [{ type: "姓名", count: 1 }],
-      total: 1,
-      mapping: [
-        { placeholder: "【姓名1】", value: "张三", type: "姓名", number: 1, count: 1 },
-      ],
-      prompt: "请保留【姓名1】原样。",
-      warnings: [],
-      style: "bracket",
-    });
-    mocks.restoreRedaction.mockResolvedValue({
-      session_id: "rsn_1",
-      restored_text: "作者：张三",
-      replaced: 1,
-      unknown_placeholders: [],
-    });
-
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^脱敏/ }));
-    await settle();
-
-    fireEvent.change(
-      await screen.findByPlaceholderText("粘贴要处理的 Markdown 文本…"),
-      { target: { value: "作者：张三" } },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "开始脱敏" }));
-    await waitFor(() => expect(mocks.redact).toHaveBeenCalled());
-    expect(await screen.findByText("【姓名1】")).toBeTruthy();
-    expect(screen.getByText("姓名 · 1")).toBeTruthy();
-
-    fireEvent.change(
-      screen.getByPlaceholderText("把 Agent 的回复整段粘贴到这里，占位符会被替换回原文…"),
-      { target: { value: "作者：【姓名1】" } },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "一键还原" }));
-    await waitFor(() =>
-      expect(mocks.restoreRedaction).toHaveBeenCalledWith("rsn_1", "作者：【姓名1】"),
-    );
-    expect((await screen.findAllByText("作者：张三")).length).toBeGreaterThan(0);
   });
 
   it("翻译页按段落调用本地翻译并展示译文", async () => {

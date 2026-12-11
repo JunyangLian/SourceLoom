@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatTime } from "../api";
 import type {
+  AgentAnswerEvent,
+  AgentDoneEvent,
+  AgentEvent,
+  AgentPlanEvent,
   IndexFreshness,
   KnowledgeLibrary,
   SearchItem,
@@ -54,6 +58,237 @@ function evidenceText(query: string, items: SearchItem[]): string {
   return lines.join("\n");
 }
 
+// ---------------------------------------------------------------- 智能回答
+
+interface AgentStepView {
+  id: number;
+  tool: string;
+  label: string;
+  sub: number;
+  status: "running" | "done";
+  summary?: string;
+  ms?: number;
+}
+
+interface AgentRound {
+  question: string;
+  status: "running" | "done" | "error";
+  error: string | null;
+  plan: AgentPlanEvent | null;
+  steps: AgentStepView[];
+  answer: AgentAnswerEvent | null;
+  usage: AgentDoneEvent["usage"] | null;
+}
+
+function locateText(page: number | null, range: SearchItem["range"]): string | null {
+  if (range?.kind === "page") return `第 ${range.page} 页`;
+  if (range?.kind === "text") return `正文 ${range.startOffset}–${range.endOffset} 字`;
+  if (page != null) return `第 ${page} 页`;
+  return null;
+}
+
+function stepSummary(round: AgentRound): string {
+  const searches = round.steps.filter((step) => step.tool === "search").length;
+  const reads = round.steps.filter((step) => step.tool === "read").length;
+  const subs = round.plan?.sub_questions.length ?? 1;
+  if (round.status === "running") return "正在执行…";
+  const seconds = round.usage ? Math.max(1, Math.round(round.usage.ms / 1000)) : null;
+  return `拆成 ${subs} 个子问题 · 检索 ${searches} 次 · 阅读 ${reads} 段${seconds ? ` · ${seconds} 秒` : ""}`;
+}
+
+function CitationText({ text, onCite }: { text: string; onCite: (n: number) => void }) {
+  const parts = text.split(/(\[\d{1,3}\])/g);
+  return (
+    <p className="agent-paragraph">
+      {parts.map((part, index) => {
+        const match = /^\[(\d{1,3})\]$/.exec(part);
+        if (!match) return <span key={index}>{part}</span>;
+        return (
+          <button
+            key={index}
+            className="cite"
+            type="button"
+            title={`定位到证据 ${match[1]}`}
+            onClick={() => onCite(Number(match[1]))}
+          >
+            {match[1]}
+          </button>
+        );
+      })}
+    </p>
+  );
+}
+
+function AgentRoundView({
+  round,
+  index,
+  highlighted,
+  onCite,
+  onPreview,
+}: {
+  round: AgentRound;
+  index: number;
+  highlighted: number | null;
+  onCite: (round: number, n: number) => void;
+  onPreview: (target: PreviewTarget) => void;
+}) {
+  const answer = round.answer;
+  const subQuestions = round.plan?.sub_questions ?? [];
+  const evidence = answer?.evidence ?? [];
+  return (
+    <article className="agent-round" aria-label={`第 ${index + 1} 轮问答`}>
+      <div className="agent-question">{round.question}</div>
+
+      <details className="agent-steps" open={round.status === "running"}>
+        <summary>{stepSummary(round)}</summary>
+        <ol>
+          {round.steps.map((step) => (
+            <li key={step.id} className={step.status}>
+              <span className="agent-step-sub">子问题 {step.sub}</span>
+              <span className="agent-step-label">{step.label}</span>
+              {step.summary && <span className="agent-step-summary">{step.summary}</span>}
+              {step.ms != null && <span className="muted small-text">{step.ms} ms</span>}
+            </li>
+          ))}
+        </ol>
+      </details>
+
+      {round.error && <div className="alert warn">智能回答失败：{round.error}</div>}
+
+      {answer && (
+        <div className="agent-answer">
+          {answer.mode === "fallback" && (
+            <div className="alert warn">
+              {answer.note ?? "未配置可用模型，以下为按检索结果整理的内容。"}
+            </div>
+          )}
+          {answer.answer.map(([title, body], section) => (
+            <section key={section} className="agent-answer-section">
+              {title && <h3>{title}</h3>}
+              <CitationText text={body} onCite={(n) => onCite(index, n)} />
+            </section>
+          ))}
+
+          {answer.conflicts.length > 0 && (
+            <div className="agent-meta">
+              <h4>分歧</h4>
+              <ul>
+                {answer.conflicts.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+          )}
+          {answer.gaps.length > 0 && (
+            <div className="agent-meta">
+              <h4>未找到</h4>
+              <ul>
+                {answer.gaps.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+          )}
+          {answer.files.length > 0 && (
+            <div className="agent-meta agent-files">
+              <h4>参考文件</h4>
+              <ul>
+                {answer.files.map((file) => (
+                  <li key={file.location_id}>
+                    <button
+                      className="link-button"
+                      type="button"
+                      onClick={() => onPreview({
+                        name: file.name,
+                        locationId: file.location_id,
+                        path: file.rel_path ?? file.name,
+                        ext: (file.ext || "").toLowerCase(),
+                      })}
+                    >
+                      {file.name}
+                    </button>
+                    <span className="muted small-text">引用 {file.cited} 处</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      {evidence.length > 0 && (
+        <div className="agent-evidence">
+          {(subQuestions.length > 0 ? subQuestions : [{ question: round.question, queries: [] }])
+            .map((sub, position) => {
+              const items = evidence
+                .filter((item) => item.sub === position + 1)
+                .sort((left, right) => Number(right.cite ?? 0) - Number(left.cite ?? 0));
+              if (items.length === 0) return null;
+              return (
+                <div key={position} className="agent-evidence-group">
+                  <div className="agent-evidence-head">
+                    <span className="agent-evidence-title">
+                      子问题 {position + 1} · {sub.question}
+                    </span>
+                    {sub.queries.length > 0 && (
+                      <span className="muted small-text">
+                        检索词：{sub.queries.join("、")}
+                      </span>
+                    )}
+                    <span className="muted small-text">{items.length} 段</span>
+                  </div>
+                  <ol className="search-results">
+                    {items.map((item) => {
+                      const active = item.cite != null && highlighted === item.cite;
+                      return (
+                        <li
+                          key={`${item.n}-${item.location_id}`}
+                          data-cite={`${index}-${item.cite ?? ""}`}
+                          className={`search-result${item.cite != null ? " is-cited" : ""}${active ? " is-highlighted" : ""}`}
+                        >
+                          <div className="search-result-head">
+                            {item.cite != null && (
+                              <button
+                                className="cite"
+                                type="button"
+                                onClick={() => onCite(index, item.cite as number)}
+                              >
+                                {item.cite}
+                              </button>
+                            )}
+                            <span className="search-result-name">{item.name}</span>
+                            {locateText(item.page, item.range) && (
+                              <span className="chip subtle">
+                                {locateText(item.page, item.range)}
+                              </span>
+                            )}
+                            <span className="search-result-actions">
+                              <button
+                                className="ghost small icon-label"
+                                type="button"
+                                onClick={() => onPreview({
+                                  name: item.name,
+                                  locationId: item.location_id,
+                                  path: item.rel_path ?? item.name,
+                                  ext: (item.ext || "").toLowerCase(),
+                                })}
+                              >
+                                预览
+                              </button>
+                            </span>
+                          </div>
+                          {item.snippet && <p className="search-snippet">{item.snippet}</p>}
+                          {item.rel_path && <div className="search-result-path">{item.rel_path}</div>}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              );
+            })}
+        </div>
+      )}
+    </article>
+  );
+}
+
+
 export default function SearchView({ ready = true }: { ready?: boolean }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -69,6 +304,14 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
   const [libraries, setLibraries] = useState<KnowledgeLibrary[]>([]);
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [freshness, setFreshness] = useState<IndexFreshness | null>(null);
+  // 智能回答：一轮问题一条记录，追问追加在同一页面上。
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [rounds, setRounds] = useState<AgentRound[]>([]);
+  const [agentRunning, setAgentRunning] = useState(false);
+  const [highlight, setHighlight] = useState<{ round: number; n: number } | null>(null);
+  const [followUp, setFollowUp] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const historyRef = useRef<{ question: string; answer: string }[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const groupFamilies = true;
 
@@ -111,6 +354,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
     const value = text.trim();
     if (!value) return;
     const next = filters();
+    setAgentOpen(false);
     setLoading(true);
     setError(null);
     setCopied(false);
@@ -129,6 +373,116 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
       setLoading(false);
     }
   }, [filters]);
+
+  const applyEvent = useCallback((event: AgentEvent) => {
+    setRounds((current) => {
+      if (current.length === 0) return current;
+      const next = current.slice();
+      const last = next[next.length - 1];
+      const round: AgentRound = { ...last, steps: [...last.steps] };
+      switch (event.type) {
+        case "plan":
+          round.plan = event;
+          break;
+        case "step":
+          round.steps.push({
+            id: event.id, tool: event.tool, label: event.label,
+            sub: event.sub, status: "running",
+          });
+          break;
+        case "step_done":
+          round.steps = round.steps.map((step) =>
+            step.id === event.id
+              ? { ...step, status: "done", summary: event.summary, ms: event.ms }
+              : step);
+          break;
+        case "answer":
+          round.answer = event;
+          break;
+        case "done":
+          round.usage = event.usage;
+          round.status = "done";
+          break;
+        case "error":
+          round.error = event.message;
+          round.status = "error";
+          break;
+      }
+      next[next.length - 1] = round;
+      return next;
+    });
+  }, []);
+
+  const markAgentStopped = useCallback(() => {
+    setRounds((current) => {
+      if (current.length === 0) return current;
+      const last = current[current.length - 1];
+      if (last.status !== "running") return current;
+      const next = current.slice();
+      next[next.length - 1] = { ...last, status: "done" };
+      return next;
+    });
+    setAgentRunning(false);
+  }, []);
+
+  const stopAgent = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    markAgentStopped();
+  }, [markAgentStopped]);
+
+  const runAgent = useCallback(async (text: string, fresh = false) => {
+    const value = text.trim();
+    if (!value || agentRunning) return;
+    if (fresh) {
+      setRounds([]);
+      historyRef.current = [];
+    }
+    setAgentOpen(true);
+    setAgentRunning(true);
+    setError(null);
+    setHighlight(null);
+    setQuery("");
+    setFollowUp("");
+    setRounds((current) => [...current, {
+      question: value, status: "running", error: null, plan: null,
+      steps: [], answer: null, usage: null,
+    }]);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      await api.agentQuery({
+        question: value,
+        sourceId: libraryId.trim() || undefined,
+        history: historyRef.current.slice(-3),
+      }, (event) => {
+        applyEvent(event);
+        if (event.type === "answer") {
+          const body = event.answer.map(([, paragraph]) => paragraph).join(" ").slice(0, 400);
+          historyRef.current = [...historyRef.current, { question: value, answer: body }].slice(-3);
+        }
+      }, controller.signal);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        applyEvent({
+          type: "error",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      markAgentStopped();
+    }
+  }, [agentRunning, applyEvent, libraryId, markAgentStopped]);
+
+  const citeTo = useCallback((round: number, n: number) => {
+    setHighlight({ round, n });
+    window.requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-cite="${round}-${n}"]`)
+        ?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    });
+  }, []);
 
   const loadMore = useCallback(async () => {
     if (!applied || !submitted || loadingMore) return;
@@ -199,10 +553,6 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
         <div>
           <p className="eyebrow">检索工作台</p>
           <h1>检索</h1>
-          <p className="sub">
-            直接查看命中的原始段落、页码与证据区间，每条结果都能打开原文件核对。
-            需要归纳成回答时再切到「对话」。
-          </p>
         </div>
       </header>
 
@@ -227,6 +577,15 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
             />
             <button className="primary" type="submit" disabled={loading || !query.trim()}>
               {loading ? "检索中…" : "检索"}
+            </button>
+            <button
+              className="ghost"
+              type="button"
+              disabled={agentRunning || !query.trim()}
+              onClick={() => void runAgent(query, true)}
+              title="拆解问题并跨文件检索，生成带引用的回答"
+            >
+              {agentRunning ? "回答中…" : "智能回答"}
             </button>
           </div>
 
@@ -257,6 +616,53 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
       )}
 
       <Toast text={error} tone="error" />
+
+      {agentOpen && (
+        <section className="view-section agent-section" aria-label="智能回答">
+          {rounds.map((round, index) => (
+            <AgentRoundView
+              key={`${index}-${round.question}`}
+              round={round}
+              index={index}
+              highlighted={highlight?.round === index ? highlight.n : null}
+              onCite={citeTo}
+              onPreview={setPreviewTarget}
+            />
+          ))}
+
+          {agentRunning && (
+            <div className="agent-running">
+              <span className="muted small-text">正在检索并阅读文件…</span>
+              <button className="ghost small" type="button" onClick={stopAgent}>
+                停止
+              </button>
+            </div>
+          )}
+
+          <form
+            className="agent-followup"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void runAgent(followUp);
+            }}
+          >
+            <input
+              aria-label="追问"
+              placeholder="继续追问，例如「那 B 方案的风险呢？」"
+              value={followUp}
+              onChange={(event) => setFollowUp(event.target.value)}
+              disabled={agentRunning}
+            />
+            <button
+              className="ghost"
+              type="submit"
+              disabled={agentRunning || !followUp.trim()}
+            >
+              追问
+            </button>
+          </form>
+        </section>
+      )}
 
       {result && (
         <section className="view-section" aria-label="检索结果">

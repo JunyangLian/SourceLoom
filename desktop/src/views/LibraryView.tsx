@@ -306,11 +306,6 @@ export default function LibraryView({
           <div>
             <button className="ghost small" onClick={back}>← 返回知识库</button>
             <h1 style={{ marginTop: 12 }}>{active.name}</h1>
-            <p className="sub">
-              {active.kind === "legacy"
-                ? "历史文件夹资料：只读展示已入库文件，不再支持往原目录放入新文件。"
-                : "文件复制保存在拾源数据目录；放入后自动深度解析，可随时打开或移出。"}
-            </p>
           </div>
           <div className="sprite-footer-actions">
             <button className="ghost small" disabled={filesLoading} onClick={() => void loadFiles(active)}>
@@ -534,10 +529,6 @@ export default function LibraryView({
         <div>
           <p className="eyebrow">多个知识库 · 各自收集与解析</p>
           <h1>知识库</h1>
-          <p className="sub">
-            按主题新建多个知识库，把文件分别放进去；每个知识库独立解析，
-            检索时可只选某个知识库，文件会复制保存到拾源数据目录。
-          </p>
         </div>
       </header>
 

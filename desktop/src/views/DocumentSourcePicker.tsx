@@ -17,7 +17,7 @@ interface Props {
   onChange: (next: DocumentSource) => void;
 }
 
-/** 脱敏 / 翻译共用的输入来源：直接粘贴，或从知识库载入已解析正文。 */
+/** 翻译页的输入来源：直接粘贴，或从知识库载入已解析正文。 */
 export default function DocumentSourcePicker({
   ready = true,
   text,

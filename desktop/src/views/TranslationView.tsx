@@ -23,11 +23,9 @@ const STATE_LABEL: Record<TranslateModelStatus["state"], string> = {
 
 export default function TranslationView({
   ready = true,
-  seed = null,
   visible = true,
 }: {
   ready?: boolean;
-  seed?: { text: string; title: string; key: number } | null;
   /** 页面当前是否显示；隐藏时不轮询下载进度，回来时继续。 */
   visible?: boolean;
 }) {
@@ -85,15 +83,6 @@ export default function TranslationView({
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [models, visible]);
-
-  useEffect(() => {
-    if (!seed) return;
-    setSourceText(seed.text);
-    setSourceTitle(seed.title);
-    setTranslated("");
-    setProgress(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seed?.key]);
 
   const saveSettings = async (payload: Partial<TranslationSettings>) => {
     try {
@@ -184,9 +173,6 @@ export default function TranslationView({
         <div>
           <p className="eyebrow">本地翻译</p>
           <h1>翻译</h1>
-          <p className="sub">
-            在本地把 Markdown 正文翻成另一种语言；代码块与【占位符】原样保留，文档不出本机。
-          </p>
         </div>
       </header>
 
@@ -309,7 +295,7 @@ export default function TranslationView({
             <h2>译文</h2>
             <span className="muted small-text">{translated.length.toLocaleString()} 字</span>
           </div>
-          <pre className="redaction-output">{translated}</pre>
+          <pre className="translation-output">{translated}</pre>
           <div className="panel-actions">
             <button className="primary small" onClick={() => void copy()}>复制译文</button>
           </div>

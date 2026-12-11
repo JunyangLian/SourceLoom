@@ -464,10 +464,14 @@ def _translate_llm(conn: sqlite3.Connection, text: str, pair: str) -> str:
         "表格、代码块与行内代码等 Markdown 结构。形如【姓名1】【公司2】的占位符必须"
         "原样保留，不得翻译、改写或替换。只输出译文，不要解释。"
     )
+    # 推理模型会先消耗输出额度做思考，额度不够时正文为空；按原文长度给足输出空间
+    budget = min(16000, 3000 + len(text) * 2)
     content = knowledge._request(
         settings,
         [{"role": "system", "content": system}, {"role": "user", "content": text}],
         knowledge.timeout(),
+        json_mode=False,  # 译文是纯文本，不能要求 JSON 输出
+        max_tokens=budget,
     )
     return (content or "").strip()
 

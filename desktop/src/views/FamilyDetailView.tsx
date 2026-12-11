@@ -115,7 +115,7 @@ export default function FamilyDetailView({
           <div className="inventory-kicker">文档家族</div>
           <h2>{family.title}</h2>
           <p className="sub">
-            {family.size} 个关联版本。原文件保持不变，拾源只整理关系，不判断哪个版本更好。
+            {family.size} 个关联版本。
           </p>
         </div>
         <button className="ghost small icon-label" disabled={loading} onClick={() => void load()}>

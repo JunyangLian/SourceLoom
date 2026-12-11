@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { chunkText } from "../chunkText";
 import { openFile } from "../tauri";
+import DocumentFacsimile from "./DocumentFacsimile";
 
 const IMAGE_EXTS = new Set([
   "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif",
 ]);
+// 支持「版式译文」的图片（与核心 ocr.IMAGE_EXTS 一致）：文字由 OCR 识别。
+const FACSIMILE_IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp"]);
 const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac"]);
 const VIDEO_EXTS = new Set(["mp4", "webm", "m4v", "ogv"]);
 // 这些 Office 格式由本地核心转成安全 HTML 预览。
@@ -60,6 +63,8 @@ export function DocumentPreviewContent({
     { done: number; total: number } | null
   >(null);
   const [translateError, setTranslateError] = useState<string | null>(null);
+  // PDF 预览右侧的视图：纯文字提取结果，或保留原版式的整篇译文
+  const [layoutView, setLayoutView] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -75,6 +80,7 @@ export function DocumentPreviewContent({
     setTranslating(false);
     setTranslateProgress(null);
     setTranslateError(null);
+    setLayoutView(false);
 
     if (OFFICE_EXTS.has(ext)) {
       setSourceMode("office");
@@ -173,8 +179,8 @@ export function DocumentPreviewContent({
     : 0;
 
   return (
-    <div className="preview-split">
-      <section className="preview-pane">
+    <div className={`preview-split${layoutView ? " facsimile-mode" : ""}`}>
+      <section className={`preview-pane${layoutView ? " facsimile-hidden" : ""}`}>
         <header>源文件</header>
         <div className="preview-pane-body">
           {sourceMode === "loading" && (
@@ -219,11 +225,25 @@ export function DocumentPreviewContent({
         </div>
       </section>
 
-      <section className="preview-pane">
+      <section className={`preview-pane${layoutView ? " facsimile-wide" : ""}`}>
         <header className="preview-pane-head">
-          <span>提取正文（Markdown）</span>
+          <span>{layoutView ? "版式还原译文（左原文 · 右译文）" : "提取正文（Markdown）"}</span>
           <div className="preview-pane-actions">
-            {translatedText && !translating && (
+            {(ext === "pdf" || FACSIMILE_IMAGE_EXTS.has(ext)) && (
+              <div className="preview-view-switch" role="tablist" aria-label="右侧预览视图">
+                <button role="tab" aria-selected={!layoutView}
+                  className={layoutView ? "" : "active"}
+                  onClick={() => setLayoutView(false)}>
+                  提取正文
+                </button>
+                <button role="tab" aria-selected={layoutView}
+                  className={layoutView ? "active" : ""}
+                  onClick={() => setLayoutView(true)}>
+                  版式译文
+                </button>
+              </div>
+            )}
+            {!layoutView && translatedText && !translating && (
               <button
                 className="ghost small"
                 onClick={() => setPane(pane === "original" ? "translated" : "original")}
@@ -231,21 +251,25 @@ export function DocumentPreviewContent({
                 {pane === "original" ? "查看中文译文" : "查看原文"}
               </button>
             )}
-            <button
-              className="ghost small"
-              onClick={() => void translateExtracted()}
-              disabled={translating || extracting || !extractedText.trim()
-                || Boolean(extractedError)}
-              title="把提取正文翻译成中文（只翻译当前预览范围）"
-            >
-              {translating && translateProgress
-                ? `翻译中 ${translateProgress.done}/${translateProgress.total}`
-                : "翻译为中文"}
-            </button>
+            {!layoutView && (
+              <button
+                className="ghost small"
+                onClick={() => void translateExtracted()}
+                disabled={translating || extracting || !extractedText.trim()
+                  || Boolean(extractedError)}
+                title="把提取正文翻译成中文（只翻译当前预览范围）"
+              >
+                {translating && translateProgress
+                  ? `翻译中 ${translateProgress.done}/${translateProgress.total}`
+                  : "翻译为中文"}
+              </button>
+            )}
           </div>
         </header>
         <div className="preview-pane-body">
-          {extracting ? (
+          {layoutView ? (
+            <DocumentFacsimile locationId={target.locationId} />
+          ) : extracting ? (
             <p className="muted small-text">正在读取提取结果…</p>
           ) : extractedError ? (
             <p className="muted small-text">{extractedError}</p>

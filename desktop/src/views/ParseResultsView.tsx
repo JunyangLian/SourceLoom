@@ -162,11 +162,7 @@ export default function ParseResultsView({
           </button>
           <div className="inventory-kicker">解析结果</div>
           <h2>{source.label}</h2>
-          <p className="sub">
-            {source.root_uri}
-            <br />
-            逐文件查看解析状态；压缩包等「仅登记」条目不会解压或解析。
-          </p>
+          <p className="sub">{source.root_uri}</p>
         </div>
         <button className="ghost small" disabled={loading} onClick={() => void load(filter)}>
           {loading ? "刷新中…" : "刷新"}

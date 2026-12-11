@@ -104,20 +104,40 @@ def _content_of(settings: dict, data: dict) -> str:
         raise KnowledgeError("生成接口返回结构不符合 OpenAI 兼容格式") from exc
 
 
-def _request(settings: dict, messages: list[dict], timeout: float) -> str:
-    """调用生成模型，返回文本内容；测试通过 monkeypatch 替换。"""
+def _request(settings: dict, messages: list[dict], timeout: float, *,
+             json_mode: bool = True, max_tokens: int | None = None,
+             extra_payload: dict | None = None) -> str:
+    """调用生成模型，返回文本内容；测试通过 monkeypatch 替换。
+
+    json_mode 为 False 时不约束输出格式（例如代理模式的最终回答）；
+    max_tokens 为空时沿用各组件的默认上限；
+    extra_payload 是 OpenAI 兼容接口的附加请求字段（例如关闭深度思考），Ollama 不使用。
+    """
     if settings.get("provider") == "ollama":
         base = (settings.get("base_url") or "http://127.0.0.1:11434").rstrip("/")
-        data = _post_json(f"{base}/api/chat", {
-            "model": settings["model"], "stream": False, "format": "json",
-            "options": {"temperature": 0}, "messages": messages,
-        }, {}, timeout)
+        options: dict = {"temperature": 0}
+        if max_tokens:
+            options["num_predict"] = max(64, int(max_tokens))
+        payload: dict = {
+            "model": settings["model"], "stream": False,
+            "options": options, "messages": messages,
+        }
+        if json_mode:
+            payload["format"] = "json"
+        data = _post_json(f"{base}/api/chat", payload, {}, timeout)
     else:
         base = (settings.get("base_url") or "https://api.openai.com/v1").rstrip("/")
-        data = _post_json(f"{base}/chat/completions", {
-            "model": settings["model"], "temperature": 0, "max_tokens": 2000,
+        payload = {
+            "model": settings["model"], "temperature": 0,
+            "max_tokens": max_tokens or settings.get("max_tokens") or 2000,
             "messages": messages,
-        }, {"Authorization": f"Bearer {settings['api_key']}"}, timeout)
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        if extra_payload:
+            payload.update(extra_payload)
+        data = _post_json(f"{base}/chat/completions", payload,
+                          {"Authorization": f"Bearer {settings['api_key']}"}, timeout)
     return _content_of(settings, data)
 
 

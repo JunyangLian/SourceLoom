@@ -25,6 +25,7 @@ TASKS = {
     "conflict_analysis": "supports_conflict_analysis",
     "knowledge_compilation": "supports_compilation",
     "query_expansion": "supports_query_expansion",
+    "agentic_rag": "supports_agentic_rag",
 }
 
 _CAPABILITY_MATRIX = {
@@ -36,6 +37,7 @@ _CAPABILITY_MATRIX = {
         "supports_conflict_analysis": False,
         "supports_compilation": True,
         "supports_query_expansion": True,
+        "supports_agentic_rag": True,
         "supports_structured_output": False,
     },
     EXTERNAL: {
@@ -45,6 +47,7 @@ _CAPABILITY_MATRIX = {
         "supports_conflict_analysis": True,
         "supports_compilation": True,
         "supports_query_expansion": True,
+        "supports_agentic_rag": True,
         "supports_structured_output": True,
     },
 }

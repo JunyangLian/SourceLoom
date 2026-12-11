@@ -18,16 +18,16 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import (__version__, config, db, duplicates, embeddings, external, families,
-               indexer, ingest, ingest_records, intelligence, inventory, knowledge,
-               knowledge_governance, knowledge_pack, libraries, maintenance,
-               model_settings, ocr, origins, preview, projects, query, redaction,
-               scanner, search, secrets_store, sprite, storage, store, translation,
-               updates, upgrade, versioning, watcher)
+from . import (__version__, agent, config, db, duplicates, embeddings, external, facsimile,
+               families, indexer, ingest, ingest_records, intelligence, inventory,
+               knowledge, knowledge_governance, knowledge_pack, libraries,
+               maintenance, model_settings, ocr, origins, preview, projects, query,
+               redaction, scanner, search, secrets_store, sprite, storage, store,
+               translation, updates, upgrade, versioning, watcher)
 from .config import db_path
 
 
@@ -402,6 +402,10 @@ class TranslatePayload(BaseModel):
     backend: str | None = None
 
 
+class FacsimilePayload(BaseModel):
+    location_id: str = Field(min_length=1)
+
+
 class TranslateModelPayload(BaseModel):
     pair: str = Field(pattern="^(zh-en|en-zh)$")
 
@@ -561,6 +565,42 @@ def run_search(request: Request, q: str = "", limit: int = 50, offset: int = 0,
     result["scope"] = {"requested": requested, "used": requested,
                        "expanded": False, "project_id": project_id}
     return result
+
+
+class AgentTurn(BaseModel):
+    question: str = ""
+    answer: str = ""
+
+
+class AgentQueryPayload(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    source_id: str | None = None
+    ext: str | None = None
+    mtime_days: int | None = None
+    history: list[AgentTurn] = Field(default_factory=list, max_length=3)
+
+
+@app.post("/api/agent/query")
+def agent_query(payload: AgentQueryPayload) -> StreamingResponse:
+    """代理式检索：SSE 推送执行步骤与最终回答；只允许本机令牌调用。"""
+    history = [{"question": turn.question, "answer": turn.answer}
+               for turn in payload.history]
+
+    def events():
+        connection = db.connect()
+        try:
+            for event in agent.run(
+                connection, payload.question,
+                source_id=payload.source_id, ext=payload.ext,
+                mtime_days=payload.mtime_days, history=history,
+            ):
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        finally:
+            connection.close()
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/intelligence")
@@ -1647,6 +1687,47 @@ def document_source(location_id: str = Query(min_length=1),
         raise HTTPException(status_code=404, detail="文件不在磁盘上")
     media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return FileResponse(path, media_type=media_type, filename=path.name)
+
+
+@app.get("/api/document/facsimile")
+def document_facsimile_status(location_id: str = Query(min_length=1),
+                              conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """版式还原译文的进度与结果。"""
+    try:
+        return facsimile.status(conn, location_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/document/facsimile", status_code=202)
+def document_facsimile_start(payload: FacsimilePayload,
+                             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """后台开始整篇翻译；同一文件重复点击返回当前进度。"""
+    try:
+        return facsimile.start(conn, payload.location_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except facsimile.Busy as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@app.get("/api/document/facsimile/page")
+def document_facsimile_page(location_id: str = Query(min_length=1),
+                            page: int = Query(ge=1),
+                            kind: str = Query(default="bg", pattern="^(bg|orig)$"),
+                            conn: sqlite3.Connection = Depends(get_conn)):
+    """版式还原译文的页面图：bg 为去字底图，orig 为原页。"""
+    try:
+        image = facsimile.page_image(conn, location_id, page, kind)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return Response(content=image, media_type="image/png")
 
 
 @app.post("/api/jobs/{job_id}/retry")

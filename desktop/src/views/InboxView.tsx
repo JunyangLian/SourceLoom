@@ -229,10 +229,6 @@ export default function InboxView({
         <div>
           <p className="eyebrow">拖入资料 · 立即解析 · 确认后入库</p>
           <h1>收件箱</h1>
-          <p className="sub">
-            从桌面拖给小精灵的文件会立即提取正文（按需 OCR）；勾选并加入知识库后，
-            才会进入检索、项目检索与 MCP 知识查询。
-          </p>
         </div>
       </header>
 

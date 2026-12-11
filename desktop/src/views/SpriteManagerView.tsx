@@ -212,10 +212,6 @@ export default function SpriteManagerView() {
         <div>
           <p className="eyebrow">桌面悬浮窗</p>
           <h1>小精灵</h1>
-          <p className="sub">
-            小精灵负责桌面随手收集。这里可以显示或隐藏它、选择停靠位置，或恢复默认位置；
-            设置会立即生效，并在重启后恢复。
-          </p>
         </div>
       </header>
 

@@ -4,14 +4,13 @@ import { isTauri } from "./tauri";
 import logoMark from "./assets/sourceloom-mark.svg";
 import LibraryView from "./views/LibraryView";
 import InboxView from "./views/InboxView";
-import RedactionView from "./views/RedactionView";
 import SpriteManagerView from "./views/SpriteManagerView";
 import SettingsView from "./views/SettingsView";
 import SearchView from "./views/SearchView";
 import TranslationView from "./views/TranslationView";
 import Icon, { type IconName } from "./Icon";
 
-export type View = "search" | "library" | "inbox" | "redaction" | "translation" | "sprite" | "settings";
+export type View = "search" | "library" | "inbox" | "translation" | "sprite" | "settings";
 
 const SIDEBAR_COLLAPSED_KEY = "shiyuan.sidebar.collapsed";
 
@@ -19,7 +18,6 @@ const NAV: { key: View; label: string; hint: string; icon: IconName }[] = [
   { key: "search", label: "检索", hint: "全文 · 证据定位", icon: "search" },
   { key: "library", label: "知识库", hint: "放入 · 解析 · 打开", icon: "library" },
   { key: "inbox", label: "收件箱", hint: "待处理 · 入库", icon: "inbox" },
-  { key: "redaction", label: "脱敏", hint: "占位符 · 一键还原", icon: "shield" },
   { key: "translation", label: "翻译", hint: "离线 · 中英互译", icon: "globe" },
   { key: "sprite", label: "小精灵", hint: "显示 · 位置", icon: "spark" },
   { key: "settings", label: "设置", hint: "OCR · 模型 · 向量", icon: "settings" },
@@ -39,9 +37,6 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1",
   );
-  const [translationSeed, setTranslationSeed] = useState<
-    { text: string; title: string; key: number } | null
-  >(null);
   const mainRef = useRef<HTMLElement>(null);
   // 每个页面各自记住滚动位置，切回来时恢复。
   const scrollMemory = useRef<Partial<Record<View, number>>>({});
@@ -114,23 +109,10 @@ export default function App() {
     { key: "library", node: <LibraryView ready={online === true} visible={view === "library"} /> },
     { key: "inbox", node: <InboxView ready={online === true} visible={view === "inbox"} /> },
     {
-      key: "redaction",
-      node: (
-        <RedactionView
-          ready={online === true}
-          onTranslate={(text, title) => {
-            setTranslationSeed({ text, title, key: Date.now() });
-            changeView("translation");
-          }}
-        />
-      ),
-    },
-    {
       key: "translation",
       node: (
         <TranslationView
           ready={online === true}
-          seed={translationSeed}
           visible={view === "translation"}
         />
       ),

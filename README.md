@@ -2,359 +2,711 @@
 
 <img src="docs/assets/sourceloom-wordmark.png" width="100%" alt="拾源 SourceLoom" />
 
-**随手收集，立即解析，按需入库 —— 本地优先的个人知识工作台。**
+**本地优先的个人知识工作台：随手收集，立即解析，按需入库，每条答案都能回到原文核对。**
 
 [![Release](https://img.shields.io/github/v/release/JunyangLian/SourceLoom)](https://github.com/JunyangLian/SourceLoom/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/JunyangLian/SourceLoom/total)](https://github.com/JunyangLian/SourceLoom/releases)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4)
-![Version](https://img.shields.io/badge/version-0.6.0-005E9B)
+![Core](https://img.shields.io/badge/core-Python%203.10%2B-3776AB)
 ![Local-first](https://img.shields.io/badge/local--first-offline%20ready-2ea44f)
 
-[下载安装包](https://github.com/JunyangLian/SourceLoom/releases/latest) · [五分钟上手](#五分钟上手) · [核心能力](#核心能力) · [架构](#架构与数据流) · [MCP 接入](#外部-agent-接入mcp) · [源码运行](#源码运行)
+[下载安装包](https://github.com/JunyangLian/SourceLoom/releases/latest) · [快速开始](#快速开始) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
+
+**[简体中文](#zh) | [English](#en)**
 
 </div>
 
----
+<a id="zh"></a>
 
-## 为什么是拾源
+## 拾源是什么
 
-拾源不要求你先整理出一个库，也不把内容重抄成笔记。它的工作方式是 **随手收集 → 立即解析 → 按需入库 → 自然语言检索**：
+拾源（SourceLoom）是一款 Windows 桌面端的个人知识工作台。论文、报告、表格、邮件、扫描件往往散落在硬盘各处，拾源把它们收集到一处并解析成可检索的正文；当你提问时，它返回答案所依据的原文片段和出处，而不是一段无从核对的总结。
 
-- 把文件拖到桌面**小精灵**或**收件箱**，拾源保存副本并**立即提取正文**（图片/扫描件按需 OCR），原件不动；
-- 只有你勾选并「加入知识库」的资料，才会进入检索、项目检索与 MCP；
-- 解析、索引与检索都在本地完成，模型增强需要你显式开启。
+名字里的 **Source** 指始终追溯原始来源，**Loom** 指把分散的资料织成一张可检索的网。
 
-它既支持「随手收集」——拖进来就解析；也支持「主动筛选」——勾选后才入库。文件不会自动变成知识：先收集、再解析、由你决定是否入库，最后才进入检索与知识包。
+它不要求你先把文件整理成规范的目录，也不把内容改写成笔记：
 
-名字来自两件事：**Source**——始终追溯原始来源与原件位置；**Loom**——把散落在各处的资料织成一张可检索的网。
+- **拖进来就解析**，不必等到入库；
+- **勾选后才入库**，未选中的文件不会出现在检索结果里；
+- **原件始终不动**，拾源只保存副本；
+- **默认不联网**，解析、索引、检索都在本机完成，模型增强需要你自己开启。
 
-它不是网盘，不是笔记软件，也不是只会聊天的机器人。
+它不是网盘、笔记软件或聊天机器人，也不做 Markdown 编辑器、团队协作与多租户服务。
 
-> 从 v0.2.0 起引入**项目知识空间**：文件仍是全局资产，项目只是逻辑工作上下文。同一篇论文可同时属于多个项目，但底层只解析一次、只切一份 Chunk、只生成一套向量。
+## 工作流程
 
-| 设计原则 | 含义 |
-| --- | --- |
-| **原件不动** | 收件箱 / 知识库保存副本，不移动、不改名原件 |
-| **放入才入库** | 未勾选的文件只解析不检索；加入知识库后才进入检索 / 项目 / MCP |
-| **不默认联网** | 确定性知识引擎离线可用；本地 / 云端模型都需显式开启 |
+```mermaid
+flowchart LR
+    A["收集<br/>拖到小精灵 · 授权文件夹"] --> B["保存副本<br/>解析正文 · 按需 OCR"]
+    B --> C{"加入知识库"}
+    C -->|是| D["分块 · 全文索引<br/>版本归并 · 可选向量"]
+    D --> E["检索 · 智能回答 · 知识包"]
+    E --> F["桌面界面"]
+    E --> G["MCP / 只读外部接口"]
+    C -->|否| H["仅保留解析结果<br/>不进入检索"]
+```
 
-## 五分钟上手
-
-1. **安装**：下载 `SourceLoom_x.y.z_x64-setup.exe` 并安装，自带 Python 核心与 OCR 模型，无需另装依赖。
-2. **收集**：把文件拖到桌面上的**小精灵**（或收件箱），拾源保存副本并**立即解析正文**（图片 / 扫描件按需 OCR）。
-3. **入库**：在收件箱勾选需要的文件，选择目标知识库，点「加入知识库」；此后它们才进入检索。
-4. **检索**：在「检索」页输入自然语言问题，查看知识包中的事实、原文陈述与证据是否落在正确的文件。
-5. **给 Agent 用**：在项目中创建只读令牌，把生成的 MCP 配置贴进 Trae / Codex / Claude Code。
-
-## 界面与模块
-
-| 模块 | 一句话 |
-| --- | --- |
-| **检索** | 全文 / 路径 / 正文三路召回，返回可回溯的证据与知识包 |
-| **知识库** | 放入、解析、预览、版本与文档家族管理；库内可处理疑似重复与来源文件更新，失败文件行内重试 |
-| **收件箱** | 等待处理的资料 + 入库记录；拖入即解析，勾选后才进入检索 |
-| **脱敏** | 姓名 / 证件 / 公司名替换为【姓名1】等占位符，附带 Agent 提示词与一键还原 |
-| **翻译** | 本地中英互译，保留 Markdown 结构与占位符；模型按需下载 |
-| **小精灵** | 桌面悬浮收集入口：显示/隐藏、位置管理 |
-| **设置** | OCR、模型、向量、自动解析节奏、数据存储位置 |
+把收集和入库分开，是为了让你可以随手收集而不必先做取舍，同时不让无关文件进入索引、稀释检索结果。
 
 ## 核心能力
 
-### 收集：小精灵 · 最近收集 · 收件箱
+### 收集与入库
 
-- **桌面小精灵**：固定 196×210 的透明置顶悬浮窗，把文件拖上去即复制到本地收件箱；支持剪贴板粘贴文本、图片或文件。
-- **最近收集面板**：独立窗口展示最近 3 天收集的文件，**面板本身也能直接接收拖放**。
-- **拖入即解析**：文件进入收件箱后立即在后台提取正文（图片/扫描件按需 OCR），无需等“入库”。
-- **手动入库**：勾选文件并选择知识库后才进入检索、项目检索与 MCP；未勾选的文件只做解析，不会被搜到。
-- **入库记录**：每次入库都留下记录，成功/失败**以解析结果为准**（解析成功=入库成功，失败/空=入库失败），处理中会自动刷新。
-- **切屏自愈**：从小精灵位置到窗口尺寸，显示器/DPI 变化后会自动收回可见区域并恢复固定尺寸。
+- **桌面小精灵**：透明置顶的悬浮窗，把文件拖上去，或直接粘贴剪贴板里的文本、图片与文件。
+- **最近收集面板与贴屏预览**：集中查看最近收集的内容，预览窗口可以贴在屏幕上随缩放调整。
+- **授权文件夹**：只读监听本机目录，新增、修改、改名都会同步；不移动、不改名原件。
+- **拖入即解析**：文件进入收件箱后立即提取正文，扫描件与图片按需 OCR。
+- **勾选才入库**：只有加入知识库的文件才进入检索、项目与外部接口。
+- **入库记录**：每次入库都留下结果，解析失败的文件可以直接重试。
 
-### 索引与解析
+### 解析与 OCR
 
-- 收件箱与知识库中的文件自动登记，记录文件名、路径、大小、修改时间与稳定文件 ID，支持增量对账与重扫。
-- 实时监听（1.5s 去抖 + 10s 封顶），同盘移动/改名沿用同一 `asset_id`；周期对账兜住休眠与事件丢失。
-- **支持显式格式清单**：TXT / MD / RST / 配置与源码、CSV / TSV、DOCX、PPTX、PDF 文本层、XLSX（值 + 公式）、
-  旧版 Office 与开放文档（DOC / PPT / XLS / ODT / RTF / ODS / ODP，经 LibreOffice）、EML / MSG / MBOX、DXF；
-  音视频只取元数据；超过 64MB 的纯文本按前 8MB 头部采样。
-- 未知后缀一律「仅登记」，不按内容猜格式；压缩包（ZIP / 7Z / RAR）默认只登记、不解压，可在盘点策略改为标准解析。
-- 解析结果区分「待解析 / 仅登记 / 暂不支持」，策略性跳过不会显示成处理积压。
-- 应用内直接**预览提取正文**（按页 / 工作表拼接，去掉分块重叠），不依赖系统文件关联。
-- **表格保留 Markdown**：DOCX / PPTX / XLSX 中的表格输出为带表头与分隔行的 GitHub 风格表格。
-- **OCR 双引擎**：默认随包 PP-OCRv6 small（精度优先，超高图片自动分带识别，离线），可切换 Windows 本机 OCR；结果带页码与行坐标。
+- **显式的格式清单**：纯文本与代码、Markdown、CSV / TSV、JSON / YAML 等配置文件、HTML、PDF 文本层、DOCX、PPTX、XLSX / XLSM（含公式）、旧版 Office 与开放文档（经 LibreOffice）、EML / MSG / MBOX 邮件、DXF。
+- **不猜格式**：不在清单里的后缀一律「仅登记」，只记录文件名、路径与大小。压缩包默认同样只登记。
+- **规模限制**：单个文件上限 64 MB，超限的纯文本只读取前 8 MB。
+- **OCR 双引擎**：默认使用随包分发、离线运行的 PP-OCRv6 small，也可切换到 Windows OCR；识别结果保留页码与行坐标。
+- **表格保留结构**：DOCX、PPTX、XLSX 中的表格输出为 GitHub 风格的 Markdown 表格。
+- **逐类型策略**：每个数据源可以按文件类型设置深度解析、标准解析、仅登记或不参与。
 
-### 检索与知识包
+### 检索与证据
 
-- **三路召回**：文件夹路径 + 文件名 + 正文；目录层级越深权重越高，通用目录词（实验/数据/报告）不单独构成证据。
-- **查询理解**：剥离疑问词与口水词，中文 2/3-gram 展开，内置科研同义词（样本数 ↔ 样本量）。
-- 问题中点名数据源（「实验记录里…」）时，检索自动限定在该数据源内，避免跨库抢答。
-- **动态证据选择**：先跨家族取样保证覆盖面，再补同家族细节；与已选片段高度重合的内容直接跳过。
-- **Knowledge Pack**：一次检索返回正式知识（facts）、原文陈述、原文证据、关联实体/主题/文档、冲突与缺失证据；未实现字段返回空数组，不伪造结论。
-- **确定性知识引擎**：从正文抽取数值、定义、DOI 与表头字段，经引文逐字校验、单位校验、`content_hash` 去重后进入 `active`；模型/Agent 提交只进入 `pending_review`。
-- **三模式智能增强（可选）**：软件本身 / 软件 + 本地模型 / 软件 + 外部大模型；未配置模型时知识引擎照常工作。
+- **三路召回**：文件夹路径、文件名、正文。正文检索基于 PostgreSQL 全文索引，中文由 jieba 分词，短词回退到子串匹配。
+- **查询理解**：去掉疑问词与口语词，展开中文 2/3-gram 与内置同义词；问题中点名某个数据源时，自动把检索限定在该数据源内。
+- **证据选择**：在条数与字数预算内优先覆盖不同的文档与版本，内容高度重合的片段会被跳过。每条证据都能打开原文件核对。
+- **知识包（Knowledge Pack）**：一次返回事实、原文陈述、证据、相关实体 / 主题 / 文档，以及冲突与缺失的证据。尚未实现的字段返回空数组，不补造结论。
+- **确定性知识引擎**：从正文中抽取数值、定义、DOI 与表头字段，经引文逐字校验后才会启用；模型或 Agent 提交的内容只进入待审池。
+- **可选的语义检索**：接入 OpenAI 兼容或 Ollama 的 Embedding 服务后，向量结果会与关键词结果融合排序。默认关闭。
+
+### 智能回答
+
+复杂问题可以交给智能回答：它先改写追问，把问题拆成 1 到 4 个子问题，逐个检索并阅读相关片段，最后由模型给出带编号引用的回答，无效引用会被剔除。未配置模型时，回退为检索摘要加知识包。
+
+### 版式译文
+
+对 PDF 或图片生成保留原版式的译文：识别可翻译的文字块，擦除后在原位置写入译文，标题、参考文献与 URL 保持不变。该功能依赖生成模型。
 
 ### 文档家族与版本
 
-- 同一知识的多版本自动归并为家族，家族 ID 基于成员哈希，重建后引用不失效。
-- 按**内容段落**去重而非按文件：重复段落合并展示并保留全部来源，各版本独有或修改过的段落仍在。
-- **版本新旧可判断**：`终稿/定稿`（带序号按序号，`终稿 10 > 终稿 9`）高于数字版本；数字版本按数字段比较（`0.13 > 0.9 > 0.8`），再往下是 `修订`、`初稿`、`副本`；`最新` 只是命名，不等于真正的最后修改。
-- 没有版本标签的家族只是重复副本：`is_latest_version` 返回 `null`，不冒充“最新版本”。
-- 版本差异视图：共享 / 仅左 / 仅右 / 近似修改（SimHash 预筛 + 序列相似度），可对比 `v0.12 → v0.13`。
-- **文件更新**：复制入库时记录文件在你磁盘上的原始路径；源文件被修改后，在所属知识库的「文件更新」页签提醒。可选择「使用新版本」（旧版留在版本历史）、「两份都保留」（另存为 `原名 (更新版)`）或「保持旧版」。点击「查看差异」时才只读解析源文件，确认前库内副本不变；同目录改名通过文件 ID 找回，跨目录移动暂不支持。
-- **疑似重复**：按知识库独立检查，只比较本库文件；「只保留一份」只删除拾源保存的副本，你的原始文件不受影响。
-- **解析失败**：知识库文件列表直接显示失败原因并提供「重试」，不占每日解析预算。
+- 同一文档的多个版本自动归并为一个家族，按内容段落去重，各版本独有的段落仍然保留。
+- 版本标签可以比较先后，例如 `终稿 10 > 终稿 9 > v1.2 > 修订 > 初稿 > 副本`。没有版本标签的文件不会被当作「最新版本」。
+- 版本差异按共享、新增、删除、修改四组段落展示。
+- **来源更新**：复制入库时会记下原始路径，源文件被修改后在知识库中提醒，可以选择使用新版本、两份都保留或保持旧版。
+- **疑似重复**：按知识库检查内容相近的文件；选择只保留一份时，删除的只是拾源保存的副本。
 
-### 脱敏与本地翻译
+### 本地翻译
 
-- **脱敏**：内置身份证（GB 11643 校验位 + 省份码）、手机号、邮箱、银行卡（Luhn + 常见卡组织 BIN，跳过 DOI 与小数）、统一社会信用代码（GB 32100 校验位 + 登记前缀）、护照、车牌与姓名识别；校验不过的数字不会被替换。邮箱会忽略 SSH 克隆地址与 example 示例域名。姓名支持「标准 / 保守 / 仅词库」三档：标准档在标签、称谓之外，用 jieba 人名词性 + 常用名字用字与词频过滤（避免把「罗非鱼 / 白名单 / 许可 / 宁德时代 / 元素 / 荣耀」当成姓名），并要求 OOV 人名出现在「我叫 / 张三说」等人称语境；独立姓名行只在简历语境（电话 / 邮箱 / 求职 / 学历附近）成立。
-- **自定义词库**：维护公司全称、缩写、项目名等难检测词条；纯英文默认忽略大小写并要求词边界，长词优先匹配。
-- **占位符与还原**：同一原文值复用同一占位符（如 `【姓名1】`），映射表只保存在本机数据库；页面同时生成给 Agent 的提示词，要求原样保留占位符。把 Agent 回复贴回来即可一键还原，括号被模型去掉或中间多了空格也能匹配。
-- **本地翻译**：基于 CTranslate2 + OPUS-MT 中英互译（CPU int8，离线），模型按需下载到 `<数据目录>\models\translation\<方向>`；翻译时跳过代码块与 frontmatter，保护行内代码、URL、表格竖线与【占位符】。已配置生成模型时可切换为高质量后端。文件预览里的「提取正文」也可以直接点「翻译为中文」查看中文译文。
-- **模型下载**：默认从 Argos 模型目录获取 CTranslate2 格式的模型包；离线机器可把 `model.bin`、`source.spm`、`target.spm` 手动放进上述目录。模型许可证以各自上游（OPUS-MT，CC-BY-4.0）为准。
+中英互译在本机完成。默认使用 CTranslate2 与 OPUS-MT 模型（CPU、离线），模型按需下载到数据目录；配置生成模型后可以改用模型翻译。翻译时会保留代码块、URL、表格结构与占位符。
 
 ### 项目知识空间
 
-- 项目不是文件夹：可关联一个或多个本地文件夹、其他项目的部分资料、分散文件与全局公共资料。
-- **全局项目**自动包含数据页录入的所有文件夹；子项目按需「从全局项目拉取」，不复制、不重扫。
-- 三种关系：主资料（默认优先检索）、关联资料（扩展检索）、排除资料（仅本项目不参与）。
-- 一个文件可属于多个项目；项目关系不复制资产，也不重复解析、切块、生成向量或摘要。
-- 检索三档：项目主资料 → 项目 + 关联 → 全局；证据不足时按确定性规则逐级扩展。
-- 隐私策略：`external_allowed` / `local_only`，后者同时拒绝 MCP 与 HTTP 外部令牌。
+- 项目是逻辑上的工作空间，可以组合多个文件夹、其他项目的资料和零散文件，文件留在原位。
+- 每份资料在项目中有三种关系：主资料、关联资料或排除资料。一个文件可以同时属于多个项目，不会重复解析和索引。
+- 检索范围分三档：项目主资料、主资料加关联资料、全局。
+- 隐私策略：`external_allowed` 允许外部读取；`local_only` 不开放 MCP 与外部令牌，也不会调用外部模型。
 
-### 外部接口与运维
+## 系统架构
 
-- 每个项目可创建独立**只读令牌**（MCP / HTTP），Agent 只能读取该令牌绑定的项目；换 `project_id` 直接报错。
-- 内置只读 MCP 服务，直接读取同一个 PostgreSQL 库，不扫描、不解析、不改原件。
-- 删除项目会一并撤销其外部令牌；`local_only` 项目不产生任何外部入口。
-- 任务账本与失败重试、每日解析 / OCR 预算、低质量文本自动复核、一键重建索引与清理缓存。
+```mermaid
+flowchart TB
+    subgraph DESKTOP["桌面端 · Tauri 2 + React"]
+        MAIN["主窗口<br/>检索 · 知识库 · 收件箱 · 翻译 · 设置"]
+        SPRITE["小精灵 · 最近收集 · 贴屏预览"]
+    end
 
-<details>
-<summary><b>检索是怎么打分的（点击展开）</b></summary>
+    subgraph CORE["本地核心 · Python + FastAPI · 127.0.0.1:8737"]
+        API["HTTP API<br/>令牌校验"]
+        INGEST["扫描 · 解析 · OCR"]
+        RETRIEVE["检索 · 证据选择 · 知识包"]
+        FEATURE["智能回答 · 版式译文 · 本地翻译"]
+    end
 
-1. **查询理解**：去掉疑问结构与口水词，按「的」切词，剥句尾方位词，展开同义词。
-2. **项目范围**：Project 只查主资料；证据不足时扩展关联资料，再不足才进入全局；排除资料只影响当前项目。
-3. **路径召回**：按数据源内相对路径打分（根目录名不参与），文件夹按深度加权，文件名权重更高。
-4. **正文召回**：PostgreSQL `tsvector`（应用层 jieba 分词）+ 两字词 LIKE 兜底；项目范围用 `VALUES` CTE 下推到 SQL，先限定资产再取候选。
-5. **版本判断**：家族按 `0.13 > 0.9`、`终稿 > 修订版 > 初稿` 标记最新版本；默认优先最新稿，明确问「历史 / v0.12」时保留对应版本。
-6. **证据门槛**：按「最大词」计，避免 `创新 / 新点 / 创新点` 这类 gram 膨胀误杀；纯通用目录词不构成证据。
-7. **选择与去重**：先每家族取一条凑够覆盖面，再补同家族第二条；4-gram 重合度 ≥ 0.88 的片段跳过；同一资产只返回一次。
-8. **排序**：`追问词命中 × 120 + 最大词命中 × 10 + min(路径分, 300)`；主资料、最新版本与成稿路径额外加权。
-9. **知识与证据分离**：检索片段用于召回；Knowledge Pack 再叠加确定性命中的知识原子，`facts` 与 `source_statements` 各自带 `atom_id` / `chunk_id`。
+    PG[("内嵌 PostgreSQL<br/>资产 · 分块 · 全文索引 · 项目关系")]
+    FILES[("数据目录<br/>文件副本 · 模型 · 缓存")]
+    MCP["MCP 服务<br/>独立进程 · stdio"]
+    MODELS["可选模型<br/>Ollama · OpenAI 兼容接口 · Embedding"]
 
-</details>
-
-## 架构与数据流
-
-```
-core/                 Knowledge Core（Python + FastAPI + PostgreSQL）
-  shiyuan/            scanner · watcher · ingest · extractors · ocr · indexer
-                      knowledge_atoms · knowledge_pack · intelligence · evidence
-                      projects · query · retrieval · families · entities · topics
-                      ingest_records · external · mcp_server · inventory · api
-  tests/              扫描 / 监听 / 检索 / 知识原子 / OCR / 家族 / 召回 / 项目 / 外部接口 / 安全 / 基准
-desktop/              Tauri v2 + React + TypeScript
-  src/                检索 · 知识库 · 收件箱 · 脱敏 · 翻译 · 小精灵 · 设置
-  src-tauri/          Rust 外壳（dialog / opener / shell，托管核心进程）
-docs/                 PRD、项目知识空间、解析说明、开发断点与基准
+    MAIN -->|"HTTP + Bearer 令牌"| API
+    SPRITE -->|"HTTP + Bearer 令牌"| API
+    API --> INGEST
+    API --> RETRIEVE
+    API --> FEATURE
+    INGEST --> PG
+    INGEST --> FILES
+    RETRIEVE --> PG
+    MCP --> PG
+    FEATURE -.->|"显式开启后才会调用"| MODELS
 ```
 
-**数据流**：`扫描 → 解析/OCR → 正文分块 → 路径索引 + FTS + 家族归并 → 项目范围过滤 → 检索 → 证据 → 知识原子 / 知识包`。
-项目层只维护 `project_sources` / `project_assets` 两张关系表，不进入解析与向量生成链路。
+```text
+core/
+  shiyuan/            本地核心：HTTP API、扫描解析、OCR、检索、知识包、智能回答、翻译、MCP
+  tests/              pytest 测试
+  benchmarks/         检索、扫描等基准脚本
+  shiyuan-core.spec   PyInstaller 打包配置（onedir 核心）
+desktop/
+  src/                React 界面：检索、知识库、收件箱、翻译、小精灵、设置
+  src-tauri/          Tauri 2 外壳（Rust）：窗口、系统集成、托管核心进程
+docs/                 产品设计、解析策略、项目知识空间、评测与开发记录
+```
 
-## 下载与安装
+几个贯穿全局的设计决定：
 
-到 [Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) 下载 `SourceLoom_x.y.z_x64-setup.exe`。
+- **分层处理**：先盘点目录并登记元数据，再解析正文，最后才对需要 OCR 的页面做识别。每一层都可以单独重跑，策略性的跳过不会被显示成处理积压。
+- **召回与知识分离**：检索片段只负责找出候选内容；证据在预算内选取并保留出处，确定性知识引擎另行产出经过校验的知识原子。两者通过 `chunk_id` 对应到同一批原文片段，模型生成的内容不直接成为事实。
+- **一份内容只处理一次**：项目层只保存关系，不复制文件；文档家族把多个版本归并。同一篇论文属于十个项目，也只有一个分块和一份索引。
+- **模型是可选层**：不配置任何模型时，解析、检索、证据与知识引擎都能独立工作。
 
-- 系统：Windows 10 / 11（x64）
-- 安装目录：`C:\Program Files\SourceLoom\`（perMachine）
-- 数据目录：默认 `%LOCALAPPDATA%\ShiyuanData\`；若安装目录可写则优先使用 `<安装目录>\data\`
-- 安装版启动时自动拉起核心进程，窗口关闭时结束；若 8737 端口已有核心在跑则直接复用
-- 安装包自带 Python 核心与 OCR 模型，无需另装 Python 或数据库
+## 快速开始
 
-## 数据与存储
+1. **安装**：从 [Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) 下载 `SourceLoom_<版本>_x64-setup.exe` 并安装。
+2. **收集**：把文件拖到桌面上的小精灵，或在「知识库」页添加要监听的文件夹。
+3. **入库**：在「收件箱」勾选需要的文件，选择目标知识库，点击「加入知识库」。
+4. **检索**：在「检索」页用自然语言提问，展开结果查看原文段落与出处。
+5. **接入 Agent**：在项目页的「外部接口」创建只读令牌，把生成的 MCP 配置贴进你的 Agent 客户端。
 
-主库使用**内嵌 PostgreSQL（pg0，随核心一起分发）**（全文检索为 `tsvector`，中文由应用层 jieba 分词）；收件箱/知识库的文件副本、访问令牌与日志写入应用自有目录，**原文件目录只读**。
+安装包面向 Windows 10 / 11（x64），自带本地核心，无需另装 Python 或数据库。默认安装到 `C:\Program Files\SourceLoom\`；数据目录默认是安装目录下的 `data`，可以在「设置」中修改。覆盖安装会保留数据，卸载不会删除数据目录。
 
-**数据库连接**：默认由核心自动启动内嵌 pg0（数据目录 `C:\ProgramData\ShiyuanPG`，必须是纯 ASCII 路径；端口 `55432`，仅监听 127.0.0.1），连接串写入数据目录的 `pg0-uri`；如需改用外部 PostgreSQL，设置 `SHIYUAN_DATABASE_URL` 即可（设置后不再启动 pg0）。首次启动自动建表。
+## MCP 接入
 
-**文件目录解析优先级：**
+拾源内置一个只读的 MCP 服务，Agent 可以通过它检索资料、读取证据与查询表格。它与桌面端读取同一个数据库，不扫描、不解析，也不修改任何文件。
 
-1. `SHIYUAN_HOME` 环境变量（最高优先级，适合把副本放到另一块盘）
-2. 设置页保存的数据位置指针：`%LOCALAPPDATA%\ShiyuanData\data-location.txt`
-3. 安装版：`<安装目录>\data\`；该目录不可写时自动回退 `%LOCALAPPDATA%\ShiyuanData\`
-4. 源码运行：`%LOCALAPPDATA%\ShiyuanData\`
-
-| 位置 | 内容 |
-| --- | --- |
-| 内嵌 PostgreSQL (pg0) | 文件资产、正文分块与 `tsvector`、向量、文档家族、项目关系、入库记录与全部设置（数据目录 `C:\ProgramData\ShiyuanPG`，运行记录 `pg0-uri`） |
-| `api-token` | 本机进程级访问令牌（核心每次启动重写，桌面端与 MCP 都读这里） |
-| `core.log` | 核心运行日志 |
-| `inbox\` | 收件箱里的文件副本 |
-| `libraries\<id>\` | 各知识库保存的文件副本 |
-| `evals\` | 本地评测集（放进去才会用到） |
-
-> **备份 / 迁移**：数据库用 `pg_dump` / `pg_restore`；`inbox\`、`libraries\` 与 `api-token` 可直接复制。
-> **命名与兼容**：英文名是 SourceLoom，但为不破坏已有命令行与 MCP 配置，内部仍沿用 `shiyuan`：核心 `shiyuan-core.exe`、MCP 服务名 `shiyuan-mcp`（源码数据目录仍叫 `ShiyuanData`）。
-
-## 源码运行
-
-前置：Windows 10/11、Node 20+、Python 3.10+、Rust 1.80+（仅桌面壳需要）。核心自带内嵌 PostgreSQL（pg0），无需另装数据库。
+源码运行时，在 `core` 目录执行：
 
 ```powershell
-# 1. 本地核心（默认 http://127.0.0.1:8737）
-cd core
-python -m pip install -r requirements.txt
-# 如需连接外部 PostgreSQL，取消下一行并填入连接串（否则自动启动内嵌 pg0）
-# $env:SHIYUAN_DATABASE_URL = "postgresql://postgres:<密码>@127.0.0.1:5432/shiyuan"
-python -m shiyuan
-
-# 2. 另开终端启动桌面端
-cd ..\desktop
-npm install
-npm run tauri dev
+python -m shiyuan.mcp_server --print-config   # 打印客户端配置
 ```
-
-只看界面可用浏览器模式：`cd desktop; npm run dev` 后打开 http://localhost:1420
-（浏览器无法调用系统目录选择框，会退化为手动输入路径）。
-
-常用环境变量：
-
-| 变量 | 默认 | 作用 |
-| --- | --- | --- |
-| `SHIYUAN_DATABASE_URL` | 空（使用内嵌 pg0） | 外部 PostgreSQL 连接串；设置后不再启动 pg0（也可用 `DATABASE_URL`） |
-| `SHIYUAN_PG0_HOME` | `%PROGRAMDATA%\ShiyuanPG` | 内嵌 pg0 的数据/安装目录；必须是纯 ASCII 路径 |
-| `SHIYUAN_PG_PORT` | `55432` | 内嵌 pg0 的监听端口（仅 127.0.0.1） |
-| `SHIYUAN_DATABASE_SCHEMA` | 空（公共 schema） | 测试用：把连接限定到独立 schema |
-| `SHIYUAN_HOME` | 安装目录 `data\`（源码为 `%LOCALAPPDATA%\ShiyuanData`） | 收件箱/知识库副本、令牌与日志位置（数据库在内嵌 pg0） |
-| `SHIYUAN_WATCH` | `1` | 设为 `0` 关闭实时监听，只保留手动扫描 |
-| `SHIYUAN_RECONCILE_SECONDS` | `600` | 周期对账间隔（最小 30 秒） |
-| `SHIYUAN_ORIGIN_POLL_SECONDS` | `600` | 来源文件更新检测间隔（最小 60 秒，`0` 关闭；关掉 `SHIYUAN_WATCH` 时也不启动） |
-| `SHIYUAN_TRANSLATION_INDEX_URL` | Argos 官方索引 | 翻译模型索引地址；离线环境可指向内网镜像 |
-| `SHIYUAN_TRANSLATION_PACKAGE_ZH_EN` | 空 | 直接指定中→英模型包（`.argosmodel`）的下载地址 |
-| `SHIYUAN_TRANSLATION_PACKAGE_EN_ZH` | 空 | 直接指定英→中模型包的下载地址 |
-| `SHIYUAN_DAILY_PARSE_BUDGET` | `500` | 每日正文解析文件数上限，`0` 为不限 |
-| `SHIYUAN_DAILY_OCR_BUDGET` | `200` | 每日 OCR 文件数上限，`0` 为不限 |
-| `SHIYUAN_KNOWLEDGE_TIMEOUT` | `60` | 知识抽取/编译单次模型调用超时秒数 |
-
-## 外部 Agent 接入（MCP）
-
-```powershell
-cd core
-python -m shiyuan.mcp_server                 # stdio 模式
-python -m shiyuan.mcp_server --print-config  # 打印客户端配置
-```
-
-安装版核心以 onedir 随包分发，位于安装目录的 `binaries\shiyuan-core\` 下：
 
 ```json
 {
   "mcpServers": {
     "shiyuan": {
-      "command": "C:\\Users\\<你>\\AppData\\Local\\SourceLoom\\binaries\\shiyuan-core\\shiyuan-core.exe",
-      "args": ["--mcp"]
+      "command": "python",
+      "args": ["-m", "shiyuan.mcp_server"],
+      "cwd": "<仓库路径>\\core",
+      "env": { "SHIYUAN_HOME": "<数据目录>" }
     }
   }
 }
 ```
 
-> 项目页的「外部接口」会按实际安装位置生成配置，并可直接测试连通性。
+实际输出中的 `command` 是你本机的 Python 路径。
+
+安装版的核心位于安装目录下的 `binaries\shiyuan-core\shiyuan-core.exe`，参数为 `--mcp`。项目页的「外部接口」会按实际安装位置生成配置，并可直接测试连通性。
 
 | 分类 | 工具 |
 | --- | --- |
+| 检索与证据 | `search_knowledge` · `search_assets` · `collect_evidence` · `get_evidence` |
+| 知识包 | `get_knowledge_pack` · `submit_knowledge_candidate`（默认关闭，只写入待审池） |
+| 文档与章节 | `get_document_text` · `list_sections` · `get_section` |
+| 主题与实体 | `list_topics` · `get_topic` · `search_entities` · `get_entity` |
+| 表格 | `query_table` · `intersect_tables` |
+| 家族与版本 | `get_document_family` · `list_document_families` · `compare_versions` · `get_related_documents` |
 | 项目 | `list_projects` · `get_project` |
-| 检索与证据 | `search_assets` · `search_knowledge` · `collect_evidence` · `get_evidence` |
-| 知识包 | `get_knowledge_pack` · `submit_knowledge_candidate`（默认关闭，只进待审池） |
-| 文档与版本 | `get_document_text` · `get_document_family` · `list_document_families` · `get_related_documents` · `compare_versions` |
-| 表格 | `query_table` |
-| 状态 | `get_source_status` · `list_sources` · `knowledge_stats` |
+| 状态 | `list_sources` · `get_source_status` · `knowledge_stats` |
 | 资源 | `shiyuan://sources` · `shiyuan://stats` |
 
-使用约定（也写进了 MCP `instructions`）：
+使用约定：
 
-- 令牌绑定项目：普通项目固定 `expanded`，不能切到全局；传入其他 `project_id` 会报错。
-- `weak=true` 只是弱线索；`match=name` 只说明文件名/路径命中，事实问题要读正文。
-- `is_latest_version=null` 表示该文件没有版本标签（普通副本），不能描述成“最新版本”。
-- 知识包的 `facts` 与 `evidence` 分离；引用时保留 `atom_id` 与 `chunk_id`，空 `conflicts` 只表示“未检测到”。
-- 默认只读；`SHIYUAN_MCP_ALLOW_WRITE=1` 才开放候选知识提交，且只能进入 `pending_review`。
-- 工具档位：`SHIYUAN_MCP_TOOLSET=essential` 只暴露检索、证据、表格与知识包 5 个常用工具。
+- 令牌绑定单个项目，传入其他项目的 ID 会直接报错。
+- `weak=true` 只是弱线索；`match=name` 只说明文件名或路径命中，回答事实问题前应读取正文。
+- `is_latest_version` 为 `null` 表示文件没有版本标签，不能称作「最新版本」。
+- 知识包中的事实与证据相互独立，引用时请保留 `atom_id` 与 `chunk_id`；`conflicts` 为空只表示未检测到冲突。
+- 服务默认只读。设置 `SHIYUAN_MCP_ALLOW_WRITE=1` 才开放 `submit_knowledge_candidate`，且提交只进入待审池。
 
-## 本机安全边界
+## 从源码运行
 
-- **API 令牌**：核心启动生成进程级令牌写入 `api-token`，除 OPTIONS 预检外所有 `/api/*` 需携带。
-- **CORS**：只允许 `localhost:1420` 与 Tauri 来源。
-- **密钥加密**：知识增强 / Embedding 的 Key 用 Windows DPAPI 加密（`dpapi:v1:`）写入 PostgreSQL，旧明文自动迁移。
-- **外部连接**：每个 Agent 独立令牌（`syext_`），绑定一个项目、可单独撤销；HTTP 令牌只放行只读接口，不开放任何写接口。
-- `SHIYUAN_API_AUTH=0` 仅用于测试排障，不要长期关闭。
-
-<details>
-<summary><b>打包安装包（PyInstaller sidecar + Tauri NSIS，点击展开）</b></summary>
+前置条件：Windows 10 / 11、Python 3.10 及以上、Node.js 20 及以上。只有构建桌面壳时才需要 Rust 工具链。数据库使用随核心启动的内嵌 PostgreSQL，无需单独安装。
 
 ```powershell
-# 1. 生成核心目录（onedir；需 pip install pyinstaller）
-cd core
-$root = Split-Path (Get-Location) -Parent
-$env:TMP = Join-Path $root ".tmp\tmp"
-$env:TEMP = $env:TMP
-$env:PYINSTALLER_CONFIG_DIR = Join-Path $root ".tmp\pyinstaller"
-New-Item -ItemType Directory -Path $env:TMP, $env:PYINSTALLER_CONFIG_DIR -Force | Out-Null
-python -m PyInstaller shiyuan-core.spec --noconfirm
-# 目标目录必须整体替换，直接 Copy-Item 到已存在目录会多套一层 shiyuan-core\
-if (Test-Path ..\desktop\src-tauri\binaries\shiyuan-core) {
-  Remove-Item -Recurse -Force ..\desktop\src-tauri\binaries\shiyuan-core
-}
-Copy-Item .\dist\shiyuan-core ..\desktop\src-tauri\binaries\shiyuan-core -Recurse -Force
+git clone https://github.com/JunyangLian/SourceLoom.git
+cd SourceLoom
 
-# 2. 构建 NSIS 安装包（建议把 CARGO_TARGET_DIR 指到纯 ASCII 路径）
-$env:CARGO_TARGET_DIR="D:\cargo-target"
+# 1. 启动本地核心（http://127.0.0.1:8737）
+cd core
+python -m pip install -r requirements.txt
+python -m shiyuan
+
+# 2. 另开一个终端，启动桌面端
+cd ..\desktop
+npm install
+npm run tauri dev
+```
+
+只想在浏览器里查看界面时，保持核心运行，执行 `npm run dev` 并打开 http://localhost:1420 。系统目录选择等依赖 Tauri 的能力在浏览器中不可用。
+
+如果仓库路径包含中文等非 ASCII 字符，MinGW 工具链在链接时可能报 `cannot find ... .rlib`。把 `CARGO_TARGET_DIR` 指向一个纯 ASCII 路径即可：
+
+```powershell
+$env:CARGO_TARGET_DIR = "D:\cargo-target"
+```
+
+<details>
+<summary><b>常用环境变量</b></summary>
+
+| 变量 | 默认值 | 作用 |
+| --- | --- | --- |
+| `SHIYUAN_HOME` | 安装目录 `data\`，源码运行时为 `%LOCALAPPDATA%\ShiyuanData` | 文件副本、令牌、模型与缓存的位置；优先级高于设置页保存的位置 |
+| `SHIYUAN_DATABASE_URL` | 空，使用内嵌 PostgreSQL | 改用外部 PostgreSQL，设置后不再启动内嵌实例（也可用 `DATABASE_URL`） |
+| `SHIYUAN_PG0_HOME` / `SHIYUAN_PG_PORT` | `%PROGRAMDATA%\ShiyuanPG` / `55432` | 内嵌 PostgreSQL 的数据目录与端口；目录必须是纯 ASCII 路径，端口只监听 127.0.0.1 |
+| `SHIYUAN_HOST` / `SHIYUAN_PORT` | `127.0.0.1` / `8737` | 核心 HTTP 服务的监听地址 |
+| `SHIYUAN_API_AUTH` | `1` | 设为 `0` 关闭令牌校验，仅用于本地排障 |
+| `SHIYUAN_WATCH` / `SHIYUAN_RECONCILE_SECONDS` | `1` / `600` | 是否实时监听文件变化，以及周期对账的间隔（秒） |
+| `SHIYUAN_ORIGIN_POLL_SECONDS` | `600` | 来源文件更新检测的间隔（秒），`0` 为关闭 |
+| `SHIYUAN_DAILY_PARSE_BUDGET` / `SHIYUAN_DAILY_OCR_BUDGET` / `SHIYUAN_DAILY_KNOWLEDGE_BUDGET` | `500` / `200` / `200` | 每日解析、OCR 与知识生成的额度，`0` 为不限 |
+| `SHIYUAN_MCP_TOOLSET` | `all` | 设为 `essential` 时只暴露 5 个常用工具 |
+| `SHIYUAN_MCP_ALLOW_WRITE` | 关闭 | 开放候选知识提交，只写入待审池 |
+| `SHIYUAN_TRANSLATION_INDEX_URL` | Argos 模型索引 | 翻译模型的下载地址，可指向内网镜像 |
+| `SHIYUAN_AGENT_MAX_SUB` / `SHIYUAN_AGENT_MAX_READS` / `SHIYUAN_AGENT_TIMEOUT` | `4` / `8` / `120` | 智能回答的子问题数上限、阅读片段数上限与超时（秒） |
+
+</details>
+
+<details>
+<summary><b>测试与打包</b></summary>
+
+```powershell
+cd core; python -m pytest -q -m "not libreoffice"   # LibreOffice 相关用例用 -m libreoffice 单独运行
+cd desktop; npm test                               # Vitest
+cd desktop; npm run build                          # 类型检查与前端构建
+```
+
+构建安装包分两步：先用 PyInstaller 生成 onedir 形式的核心，再用 Tauri 生成 NSIS 安装包。
+
+```powershell
+# 1. 核心
+cd core
+python -m pip install pyinstaller
+python -m PyInstaller shiyuan-core.spec --noconfirm
+# 把 dist\shiyuan-core 整个目录替换到 ..\desktop\src-tauri\binaries\shiyuan-core
+
+# 2. 安装包（建议把 CARGO_TARGET_DIR 指到纯 ASCII 路径）
 cd ..\desktop
 npm run tauri build
 ```
 
-产物：`D:\cargo-target\release\bundle\nsis\SourceLoom_<版本>_x64-setup.exe`。
-核心以 onedir 目录随安装包分发（`tauri.conf.json` 的 `bundle.resources`），Rust 外壳从资源目录拉起
-`binaries\shiyuan-core\shiyuan-core.exe`。`desktop/src-tauri/binaries/` 是构建产物，不入库。
-
-**Windows + MinGW 注意**：仓库路径含中文时 `ld.exe` 会按 GBK 解析 UTF-8 路径并报 `cannot find ... .rlib`，
-把 `CARGO_TARGET_DIR` 指到纯 ASCII 路径即可；`crate-type` 只保留 `rlib`（MinGW 链接 `cdylib` 会报错）。
+产物位于 `<CARGO_TARGET_DIR>\release\bundle\nsis\SourceLoom_<版本>_x64-setup.exe`。
 
 </details>
 
+## 数据、存储与安全
+
+拾源不修改你的原始文件。它自己的数据保存在两处：数据库与数据目录。
+
+- **数据库**：内嵌的 PostgreSQL 只监听 127.0.0.1，保存文件资产、正文分块与全文索引、向量、文档家族、项目关系和设置。也可以通过 `SHIYUAN_DATABASE_URL` 改用外部 PostgreSQL。
+- **数据目录**：按以下顺序确定：`SHIYUAN_HOME` 环境变量、设置页保存的位置、安装目录下的 `data\`、`%LOCALAPPDATA%\ShiyuanData`。
+
+| 位置 | 内容 |
+| --- | --- |
+| `%PROGRAMDATA%\ShiyuanPG` | 内嵌 PostgreSQL 的数据 |
+| `<数据目录>\inbox\`、`libraries\` | 收件箱与各知识库保存的文件副本 |
+| `<数据目录>\models\`、`cache\` | 翻译模型与版式译文缓存 |
+| `<数据目录>\api-token` | 本机访问令牌，核心每次启动时重新生成 |
+
+安全边界：
+
+- 除跨域预检外，所有 `/api/*` 请求都必须携带令牌。
+- 跨域来源只放行本地开发端口与 Tauri 窗口。
+- 模型密钥使用 Windows DPAPI 加密后入库。
+- 外部令牌绑定单个项目，只能调用只读接口，可以单独撤销。`local_only` 项目不签发外部令牌。
+- 监听地址改为非回环地址时，核心会强制开启令牌校验。
+
 ## 验证与基准
 
-```powershell
-cd core; python -m pytest -q -m "not libreoffice"   # LibreOffice 相关用例用 -m libreoffice 单独跑
-cd desktop; npm test                                 # Vitest + jsdom
-cd desktop; npm run build                            # tsc --noEmit + vite build
-cd desktop/src-tauri; cargo check                    # 先设置 CARGO_TARGET_DIR
-```
+| 项目 | 结果 | 条件 |
+| --- | --- | --- |
+| 检索基线 | R@1、R@5、MRR 均为 1.000 | 120 篇带唯一标记的合成文档，140 道题 |
+| 真实问句回归集 | Hit@1 0.574，Hit@10 0.877，MRR 0.675，P50 638 ms | 126 道题 |
+| 目录扫描 | 首次 2.12 s，约 943 个文件每秒；再次扫描 0.56 s | 2000 个文件 |
+| 真实资料库检索 | 中位延迟 1.93 s、1.97 s、2.33 s | 13,012 个资产、382,678 个分块；依次为项目主资料、加关联资料、全局 |
 
-- 检索基线（120 篇 / 140 题）：R@1 = 1.000、R@5 = 1.000、MRR = 1.000（合成唯一标记语料）。
-- 扫描基线：2000 个文件首次扫描约 2.1s（约 940 files/s），二次对账约 0.56s。
-- 真实库（13,012 资产 / 382,678 chunk）：Project / Expanded / Global 三档检索中位约 1.9 / 2.0 / 2.3 秒。
-- 三模式与知识飞轮评测见 [docs/benchmarks](docs/benchmarks)（未配置模型的组合标记为 untested）。
+合成语料上的满分只说明召回链路按设计工作，不代表真实问句的效果。各项数字的来源见 [BREAKPOINT.md](docs/BREAKPOINT.md)、[PHASE3_AUDIT.md](docs/audit/PHASE3_AUDIT.md) 与 [PROJECTS.md](docs/PROJECTS.md)；涉及模型的组合多数标记为 untested，记录在 [docs/benchmarks](docs/benchmarks)。
 
 ## 已知限制
 
-- **OCR 只保留行坐标**，不还原表格结构与版面，没有手写专项。
-- **不内置本地大模型**：Ollama 需自行安装；语义检索依赖外部 Embedding 服务，未使用 ANN。
-- **确定性知识只覆盖可抽取句式**：数值、定义、DOI、表头字段之外的结论仍需读原文；抽取不到就返回缺口。
-- **跨盘移动**识别为「新增 + 失联」，不做自动合并；网络盘 / SMB 监听可靠性主要依赖周期对账。
-- **新建 / 删除 / 改名文件夹**会触发整源重扫，大目录会明显变慢；短词（<3 字符）走 LIKE 扫描。
-- **不做表格汇总**：合计 / 平均 / 总额这类问题只定位表格与字段，不会真的计算。
-- **压缩包默认不解压**；纯文本超过 64MB 只采样前 8MB，PDF/PPTX 超过 64MB 跳过。
-- **全局项目是虚拟的**：不写成员表，不能在全局项目里单独排除文件；排除请在子项目里做。
-- **Local-only 目前只约束外部出口**：字段级脱敏与完整 Privacy Gateway 尚未实现。
-- **家族自动归并**：同一论文若前后版本标题与结构变化过大，可能被拆成两个家族，暂不支持手动合并。
+- **仅支持 Windows**：密钥加密、系统 OCR 与单实例控制都依赖 Windows 能力。
+- **OCR 只保留行坐标**，不还原表格结构与版面，没有针对手写体的识别。
+- **不内置生成模型**：智能回答、版式译文与语义检索需要 Ollama 或 OpenAI 兼容服务；向量检索尚未使用 ANN 索引。
+- **确定性知识只覆盖可抽取的内容**，例如数值、定义、DOI 与表头字段，其余结论仍需阅读原文。
+- **跨盘移动**会被识别为「新增」加「失联」；新建、删除或重命名文件夹会触发整个数据源重新扫描。
+- **`local_only` 目前只约束对外出口**，尚未提供字段级的数据分类与脱敏。
+- **家族归并依赖内容相似度**，改动过大的版本可能被拆成两个家族，暂不支持手动合并。
+
+## Roadmap
+
+以下方向尚未实现，顺序为当前建议：
+
+1. 隐私网关：数据分类、字段级脱敏与统一的出站检查。
+2. 检索可靠性：补充 100 到 200 道真实问句的标注，再决定是否引入 ANN、Reranker 或本地小模型。
+3. OCR：手写识别、表格结构与版面还原。
+4. 对话增强：更早轮次的记忆、引用跳转与对话导出。
+5. 打包：按需下载 OCR 组件，缩小安装体积与冷启动时间。
+
+## 参与开发
+
+问题和改进建议欢迎通过 [Issue](https://github.com/JunyangLian/SourceLoom/issues) 或 Pull Request 提出。
+
+| 想做的事 | 从哪里开始 |
+| --- | --- |
+| 支持新的文件格式 | `core/shiyuan/extractors.py` |
+| 调整检索与排序 | `core/shiyuan/search.py`、`core/shiyuan/retrieval.py` |
+| 新增 MCP 工具 | `core/shiyuan/mcp_server.py` |
+| 修改或新增界面 | `desktop/src/views/` |
+
+提交前请运行上文「测试与打包」中的测试命令。
 
 ## 文档
 
-- [docs/PRD.md](docs/PRD.md) — 产品需求与设计
-- [docs/PROJECTS.md](docs/PROJECTS.md) — 项目知识空间、范围检索、API / MCP 与迁移
-- [docs/INGESTION.md](docs/INGESTION.md) — 解析与 OCR 策略
-- [docs/BREAKPOINT.md](docs/BREAKPOINT.md) — 开发断点与已知问题
-- [docs/benchmarks/](docs/benchmarks) — 检索、三模式、Knowledge Pack、证据核验等评测
-- [docs/research/](docs/research) — 架构调研、迁移、存储与增量维护记录
-- [docs/V0_6_SUMMARY.md](docs/V0_6_SUMMARY.md) · [docs/V0_7_SUMMARY.md](docs/V0_7_SUMMARY.md) — 版本总结
-- [docs/EVAL_DEEP_20261206.md](docs/EVAL_DEEP_20261206.md) · [docs/EVAL_ACCEPTANCE_20261206.md](docs/EVAL_ACCEPTANCE_20261206.md) — 评测与验收
+- [PRD.md](docs/PRD.md)：产品需求与设计
+- [INGESTION.md](docs/INGESTION.md)：解析与维护策略
+- [PROJECTS.md](docs/PROJECTS.md)：项目知识空间与真实资料库实测
+- [BREAKPOINT.md](docs/BREAKPOINT.md)：开发进度、验证结果与已知问题
+- [benchmarks](docs/benchmarks)、[audit](docs/audit)、[research](docs/research)：评测记录、审计与调研笔记
+
+---
+
+<a id="en"></a>
+
+## What is SourceLoom
+
+SourceLoom (拾源) is a local-first personal knowledge workbench for the Windows desktop. Papers, reports, spreadsheets, emails and scans tend to be scattered across a hard drive. SourceLoom gathers them in one place and turns them into searchable text. When you ask a question, it returns the passages a given answer rests on, together with their location, rather than a summary you have no way to check.
+
+The name combines two ideas: **Source**, because every result traces back to its original file, and **Loom**, because the goal is to weave scattered material into one searchable mesh.
+
+It does not ask you to organise your files first, and it does not rewrite them into notes:
+
+- **Files are parsed as soon as they arrive**, before you decide anything.
+- **Only what you select enters the knowledge base**; everything else stays out of search results.
+- **Your originals are never touched**; SourceLoom keeps its own copies.
+- **Nothing leaves the machine by default**. Parsing, indexing and search run locally, and model assistance is opt-in.
+
+It is not a file-sync service, a note-taking app or a chatbot. It does not aim to be a Markdown editor, a team workspace or a multi-tenant service.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Collect<br/>drop on the sprite · watch a folder"] --> B["Keep a copy<br/>parse text · OCR when needed"]
+    B --> C{"Add to a library"}
+    C -->|Yes| D["Chunk · full-text index<br/>group versions · optional vectors"]
+    D --> E["Search · agentic answers · knowledge packs"]
+    E --> F["Desktop app"]
+    E --> G["MCP / read-only external API"]
+    C -->|No| H["Parsed only<br/>excluded from search"]
+```
+
+Collecting and filing are kept apart so that you can gather material without deciding up front what matters, while keeping unrelated files out of the index and out of search results.
+
+## Capabilities
+
+### Collecting and filing
+
+- **Desktop sprite**: a transparent, always-on-top floating window. Drop files onto it, or paste text, images and files from the clipboard.
+- **Recent-capture panel and pinned previews**: review what you collected recently; preview windows stay on screen and resize with their content.
+- **Watched folders**: local directories are monitored read-only, so additions, edits and renames are picked up. Originals are never moved or renamed.
+- **Parse on arrival**: text is extracted as soon as a file reaches the inbox, with OCR for scans and images when needed.
+- **File only what you choose**: only files added to a library take part in search, projects and external interfaces.
+- **Ingest records**: every import leaves a record, and files that failed to parse can be retried in place.
+
+### Parsing and OCR
+
+- **An explicit list of formats**: plain text and source code, Markdown, CSV / TSV, JSON / YAML and other config files, HTML, PDF text layers, DOCX, PPTX, XLSX / XLSM (formulas included), legacy Office and OpenDocument formats (through LibreOffice), EML / MSG / MBOX mail, and DXF.
+- **No format guessing**: any extension outside the list is registered only, meaning its name, path and size are recorded and nothing is parsed. Archives are registered only by default.
+- **Size limits**: 64 MB per file; oversized plain-text files are read up to their first 8 MB.
+- **Two OCR engines**: PP-OCRv6 small, bundled and offline, is the default; Windows OCR is an alternative. Results keep page numbers and line coordinates.
+- **Tables keep their structure**: tables in DOCX, PPTX and XLSX are rendered as GitHub-flavoured Markdown tables.
+- **Per-type policies**: in each source, file types can be set to deep parsing, standard parsing, register only or excluded.
+
+### Search and evidence
+
+- **Three-way recall**: folder path, file name and body text. Body search uses a PostgreSQL full-text index with jieba segmentation for Chinese, and falls back to substring matching for short terms.
+- **Query understanding**: question words and filler are stripped, Chinese 2/3-grams and built-in synonyms are expanded, and a question that names a data source is restricted to that source.
+- **Evidence selection**: within a budget of items and characters, coverage across documents and versions comes first, and passages that largely duplicate an already selected one are skipped. Every piece of evidence can be checked against the original file.
+- **Knowledge Pack**: a single response with facts, source statements, evidence, related entities, topics and documents, plus conflicts and missing evidence. Fields that are not implemented return empty arrays instead of invented content.
+- **Deterministic knowledge engine**: numbers, definitions, DOIs and table header fields are extracted from the text and enabled only after verbatim verification against the source. Anything a model or an agent submits goes to a review queue.
+- **Optional semantic search**: once an OpenAI-compatible or Ollama embedding service is configured, vector results are fused with keyword results. It is off by default.
+
+### Agentic answers
+
+For complex questions, agentic answers rewrite the follow-up question, split it into one to four sub-questions, search and read passages for each, and then have a model compose an answer with numbered citations. Invalid citations are removed. Without a configured model, the feature falls back to a retrieval summary plus a knowledge pack.
+
+### Layout-preserving translation
+
+For PDFs and images, SourceLoom can produce a translated copy that keeps the original layout: translatable text blocks are detected, erased and replaced with translations in place, while headings, references and URLs are left as they are. This feature requires a generative model.
+
+### Document families and versions
+
+- Multiple versions of the same document are grouped into a family. Content is deduplicated by paragraph, and passages unique to a version are kept.
+- Version labels can be ordered, for example `终稿 10 > 终稿 9 > v1.2 > 修订 > 初稿 > 副本` (final with sequence number, final, numbered version, revision, draft, copy). A file without a version label is never reported as the latest version.
+- Version differences are shown in four groups: shared, added, removed and modified passages.
+- **Source updates**: the original path is recorded when a copy is filed. If the source file changes later, the library shows a notice, and you can adopt the new version, keep both or stay on the old one.
+- **Near-duplicates**: similar files are reviewed per library. When you choose to keep a single copy, only the copy stored by SourceLoom is removed.
+
+### Local translation
+
+Chinese-to-English and English-to-Chinese translation runs on your machine. It uses CTranslate2 with OPUS-MT models (CPU, offline) by default, downloading models to the data directory on demand, and can switch to a generative model once one is configured. Code blocks, URLs, table structure and placeholders are preserved.
+
+### Project knowledge spaces
+
+- A project is a logical workspace. It can combine several folders, material from other projects and individual files, and the files stay where they are.
+- Within a project, each item is primary material, related material or excluded material. A file can belong to any number of projects without being parsed or indexed twice.
+- Search runs at three scopes: the project's primary material, primary plus related material, and everything.
+- Privacy policy: `external_allowed` permits external read access. `local_only` disables MCP and external tokens and prevents external models from being called.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph DESKTOP["Desktop · Tauri 2 + React"]
+        MAIN["Main window<br/>search · libraries · inbox · translation · settings"]
+        SPRITE["Sprite · recent captures · pinned previews"]
+    end
+
+    subgraph CORE["Local core · Python + FastAPI · 127.0.0.1:8737"]
+        API["HTTP API<br/>token check"]
+        INGEST["Scan · parse · OCR"]
+        RETRIEVE["Search · evidence selection · knowledge packs"]
+        FEATURE["Agentic answers · layout translation · local translation"]
+    end
+
+    PG[("Embedded PostgreSQL<br/>assets · chunks · full-text index · project relations")]
+    FILES[("Data directory<br/>file copies · models · caches")]
+    MCP["MCP server<br/>separate process · stdio"]
+    MODELS["Optional models<br/>Ollama · OpenAI-compatible API · embeddings"]
+
+    MAIN -->|"HTTP + bearer token"| API
+    SPRITE -->|"HTTP + bearer token"| API
+    API --> INGEST
+    API --> RETRIEVE
+    API --> FEATURE
+    INGEST --> PG
+    INGEST --> FILES
+    RETRIEVE --> PG
+    MCP --> PG
+    FEATURE -.->|"called only when enabled"| MODELS
+```
+
+```text
+core/
+  shiyuan/            Local core: HTTP API, scanning and parsing, OCR, search,
+                      knowledge packs, agentic answers, translation, MCP
+  tests/              pytest suite
+  benchmarks/         retrieval, scanning and other benchmark scripts
+  shiyuan-core.spec   PyInstaller spec for the bundled core (onedir)
+desktop/
+  src/                React UI: search, libraries, inbox, translation, sprite, settings
+  src-tauri/          Tauri 2 shell (Rust): windows, OS integration, core lifecycle
+docs/                 product design, parsing policy, project spaces, evaluations
+```
+
+A few decisions shape the whole system:
+
+- **Layered processing.** A folder is first inventoried and its metadata registered, then text is parsed, and only then are pages that need it sent through OCR. Each layer can be rerun on its own, and a deliberate skip is never presented as a backlog.
+- **Recall is kept apart from knowledge.** Search passages exist to surface candidates. Evidence is selected within a budget and keeps its provenance, while the deterministic knowledge engine produces verified knowledge atoms. The two are linked to the same passages through `chunk_id`, and model output never becomes fact directly.
+- **Content is processed once.** The project layer stores relations only and copies nothing; document families group versions. A paper that belongs to ten projects still has one set of chunks and one index entry.
+- **Models are an optional layer.** With no model configured, parsing, search, evidence and the knowledge engine all work on their own.
+
+## Quick start
+
+1. **Install.** Download `SourceLoom_<version>_x64-setup.exe` from [Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) and run it.
+2. **Collect.** Drop files onto the desktop sprite, or add a folder to watch from the Libraries page.
+3. **File.** In the Inbox, select the files you want, choose a library and click Add to library.
+4. **Search.** Ask a question in natural language on the Search page, then expand a result to read the passage and where it came from.
+5. **Connect an agent.** Create a read-only token under a project's external interface and paste the generated MCP configuration into your agent client.
+
+The installer targets Windows 10 and 11 (x64) and bundles the local core, so neither Python nor a database needs to be installed separately. It installs to `C:\Program Files\SourceLoom\` by default, and keeps its data in a `data` folder inside the installation directory, which can be changed in Settings. Upgrading keeps your data, and uninstalling does not delete the data directory.
+
+## MCP access
+
+SourceLoom ships a read-only MCP server that lets an agent search your material, read evidence and query tables. It reads the same database as the desktop app. It does not scan, parse or modify any file.
+
+When running from source, print the client configuration from the `core` directory:
+
+```powershell
+python -m shiyuan.mcp_server --print-config
+```
+
+```json
+{
+  "mcpServers": {
+    "shiyuan": {
+      "command": "python",
+      "args": ["-m", "shiyuan.mcp_server"],
+      "cwd": "<path to the repository>\\core",
+      "env": { "SHIYUAN_HOME": "<data directory>" }
+    }
+  }
+}
+```
+
+In the actual output, `command` is the path to Python on your machine.
+
+For an installed copy, the core lives at `binaries\shiyuan-core\shiyuan-core.exe` inside the installation directory and takes the `--mcp` argument. The external interface page of a project generates the configuration for the actual install location and can test the connection.
+
+| Area | Tools |
+| --- | --- |
+| Search and evidence | `search_knowledge` · `search_assets` · `collect_evidence` · `get_evidence` |
+| Knowledge packs | `get_knowledge_pack` · `submit_knowledge_candidate` (off by default, writes to the review queue only) |
+| Documents and sections | `get_document_text` · `list_sections` · `get_section` |
+| Topics and entities | `list_topics` · `get_topic` · `search_entities` · `get_entity` |
+| Tables | `query_table` · `intersect_tables` |
+| Families and versions | `get_document_family` · `list_document_families` · `compare_versions` · `get_related_documents` |
+| Projects | `list_projects` · `get_project` |
+| Status | `list_sources` · `get_source_status` · `knowledge_stats` |
+| Resources | `shiyuan://sources` · `shiyuan://stats` |
+
+Conventions to keep in mind:
+
+- A token is bound to one project. Passing a different project ID returns an error.
+- `weak=true` marks a weak lead, and `match=name` means only the file name or path matched. Read the document text before answering a factual question.
+- An `is_latest_version` of `null` means the file carries no version label and must not be described as the latest version.
+- Facts and evidence in a knowledge pack are separate. Keep the `atom_id` and `chunk_id` when citing, and remember that an empty `conflicts` list only means no conflict was detected.
+- The server is read-only by default. Setting `SHIYUAN_MCP_ALLOW_WRITE=1` enables `submit_knowledge_candidate`, which still writes to the review queue only.
+
+## Running from source
+
+You need Windows 10 or 11, Python 3.10 or later and Node.js 20 or later. A Rust toolchain is only required to build the desktop shell. The database is an embedded PostgreSQL instance started by the core, so there is nothing to install separately.
+
+```powershell
+git clone https://github.com/JunyangLian/SourceLoom.git
+cd SourceLoom
+
+# 1. Start the local core (http://127.0.0.1:8737)
+cd core
+python -m pip install -r requirements.txt
+python -m shiyuan
+
+# 2. In a second terminal, start the desktop app
+cd ..\desktop
+npm install
+npm run tauri dev
+```
+
+To view the interface in a browser instead, keep the core running, run `npm run dev` and open http://localhost:1420 . Features that rely on Tauri, such as the native folder picker, are unavailable there.
+
+If the repository path contains characters outside ASCII, such as Chinese, the MinGW toolchain may fail to link with `cannot find ... .rlib`. Point `CARGO_TARGET_DIR` at an ASCII-only path:
+
+```powershell
+$env:CARGO_TARGET_DIR = "D:\cargo-target"
+```
+
+<details>
+<summary><b>Environment variables</b></summary>
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SHIYUAN_HOME` | `data\` in the installation directory, or `%LOCALAPPDATA%\ShiyuanData` from source | Location of file copies, tokens, models and caches; takes precedence over the location saved in Settings |
+| `SHIYUAN_DATABASE_URL` | Empty, meaning the embedded PostgreSQL | Switch to an external PostgreSQL server; the embedded instance is no longer started (`DATABASE_URL` also works) |
+| `SHIYUAN_PG0_HOME` / `SHIYUAN_PG_PORT` | `%PROGRAMDATA%\ShiyuanPG` / `55432` | Data directory and port of the embedded PostgreSQL. The path must be ASCII-only, and the port listens on 127.0.0.1 only |
+| `SHIYUAN_HOST` / `SHIYUAN_PORT` | `127.0.0.1` / `8737` | Listen address of the core HTTP server |
+| `SHIYUAN_API_AUTH` | `1` | Set to `0` to disable token checks, for local debugging only |
+| `SHIYUAN_WATCH` / `SHIYUAN_RECONCILE_SECONDS` | `1` / `600` | Whether file changes are watched live, and the interval in seconds between reconciliation passes |
+| `SHIYUAN_ORIGIN_POLL_SECONDS` | `600` | Interval in seconds for checking source files for updates; `0` disables it |
+| `SHIYUAN_DAILY_PARSE_BUDGET` / `SHIYUAN_DAILY_OCR_BUDGET` / `SHIYUAN_DAILY_KNOWLEDGE_BUDGET` | `500` / `200` / `200` | Daily limits for parsing, OCR and knowledge generation; `0` means unlimited |
+| `SHIYUAN_MCP_TOOLSET` | `all` | Set to `essential` to expose only the five most common tools |
+| `SHIYUAN_MCP_ALLOW_WRITE` | Off | Enable candidate knowledge submission, which writes to the review queue only |
+| `SHIYUAN_TRANSLATION_INDEX_URL` | Argos model index | Download location of the translation models; can point to an internal mirror |
+| `SHIYUAN_AGENT_MAX_SUB` / `SHIYUAN_AGENT_MAX_READS` / `SHIYUAN_AGENT_TIMEOUT` | `4` / `8` / `120` | Limits for agentic answers: sub-questions, passages read, and timeout in seconds |
+
+</details>
+
+<details>
+<summary><b>Tests and packaging</b></summary>
+
+```powershell
+cd core; python -m pytest -q -m "not libreoffice"   # Run LibreOffice cases separately with -m libreoffice
+cd desktop; npm test                               # Vitest
+cd desktop; npm run build                          # Type check and frontend build
+```
+
+Building the installer takes two steps: build the onedir core with PyInstaller, then build the NSIS installer with Tauri.
+
+```powershell
+# 1. Core
+cd core
+python -m pip install pyinstaller
+python -m PyInstaller shiyuan-core.spec --noconfirm
+# Replace ..\desktop\src-tauri\binaries\shiyuan-core with the whole dist\shiyuan-core directory
+
+# 2. Installer (an ASCII-only CARGO_TARGET_DIR is recommended)
+cd ..\desktop
+npm run tauri build
+```
+
+The installer is written to `<CARGO_TARGET_DIR>\release\bundle\nsis\SourceLoom_<version>_x64-setup.exe`.
+
+</details>
+
+## Data, storage and security
+
+SourceLoom never modifies your original files. Its own data lives in two places: the database and the data directory.
+
+- **Database**: an embedded PostgreSQL instance that listens on 127.0.0.1 only. It holds file assets, text chunks and the full-text index, vectors, document families, project relations and settings. `SHIYUAN_DATABASE_URL` switches to an external PostgreSQL server.
+- **Data directory**: resolved in this order: the `SHIYUAN_HOME` environment variable, the location saved in Settings, `data\` inside the installation directory, then `%LOCALAPPDATA%\ShiyuanData`.
+
+| Location | Contents |
+| --- | --- |
+| `%PROGRAMDATA%\ShiyuanPG` | Data of the embedded PostgreSQL instance |
+| `<data directory>\inbox\`, `libraries\` | File copies kept for the inbox and for each library |
+| `<data directory>\models\`, `cache\` | Translation models and layout-translation cache |
+| `<data directory>\api-token` | Local access token, regenerated each time the core starts |
+
+Security boundaries:
+
+- Every `/api/*` request must carry a token, with the single exception of cross-origin preflights.
+- Cross-origin access is limited to the local development port and the Tauri windows.
+- Model keys are encrypted with Windows DPAPI before they are stored.
+- External tokens are bound to a single project, can call read-only endpoints only, and can be revoked individually. Projects marked `local_only` are never issued an external token.
+- If the core is made to listen on an address other than the loopback interface, token checks are enforced.
+
+## Verification and benchmarks
+
+| Item | Result | Conditions |
+| --- | --- | --- |
+| Retrieval baseline | R@1, R@5 and MRR all 1.000 | 120 synthetic documents with unique markers, 140 questions |
+| Real-question regression set | Hit@1 0.574, Hit@10 0.877, MRR 0.675, P50 638 ms | 126 questions |
+| Directory scan | 2.12 s for the first pass, about 943 files per second; 0.56 s for a repeat scan | 2,000 files |
+| Search on a real library | Median latency 1.93 s, 1.97 s and 2.33 s | 13,012 assets and 382,678 chunks; project primary material, primary plus related material, then everything |
+
+A perfect score on synthetic data shows that the recall pipeline behaves as designed. It says little about real questions. The sources for each figure are [BREAKPOINT.md](docs/BREAKPOINT.md), [PHASE3_AUDIT.md](docs/audit/PHASE3_AUDIT.md) and [PROJECTS.md](docs/PROJECTS.md). Most combinations that involve a model are marked untested; the records are in [docs/benchmarks](docs/benchmarks).
+
+## Known limitations
+
+- **Windows only.** Key encryption, the Windows OCR engine and single-instance control all depend on Windows.
+- **OCR keeps line coordinates only.** It does not reconstruct table structure or page layout, and there is no dedicated handwriting recognition.
+- **No built-in generative model.** Agentic answers, layout-preserving translation and semantic search need Ollama or an OpenAI-compatible service, and vector search does not use an ANN index yet.
+- **Deterministic knowledge covers what can be extracted**, such as numbers, definitions, DOIs and table header fields. Other conclusions still require reading the source.
+- **Moving a file to another drive** is detected as one addition and one lost file. Creating, deleting or renaming a folder triggers a full rescan of that source.
+- **`local_only` currently governs external access only.** Field-level data classification and redaction are not available.
+- **Family grouping relies on content similarity.** A version that differs too much may end up in a separate family, and families cannot be merged by hand yet.
+
+## Roadmap
+
+None of the following is implemented yet. The order reflects current priorities:
+
+1. Privacy gateway: data classification, field-level redaction and a unified outbound check.
+2. Retrieval reliability: annotate 100 to 200 real questions, then decide whether to add ANN, a reranker or a small local model.
+3. OCR: handwriting, table structure and layout reconstruction.
+4. Conversation: memory of earlier turns, citation navigation and conversation export.
+5. Packaging: download OCR components on demand and reduce installer size and cold-start time.
+
+## Contributing
+
+Please report problems and suggest improvements through an [Issue](https://github.com/JunyangLian/SourceLoom/issues) or a Pull Request.
+
+| If you want to | Start at |
+| --- | --- |
+| Support another file format | `core/shiyuan/extractors.py` |
+| Change search or ranking | `core/shiyuan/search.py`, `core/shiyuan/retrieval.py` |
+| Add an MCP tool | `core/shiyuan/mcp_server.py` |
+| Change or add a screen | `desktop/src/views/` |
+
+Run the tests listed under Tests and packaging before you submit a change.
+
+## Documentation
+
+- [PRD.md](docs/PRD.md): product requirements and design
+- [INGESTION.md](docs/INGESTION.md): parsing and maintenance policy
+- [PROJECTS.md](docs/PROJECTS.md): project knowledge spaces and measurements on a real library
+- [BREAKPOINT.md](docs/BREAKPOINT.md): progress, verification results and known issues
+- [benchmarks](docs/benchmarks), [audit](docs/audit), [research](docs/research): evaluation records, audits and research notes
 
 <div align="center">
 

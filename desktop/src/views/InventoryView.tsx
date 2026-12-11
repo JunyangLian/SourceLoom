@@ -164,13 +164,7 @@ export default function InventoryView({
           </button>
           <div className="inventory-kicker">{selectionMode ? "盘点与入库" : "盘点与策略"}</div>
           <h2>{source.label}</h2>
-          <p className="sub">
-            {source.root_uri}
-            <br />
-            {selectionMode
-              ? "先轻量盘点目录，再逐文件勾选入库；未勾选的文件只保留发现记录，不解析正文。"
-              : "该数据源的轻量盘点结果。扫描策略只对本数据源生效，不影响其他数据源。"}
-          </p>
+          <p className="sub">{source.root_uri}</p>
         </div>
         <div className="chip-row">
           {data && !selectionMode && (

@@ -224,9 +224,6 @@ export default function SettingsView({ ready }: { ready: boolean }) {
         <div>
           <p className="eyebrow">解析 · 模型 · 索引</p>
           <h1>设置</h1>
-          <p className="sub">
-            OCR、生成模型、自动解析节奏与向量索引都在这里；所有内容默认在本机处理。
-          </p>
         </div>
       </header>
 
