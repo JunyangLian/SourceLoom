@@ -9,7 +9,7 @@
 ![Core](https://img.shields.io/badge/core-Python%203.10%2B-3776AB)
 ![Local-first](https://img.shields.io/badge/local--first-offline%20ready-2ea44f)
 
-[下载安装包](https://github.com/JunyangLian/SourceLoom/releases/latest) · [快速开始](#快速开始) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
+[下载安装包](https://github.com/JunyangLian/SourceLoom/releases/latest) · [快速开始](#快速开始) · [桌面小精灵](#桌面小精灵) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
 
 **[简体中文](#zh) | [English](#en)**
 
@@ -32,6 +32,23 @@
 
 它不是网盘、笔记软件或聊天机器人，也不做 Markdown 编辑器、团队协作与多租户服务。
 
+## 桌面小精灵
+
+<table>
+  <tr>
+    <td><img src="docs/assets/sprite-avatars.png" alt="小精灵的三种形象：小仓鼠、小猫和小狗" width="440" /></td>
+    <td><img src="docs/assets/sprite-menu.png" alt="小精灵的右键菜单：粘贴到收件箱、打开收件箱、设置、关闭全部贴屏、隐藏" width="196" /></td>
+  </tr>
+</table>
+
+小精灵是拾源的收集入口：一只待在桌面角落的透明小家伙，不占任务栏，也不打断你手头的事。
+
+- **拖进来就收下**：把文件拖到它身上，文件立即进入收件箱并开始解析，原件保持不动。
+- **剪贴板也能收**：复制的文字、截图或文件，在右键菜单里选「粘贴到收件箱」即可。
+- **点一下看最近收集**：会打开最近收集的面板，里面的内容可以贴在屏幕上预览。
+- **跟着屏幕走**：可以拖到任意位置；切换显示器或调整缩放后，它会自己回到可见区域。
+- **三种形象**：小仓鼠、小猫、小狗，在「小精灵」页切换后立即生效。
+
 ## 工作流程
 
 ```mermaid
@@ -51,8 +68,6 @@ flowchart LR
 
 ### 收集与入库
 
-- **桌面小精灵**：透明置顶的悬浮窗，把文件拖上去，或直接粘贴剪贴板里的文本、图片与文件。
-- **最近收集面板与贴屏预览**：集中查看最近收集的内容，预览窗口可以贴在屏幕上随缩放调整。
 - **授权文件夹**：只读监听本机目录，新增、修改、改名都会同步；不移动、不改名原件。
 - **拖入即解析**：文件进入收件箱后立即提取正文，扫描件与图片按需 OCR。
 - **勾选才入库**：只有加入知识库的文件才进入检索、项目与外部接口。
@@ -379,6 +394,23 @@ It does not ask you to organise your files first, and it does not rewrite them i
 
 It is not a file-sync service, a note-taking app or a chatbot. It does not aim to be a Markdown editor, a team workspace or a multi-tenant service.
 
+## Desktop sprite
+
+<table>
+  <tr>
+    <td><img src="docs/assets/sprite-avatars.png" alt="The three sprite characters: a hamster, a cat and a dog" width="440" /></td>
+    <td><img src="docs/assets/sprite-menu.png" alt="The sprite's context menu: paste to inbox, open inbox, settings, close all pinned previews, hide" width="196" /></td>
+  </tr>
+</table>
+
+The sprite is where collecting starts. It is a small transparent character that sits in a corner of your desktop. It takes no taskbar space and does not interrupt what you are doing.
+
+- **Drop and it is collected.** Drop a file onto the sprite and it goes straight to the inbox and is parsed, while the original stays untouched.
+- **Paste from the clipboard.** Copied text, screenshots and files can be collected through the Paste to inbox command in the context menu.
+- **Click for recent captures.** A panel lists what you collected recently, and its contents can be pinned to the screen for preview.
+- **It follows your screens.** Drag it wherever you like. After you switch monitors or change the display scale, it finds its way back into view.
+- **Three characters.** Choose between a hamster, a cat and a dog on the Sprite page. The change applies immediately.
+
 ## How it works
 
 ```mermaid
@@ -398,8 +430,6 @@ Collecting and filing are kept apart so that you can gather material without dec
 
 ### Collecting and filing
 
-- **Desktop sprite**: a transparent, always-on-top floating window. Drop files onto it, or paste text, images and files from the clipboard.
-- **Recent-capture panel and pinned previews**: review what you collected recently; preview windows stay on screen and resize with their content.
 - **Watched folders**: local directories are monitored read-only, so additions, edits and renames are picked up. Originals are never moved or renamed.
 - **Parse on arrival**: text is extracted as soon as a file reaches the inbox, with OCR for scans and images when needed.
 - **File only what you choose**: only files added to a library take part in search, projects and external interfaces.
