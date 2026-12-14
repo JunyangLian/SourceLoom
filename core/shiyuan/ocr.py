@@ -390,14 +390,130 @@ def _run_rapid(content) -> list[tuple[str, list, float]]:
     return items
 
 
-def order_rapid_items(items: list[tuple[str, list]]) -> list[tuple[str, list]]:
-    """把 RapidOCR 的行按阅读顺序排序。
+def _xy_cut_ocr_boxes(
+    boxes: list[tuple[float, float, float, float, float, float, str, list]],
+    *,
+    min_gutter: float,
+    line_tol: float,
+    depth: int = 0,
+) -> list[tuple[str, list]]:
+    """递归 XY-Cut 排序 OCR 文本框：先检测多行垂直栏间槽，无垂直槽时再按通栏/大空白带水平切分。"""
+    if len(boxes) <= 1 or depth >= 14:
+        return [(b[6], b[7]) for b in sorted(boxes, key=lambda b: (b[4], b[5]))]
 
-    RapidOCR 对倾斜长行可能拆成多段并按视觉位置返回；这里用所有行的平均角度
-    把坐标旋转到“水平”坐标系，再按 y'、x' 排序，避免右段排到左段前面。
-    """
+    x_min = min(b[0] for b in boxes)
+    x_max = max(b[2] for b in boxes)
+    span_w = max(x_max - x_min, 1.0)
+    heights = sorted(max(b[3] - b[1], 1.0) for b in boxes)
+    med_h = heights[len(heights) // 2]
+
+    # 1. 优先尝试垂直栏间槽切分（左右均需跨多行，避免把同行左右两段拆成两栏）
+    by_x = sorted(boxes, key=lambda b: (b[0], b[1]))
+    max_x1 = by_x[0][2]
+    best_x_split = -1
+    best_x_gap = -1.0
+    for i in range(1, len(by_x)):
+        gap = by_x[i][0] - max_x1
+        if gap >= min_gutter and gap > best_x_gap and i >= 2 and (len(by_x) - i) >= 2:
+            left_span = max(b[3] for b in by_x[:i]) - min(b[1] for b in by_x[:i])
+            right_span = max(b[3] for b in by_x[i:]) - min(b[1] for b in by_x[i:])
+            if left_span > med_h * 1.4 and right_span > med_h * 1.4:
+                best_x_gap = gap
+                best_x_split = i
+        if by_x[i][2] > max_x1:
+            max_x1 = by_x[i][2]
+    if best_x_split > 0:
+        return (
+            _xy_cut_ocr_boxes(by_x[:best_x_split], min_gutter=min_gutter, line_tol=line_tol, depth=depth + 1)
+            + _xy_cut_ocr_boxes(by_x[best_x_split:], min_gutter=min_gutter, line_tol=line_tol, depth=depth + 1)
+        )
+
+    # 2. 无垂直槽时尝试水平切分（优先切分通栏标题与下方多栏区域的边界）
+    by_y = sorted(boxes, key=lambda b: (b[1], b[0]))
+    max_y1 = by_y[0][3]
+    best_y_split = -1
+    best_y_score = -1.0
+    for i in range(1, len(by_y)):
+        gap = by_y[i][1] - max_y1
+        if gap >= -2.0:
+            prev_wide = any((b[2] - b[0]) > span_w * 0.55 for b in by_y[:i])
+            next_wide = any((b[2] - b[0]) > span_w * 0.55 for b in by_y[i:])
+            spans_boundary = prev_wide != next_wide
+            if spans_boundary or gap > med_h * 0.9:
+                score = gap + (1000.0 if spans_boundary else 0.0)
+                if score > best_y_score:
+                    best_y_score = score
+                    best_y_split = i
+        if by_y[i][3] > max_y1:
+            max_y1 = by_y[i][3]
+    if best_y_split > 0:
+        return (
+            _xy_cut_ocr_boxes(by_y[:best_y_split], min_gutter=min_gutter, line_tol=line_tol, depth=depth + 1)
+            + _xy_cut_ocr_boxes(by_y[best_y_split:], min_gutter=min_gutter, line_tol=line_tol, depth=depth + 1)
+        )
+
+    # 3. 原子栏内：按旋转后的基线聚类（同视觉行内按 x' 从左到右）
+    by_cy = sorted(boxes, key=lambda b: (b[4], b[5]))
+    grouped: list[list[tuple[float, float, float, float, float, float, str, list]]] = []
+    for item in by_cy:
+        if grouped:
+            mean_y = sum(entry[4] for entry in grouped[-1]) / len(grouped[-1])
+        if not grouped or abs(item[4] - mean_y) > line_tol:
+            grouped.append([item])
+        else:
+            grouped[-1].append(item)
+    ordered: list[tuple[str, list]] = []
+    for group in grouped:
+        group.sort(key=lambda item: item[5])
+        ordered.extend((entry[6], entry[7]) for entry in group)
+    return ordered
+
+
+def order_rapid_items(items: list[tuple[str, list]]) -> list[tuple[str, list]]:
+    """把 RapidOCR 的行按阅读顺序排序（支持竖排古籍、多栏/宽幅版面与倾斜行纠偏）。"""
     if not items:
         return []
+
+    # 1. 检测竖排文本页（如中文线装古籍：多数多字框高宽比 > 1.5），按右→左分列、列内上→下排序
+    multi_char = []
+    vertical_boxes = 0
+    widths = []
+    for text, poly in items:
+        xs = [p[0] for p in poly]
+        ys = [p[1] for p in poly]
+        bw = max(xs) - min(xs)
+        bh = max(ys) - min(ys)
+        if len(text.strip()) >= 2:
+            multi_char.append((bw, bh))
+            if bh > max(bw, 1.0) * 1.5:
+                vertical_boxes += 1
+        widths.append(bw)
+
+    if len(multi_char) >= 3 and (vertical_boxes / len(multi_char)) >= 0.6:
+        med_w = sorted(widths)[len(widths) // 2] if widths else 20.0
+        col_tol = max(12.0, med_w * 0.65)
+        decorated_v = []
+        for text, poly in items:
+            xs = [p[0] for p in poly]
+            ys = [p[1] for p in poly]
+            decorated_v.append((sum(xs) / len(xs), sum(ys) / len(ys), text, poly))
+        # 先按 x 从右到左聚列
+        decorated_v.sort(key=lambda it: -it[0])
+        cols: list[list[tuple[float, float, str, list]]] = []
+        for item in decorated_v:
+            if cols:
+                mean_x = sum(e[0] for e in cols[-1]) / len(cols[-1])
+            if not cols or abs(item[0] - mean_x) > col_tol:
+                cols.append([item])
+            else:
+                cols[-1].append(item)
+        ordered_v: list[tuple[str, list]] = []
+        for col in cols:
+            col.sort(key=lambda e: e[1])
+            ordered_v.extend((e[2], e[3]) for e in col)
+        return ordered_v
+
+    # 2. 横排页面：用所有水平行的平均角度纠偏到水平坐标系
     sum_dx = sum_dy = 0.0
     for _, poly in items:
         (x0, y0), (x1, y1) = poly[0], poly[1]
@@ -406,29 +522,23 @@ def order_rapid_items(items: list[tuple[str, list]]) -> list[tuple[str, list]]:
     theta = math.atan2(sum_dy, sum_dx) if (sum_dx or sum_dy) else 0.0
     sin_t, cos_t = math.sin(theta), math.cos(theta)
 
-    decorated = []
+    rot_boxes: list[tuple[float, float, float, float, float, float, str, list]] = []
+    heights: list[float] = []
     for text, poly in items:
-        cx = sum(point[0] for point in poly) / len(poly)
-        cy = sum(point[1] for point in poly) / len(poly)
-        x_rot = cx * cos_t + cy * sin_t
-        y_rot = -cx * sin_t + cy * cos_t
-        decorated.append((y_rot, x_rot, text, poly))
-    decorated.sort(key=lambda item: (item[0], item[1]))
+        rxs = [p[0] * cos_t + p[1] * sin_t for p in poly]
+        rys = [-p[0] * sin_t + p[1] * cos_t for p in poly]
+        rx0, rx1 = min(rxs), max(rxs)
+        ry0, ry1 = min(rys), max(rys)
+        cx = sum(rxs) / len(rxs)
+        cy = sum(rys) / len(rys)
+        heights.append(max(ry1 - ry0, 1.0))
+        rot_boxes.append((rx0, ry0, rx1, ry1, cy, cx, text, poly))
 
-    # 同一视觉行可能被拆成多段，y' 只差几个像素；先按基线聚类，再在行内按 x' 排序。
-    grouped: list[list[tuple[float, float, str, list]]] = []
-    for item in decorated:
-        if grouped:
-            mean_y = sum(entry[0] for entry in grouped[-1]) / len(grouped[-1])
-        if not grouped or abs(item[0] - mean_y) > 8.0:
-            grouped.append([item])
-        else:
-            grouped[-1].append(item)
-    ordered = []
-    for group in grouped:
-        group.sort(key=lambda item: item[1])
-        ordered.extend((text, poly) for _, _, text, poly in group)
-    return ordered
+    page_w = max(b[2] for b in rot_boxes) - min(b[0] for b in rot_boxes)
+    med_h = sorted(heights)[len(heights) // 2] if heights else 18.0
+    line_tol = max(8.0, min(18.0, med_h * 0.45))
+    min_gutter = max(24.0, page_w * 0.025)
+    return _xy_cut_ocr_boxes(rot_boxes, min_gutter=min_gutter, line_tol=line_tol)
 
 
 def _poly_bbox(poly: list) -> list[int]:

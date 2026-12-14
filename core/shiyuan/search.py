@@ -143,8 +143,40 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
         chunk_ids = [hit.chunk_id for hit in found]
         owners = sections.sections_for_chunks(conn, chunk_ids)
         contexts = sections.contexts_for(conn, chunk_ids)
+    max_extra_passages = 2
     for hit in found:
         if hit.location_id in hits:
+            existing = hits[hit.location_id]
+            extras = existing.setdefault("extra_passages", [])
+            if len(extras) >= max_extra_passages:
+                continue
+            # 跳过与已选片段重叠的近邻位置（同页且偏移差 <= 350 字符）
+            seen_locs = [(existing.get("page"), existing.get("char_start"))] + [
+                (p.get("page"), p.get("char_start")) for p in extras
+            ]
+            too_close = False
+            for sp, ss in seen_locs:
+                if sp == hit.page and (
+                    ss is None or hit.char_start is None
+                    or abs(int(hit.char_start) - int(ss)) <= 350
+                ):
+                    too_close = True
+                    break
+            if too_close:
+                continue
+            extras.append({
+                "chunk_id": hit.chunk_id,
+                "page": hit.page,
+                "sheet": hit.sheet,
+                "char_start": hit.char_start,
+                "char_end": hit.char_end,
+                "snippet": _snippet(hit.text, analysis["variants"]),
+                "range": _evidence_range({
+                    "page": hit.page,
+                    "char_start": hit.char_start,
+                    "char_end": hit.char_end,
+                }),
+            })
             continue
         owner = owners.get(hit.chunk_id) or {}
         title = owner.get("section_title") or ""
@@ -189,12 +221,13 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
             entry["text"] = (hit.text or "")[:600]
         hits[hit.location_id] = entry
     if trace is not None and trace.get("target"):
-        # 同一个 location（尤其整篇 PDF）只保留一个片段：目标片段可能已经在
-        # FTS 命中，却被同篇更"像"的片段顶掉。单独记录这个阶段，
-        # 否则会被误判成评分/聚合阶段丢失。
         trace["content_total"] = len(hits)
+        target_id = trace["target"]
         trace["in_content"] = any(
-            entry.get("chunk_id") == trace["target"] for entry in hits.values())
+            entry.get("chunk_id") == target_id
+            or any(p.get("chunk_id") == target_id for p in (entry.get("extra_passages") or []))
+            for entry in hits.values()
+        )
     return hits
 
 
@@ -257,6 +290,19 @@ def _to_item(row: sqlite3.Row, *, match: str, content: dict | None,
         "bbox": content.get("bbox") if content else None,
         "range": _evidence_range(content),
         "chunk_id": content.get("chunk_id") if content else None,
+        "passages": (
+            [{
+                "chunk_id": content.get("chunk_id"),
+                "page": content.get("page"),
+                "sheet": content.get("sheet"),
+                "char_start": content.get("char_start"),
+                "char_end": content.get("char_end"),
+                "snippet": content.get("snippet"),
+                "range": _evidence_range(content),
+            }, *(content.get("extra_passages") or [])]
+            if content and content.get("chunk_id")
+            else []
+        ),
         "section_id": content.get("section_id") if content else None,
         "section_title": content.get("section_title") if content else None,
         "section_level": content.get("section_level") if content else None,

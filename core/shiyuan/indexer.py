@@ -19,14 +19,14 @@ from . import sections as section_index
 
 # 解析器与切块策略的版本签名；改动提取逻辑或分块参数时必须同步升级。
 PARSER_SIGNATURE = (
-    "l1.v5:pdf=pymupdf+fallback,docx=python-docx+header+comment,"
+    "l1.v6:pdf=pymupdf+tables+xycut+watermark+garble+fallback,docx=python-docx+header+comment,"
     "pptx=python-pptx,xlsx=openpyxl+formula,office=libreoffice,"
     "archive=zip/7z/rar,email=eml/msg,cad=dxf/dwg,av=metadata,"
-    "table=markdown,chunk=800/100"
+    "table=markdown+header-carry,chunk=800/100"
 )
 OCR_SIGNATURES = {
     "windows": f"l2.v2:windows-ocr:maxpages={ocr.MAX_PDF_PAGES}:mixed=pages",
-    "rapidocr": (f"l2.v3:rapidocr-v6-small:det={ocr.RAPID_SETTINGS['Det.limit_side_len']}"
+    "rapidocr": (f"l2.v4:rapidocr-v6-small+xycut+vertical:det={ocr.RAPID_SETTINGS['Det.limit_side_len']}"
                  f":tile={ocr.RAPID_TILE_HEIGHT}/{ocr.RAPID_TILE_OVERLAP}"
                  f":maxpages={ocr.MAX_PDF_PAGES}:mixed=pages"),
 }
@@ -74,10 +74,40 @@ class Chunk:
     boxes: list[list[int]] | None = None
 
 
+def _is_md_table_sep(line: str) -> bool:
+    stripped = line.strip()
+    if not (stripped.startswith("|") and stripped.endswith("|") and "-" in stripped):
+        return False
+    cells = [c.strip() for c in stripped.strip("|").split("|")]
+    return bool(cells) and all(bool(c) and set(c) <= {"-", ":"} for c in cells)
+
+
+def _active_table_header(text: str, pos: int) -> str | None:
+    """若切块起点位于 Markdown 表格中间行，回溯返回最近的 2 行表头（表头 + 分隔行）。"""
+    if pos <= 0:
+        return None
+    # 检查当前块开头是否处于表格行内
+    first_line_end = text.find("\n", pos)
+    first_line = text[pos:] if first_line_end == -1 else text[pos:first_line_end]
+    if not first_line.lstrip().startswith("|"):
+        return None
+    before_lines = text[:pos].splitlines()
+    for i in range(len(before_lines) - 1, 0, -1):
+        cur = before_lines[i].strip()
+        if not cur or not cur.startswith("|"):
+            return None
+        if _is_md_table_sep(cur):
+            header = before_lines[i - 1].strip()
+            if header.startswith("|"):
+                return f"{header}\n{cur}\n"
+            return None
+    return None
+
+
 def chunk_sections(sections) -> list[Chunk]:
     chunks: list[Chunk] = []
     for section in sections:
-        text = section.text
+        text = (section.text or "").replace("\x00", "")
         line_boxes: list[tuple[int, int, list[int]]] = []
         boxes = getattr(section, "boxes", None)
         if boxes:
@@ -101,13 +131,26 @@ def chunk_sections(sections) -> list[Chunk]:
                         end = line_end + 1
             piece = text[start:end]
             if piece.strip():
+                # 跨块 Markdown 表格自动续接表头，避免后续块丢失列名语义
+                if start > 0:
+                    header_prefix = _active_table_header(text, start)
+                    if header_prefix and not piece.lstrip().startswith(header_prefix.splitlines()[0]):
+                        piece = header_prefix + piece
                 keep = [box for (box_start, box_end, box) in line_boxes
                         if box_end > start and box_start < end]
                 chunks.append(Chunk(piece, section.page, section.sheet, start, end,
                                     keep or None))
             if end >= len(text):
                 break
-            start = max(end - CHUNK_OVERLAP, start + 1)
+            next_start = max(end - CHUNK_OVERLAP, start + 1)
+            # 若回退重叠落在某一行（尤其是 Markdown 表格行）中间，对齐到下一完整行首，避免拦腰截断表行
+            if next_start > 0 and text[next_start - 1] != "\n":
+                line_start = text.rfind("\n", 0, next_start) + 1
+                if text[line_start:line_start + 1] == "|":
+                    nl = text.find("\n", next_start)
+                    if 0 <= nl < end:
+                        next_start = nl + 1
+            start = next_start
     return chunks
 
 
@@ -131,6 +174,7 @@ def _write_artifact(conn: sqlite3.Connection, row: sqlite3.Row, *, state: str, q
     # 产物与全部 chunk 必须一起提交：中途崩溃时不能留下“有产物、正文不全”的版本。
     # 同一版本可能被扫描线程与收件箱即时解析同时处理，这里用 upsert 收敛，
     # 后写入者覆盖前者的正文，避免 UNIQUE(version_id, signature) 直接报错。
+    clean_message = message.replace("\x00", "") if message else None
     with conn:
         inserted = conn.execute(
             "INSERT INTO parse_artifacts (artifact_id, version_id, parser_signature, state,"
@@ -143,20 +187,21 @@ def _write_artifact(conn: sqlite3.Connection, row: sqlite3.Row, *, state: str, q
             " message = excluded.message, created_at = excluded.created_at"
             " RETURNING artifact_id",
             (artifact_id, row["version_id"], signature, state, quality, char_count,
-             page_count, text_pages, image_count, message, store.now_iso()),
+             page_count, text_pages, image_count, clean_message, store.now_iso()),
         ).fetchone()
         if inserted is not None:
             artifact_id = inserted[0]
         conn.execute("DELETE FROM chunks WHERE artifact_id = ?", (artifact_id,))
         for ordinal, chunk in enumerate(chunks):
             chunk_id = store.new_id("chk")
+            clean_text = (chunk.text or "").replace("\x00", "")
             bbox = json.dumps(chunk.boxes, ensure_ascii=False) if chunk.boxes else None
             conn.execute(
                 "INSERT INTO chunks (chunk_id, artifact_id, version_id, asset_id, ordinal, text,"
                 " search_text, page, sheet, bbox, char_start, char_end)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (chunk_id, artifact_id, row["version_id"], row["asset_id"], ordinal, chunk.text,
-                 shortwords.segment(chunk.text), chunk.page, chunk.sheet, bbox,
+                (chunk_id, artifact_id, row["version_id"], row["asset_id"], ordinal, clean_text,
+                 shortwords.segment(clean_text), chunk.page, chunk.sheet, bbox,
                  chunk.start, chunk.end),
             )
     return state

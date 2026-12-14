@@ -649,11 +649,26 @@ def run(conn: sqlite3.Connection, question: str, *,
                 except Exception:
                     found = []
                 for item in found:
-                    key = _key(item)
-                    if key in keys:
-                        continue
-                    keys.add(key)
-                    items.append(item)
+                    # 展开同篇长文档的高分辅助片段，避免跨页答案被首页代表片段挤掉
+                    expanded = [item]
+                    for extra in (item.get("passages") or [])[1:]:
+                        if not extra.get("chunk_id"):
+                            continue
+                        expanded.append({
+                            **item,
+                            "chunk_id": extra.get("chunk_id"),
+                            "page": extra.get("page"),
+                            "sheet": extra.get("sheet"),
+                            "range": extra.get("range"),
+                            "snippet": extra.get("snippet") or item.get("snippet"),
+                            "passages": [],
+                        })
+                    for candidate in expanded:
+                        key = _key(candidate)
+                        if key in keys:
+                            continue
+                        keys.add(key)
+                        items.append(candidate)
                 yield {"type": "step_done", "id": step_id,
                        "summary": f"命中 {len(found)} 段",
                        "ms": round((_now() - started) * 1000),

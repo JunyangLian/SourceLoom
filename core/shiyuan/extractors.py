@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -94,10 +95,10 @@ def is_supported(ext: str) -> bool:
 def _decode(data: bytes) -> str:
     for encoding in ("utf-8-sig", "utf-8", "gb18030", "latin-1"):
         try:
-            return data.decode(encoding)
+            return data.decode(encoding).replace("\x00", "")
         except UnicodeDecodeError:
             continue
-    return data.decode("utf-8", errors="replace")
+    return data.decode("utf-8", errors="replace").replace("\x00", "")
 
 
 def _read_text(path: Path) -> list[Section]:
@@ -116,9 +117,37 @@ def _read_text(path: Path) -> list[Section]:
     return [Section(text=text)]
 
 
+_GARBLE_PUNCT_SET = set("!\"#$%&'*+^`~")
+_GARBLE_RUN_RE = re.compile(r"[!\"#$%&'*+^`~]{3,}")
+_URL_STRIP_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+_BENIGN_REPEAT_RE = re.compile(r"([!\"#$%&'*+^`~])\1{2,}")
+
+
+def _has_garbled_font(text: str) -> bool:
+    """检测自定义字体映射失效（如方正书版/老旧期刊 PDF 将数字与英文抽成密集标点串）。"""
+    cleaned = _URL_STRIP_RE.sub(" ", text)
+    cleaned = _BENIGN_REPEAT_RE.sub(" ", cleaned)
+    visible = [ch for ch in cleaned if not ch.isspace()]
+    if len(visible) < 30:
+        return False
+    # 统计由 >=2 种不同非常规符号连续组成的乱码串（排除 ### / """ / ''' / !!! 等正常符号）
+    garble_runs = sum(
+        1 for m in _GARBLE_RUN_RE.finditer(cleaned)
+        if len(set(m.group(0))) >= 2
+    )
+    if garble_runs >= 8:
+        return True
+    cjk_count = sum(1 for ch in visible if "\u4e00" <= ch <= "\u9fff")
+    if cjk_count >= 30:
+        punct_hits = sum(1 for ch in visible if ch in _GARBLE_PUNCT_SET)
+        if garble_runs >= 3 and (punct_hits / len(visible)) >= 0.05:
+            return True
+    return False
+
+
 def _usable_pdf_text(text: str) -> bool:
     """判断 PDF 页文本是否值得作为正文保留；否则留空交给 L2 OCR。"""
-    stripped = text.strip()
+    stripped = (text or "").replace("\x00", "").strip()
     if len(stripped) < PDF_MIN_PAGE_CHARS:
         return False
     visible = [char for char in stripped if not char.isspace()]
@@ -128,7 +157,217 @@ def _usable_pdf_text(text: str) -> bool:
         1 for char in visible
         if char == "\ufffd" or ord(char) < 32 or 0xE000 <= ord(char) <= 0xF8FF
     )
-    return bad <= max(20, len(visible) * 0.05)
+    if bad > max(20, len(visible) * 0.05):
+        return False
+    if _has_garbled_font(stripped):
+        return False
+    return True
+
+
+def _xy_cut_elements(elements: list[tuple[float, float, float, float, str]],
+                     depth: int = 0) -> list[tuple[float, float, float, float, str]]:
+    """递归 XY-Cut 版面排序：先在多行栏间槽做垂直分栏，无垂直槽时按通栏/大空白带水平切分。"""
+    if len(elements) <= 1 or depth >= 16:
+        return sorted(elements, key=lambda e: (round(e[1] / 4.0), e[0]))
+
+    # 1. 优先尝试垂直栏间槽切分（仅当左右两侧均包含多行内容，避免把同一行的左右两词误拆成两栏）
+    x_min = min(e[0] for e in elements)
+    x_max = max(e[2] for e in elements)
+    span_w = max(x_max - x_min, 1.0)
+    heights = sorted(max(e[3] - e[1], 1.0) for e in elements)
+    med_h = heights[len(heights) // 2]
+    min_gutter = max(8.0, span_w * 0.015)
+
+    by_x = sorted(elements, key=lambda e: (e[0], e[1]))
+    max_x1 = by_x[0][2]
+    best_x_split = -1
+    best_x_gap = -1.0
+    for i in range(1, len(by_x)):
+        gap = by_x[i][0] - max_x1
+        if gap >= min_gutter and gap > best_x_gap and i >= 2 and (len(by_x) - i) >= 2:
+            left_span = max(e[3] for e in by_x[:i]) - min(e[1] for e in by_x[:i])
+            right_span = max(e[3] for e in by_x[i:]) - min(e[1] for e in by_x[i:])
+            if left_span > med_h * 1.4 and right_span > med_h * 1.4:
+                best_x_gap = gap
+                best_x_split = i
+        if by_x[i][2] > max_x1:
+            max_x1 = by_x[i][2]
+    if best_x_split > 0:
+        return (_xy_cut_elements(by_x[:best_x_split], depth + 1)
+                + _xy_cut_elements(by_x[best_x_split:], depth + 1))
+
+    # 2. 无跨多行垂直槽（如通栏标题/页脚覆盖多栏）：按水平空白带切分，优先切分紧邻通栏元素的最大水平间隙
+    by_y = sorted(elements, key=lambda e: (e[1], e[0]))
+    max_y1 = by_y[0][3]
+    best_y_split = -1
+    best_y_score = -1.0
+    for i in range(1, len(by_y)):
+        gap = by_y[i][1] - max_y1
+        if gap >= -1.0:
+            # 紧邻通栏宽块（>55% 宽度）的水平间隙优先切分，以便尽快暴露出下方多栏正文
+            prev_wide = any((e[2] - e[0]) > span_w * 0.55 for e in by_y[:i])
+            next_wide = any((e[2] - e[0]) > span_w * 0.55 for e in by_y[i:])
+            spans_boundary = prev_wide != next_wide
+            score = gap + (1000.0 if spans_boundary else 0.0)
+            if score > best_y_score:
+                best_y_score = score
+                best_y_split = i
+        if by_y[i][3] > max_y1:
+            max_y1 = by_y[i][3]
+    if best_y_split > 0:
+        return (_xy_cut_elements(by_y[:best_y_split], depth + 1)
+                + _xy_cut_elements(by_y[best_y_split:], depth + 1))
+
+    # 3. 原子区域兜底：按行带近似纵坐标 + 横坐标排序
+    return sorted(elements, key=lambda e: (round(e[1] / 4.0), e[0]))
+
+
+def _rect_overlap_ratio(inner: tuple[float, float, float, float],
+                        outer: tuple[float, float, float, float]) -> float:
+    ix0 = max(inner[0], outer[0])
+    iy0 = max(inner[1], outer[1])
+    ix1 = min(inner[2], outer[2])
+    iy1 = min(inner[3], outer[3])
+    if ix1 <= ix0 or iy1 <= iy0:
+        return 0.0
+    inter = (ix1 - ix0) * (iy1 - iy0)
+    area = max((inner[2] - inner[0]) * (inner[3] - inner[1]), 1e-6)
+    return inter / area
+
+
+_MAX_TABLE_DRAWINGS = 2000
+
+
+def _page_may_have_table(page, text_elements: list) -> bool:
+    """1ms 级快速预筛：无足够正文块、超密集矢量图页或无足够线框的页面跳过 find_tables()。"""
+    if len(text_elements) < 4:
+        return False
+    getter = getattr(page, "get_cdrawings", None) or getattr(page, "get_drawings", None)
+    if getter is None:
+        return True
+    try:
+        drawings = getter()
+    except Exception:
+        return False
+    if not drawings or len(drawings) > _MAX_TABLE_DRAWINGS:
+        return False
+    lines_or_rects = 0
+    for item in drawings:
+        rect = item.get("rect")
+        if not rect:
+            continue
+        x0, y0, x1, y1 = float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3])
+        w, h = abs(x1 - x0), abs(y1 - y0)
+        if (w >= 25.0 and h <= 4.0) or (h >= 12.0 and w <= 4.0) or (w >= 25.0 and h >= 10.0):
+            lines_or_rects += 1
+            if lines_or_rects >= 4:
+                return True
+    return False
+
+
+def _extract_pdf_tables(page, text_elements: list | None = None) -> list[tuple[tuple[float, float, float, float], str]]:
+    """用 PyMuPDF find_tables() 恢复页面内的结构化表格并转为 Markdown。"""
+    if not hasattr(page, "find_tables"):
+        return []
+    if text_elements is not None and not _page_may_have_table(page, text_elements):
+        return []
+    try:
+        finder = page.find_tables()
+        tables = getattr(finder, "tables", None) or []
+    except Exception:
+        return []
+    results: list[tuple[tuple[float, float, float, float], str]] = []
+    for table in tables:
+        try:
+            bbox = tuple(float(v) for v in table.bbox)
+            raw_rows = table.extract() or []
+        except Exception:
+            continue
+        cleaned_rows = [
+            [(str(cell or "").replace("\x00", "")) for cell in row]
+            for row in raw_rows
+            if row and any(str(cell or "").strip() for cell in row)
+        ]
+        if len(cleaned_rows) < 2:
+            continue
+        max_cols = max(len(r) for r in cleaned_rows)
+        non_empty_cells = sum(
+            1 for r in cleaned_rows for c in r if c.strip()
+        )
+        if max_cols < 2 or non_empty_cells < 4:
+            continue
+        md_lines = _md_table(cleaned_rows)
+        if md_lines:
+            results.append((bbox, "\n".join(md_lines)))
+    return results
+
+
+def _extract_pdf_page_elements(page) -> list[tuple[float, float, float, float, str]]:
+    """提取单页非水印文本块与表格块：自动过滤斜向水印文本，保留坐标供 XY-Cut 排序。"""
+    text_elements: list[tuple[float, float, float, float, str]] = []
+    try:
+        page_dict = page.get_text("dict")
+    except Exception:
+        raw_text = (page.get_text("text") or "").replace("\x00", "")
+        return [(0.0, 0.0, 1.0, 1.0, raw_text)] if raw_text.strip() else []
+
+    for block in page_dict.get("blocks") or []:
+        if block.get("type") != 0:
+            continue
+        block_lines: list[str] = []
+        lx0 = ly0 = float("inf")
+        lx1 = ly1 = float("-inf")
+        for line in block.get("lines") or []:
+            direction = line.get("dir") or (1.0, 0.0)
+            dx, dy = float(direction[0]), float(direction[1])
+            # 过滤斜向旋转水印（如 15°–75° 铺满页面的「内部资料 请勿外传」「严格保密」）
+            if abs(dx) > 0.15 and abs(dy) > 0.15:
+                continue
+            line_text = "".join(
+                (span.get("text") or "").replace("\x00", "")
+                for span in (line.get("spans") or [])
+            ).strip()
+            if not line_text:
+                continue
+            block_lines.append(line_text)
+            lb = line.get("bbox")
+            if lb and len(lb) == 4:
+                lx0 = min(lx0, float(lb[0]))
+                ly0 = min(ly0, float(lb[1]))
+                lx1 = max(lx1, float(lb[2]))
+                ly1 = max(ly1, float(lb[3]))
+        if not block_lines:
+            continue
+        if lx0 == float("inf"):
+            bb = block.get("bbox") or (0.0, 0.0, 1.0, 1.0)
+            lx0, ly0, lx1, ly1 = float(bb[0]), float(bb[1]), float(bb[2]), float(bb[3])
+        text_elements.append((lx0, ly0, lx1, ly1, "\n".join(block_lines)))
+
+    # 结合表格检测：仅当表格保留字数 >= 被覆盖原始文本块的 65% 时才替换，防止漏字
+    tables = _extract_pdf_tables(page, text_elements)
+    if not tables:
+        return text_elements
+
+    accepted_tables: list[tuple[float, float, float, float, str]] = []
+    covered_indices: set[int] = set()
+    for t_bbox, md_text in tables:
+        overlapping = [
+            idx for idx, el in enumerate(text_elements)
+            if _rect_overlap_ratio((el[0], el[1], el[2], el[3]), t_bbox) >= 0.45
+        ]
+        raw_chars = sum(
+            len(re.sub(r"\s+", "", text_elements[idx][4]))
+            for idx in overlapping
+        )
+        table_chars = len(re.sub(r"[\s|\-]+", "", md_text))
+        if raw_chars > 0 and table_chars < raw_chars * 0.65:
+            continue
+        accepted_tables.append((t_bbox[0], t_bbox[1], t_bbox[2], t_bbox[3], md_text))
+        covered_indices.update(overlapping)
+
+    merged = [el for idx, el in enumerate(text_elements) if idx not in covered_indices]
+    merged.extend(accepted_tables)
+    return merged
 
 
 def _read_pdf_pypdf(path: Path) -> list[Section]:
@@ -140,7 +379,7 @@ def _read_pdf_pypdf(path: Path) -> list[Section]:
     sections = []
     for index, page in enumerate(reader.pages, start=1):
         try:
-            text = page.extract_text() or ""
+            text = (page.extract_text() or "").replace("\x00", "")
         except Exception as exc:  # pypdf 对个别畸形页会抛各种异常
             raise ExtractError(f"第 {index} 页解析失败：{exc}") from exc
         sections.append(Section(text=text if _usable_pdf_text(text) else "", page=index))
@@ -148,7 +387,7 @@ def _read_pdf_pypdf(path: Path) -> list[Section]:
 
 
 def _read_pdf(path: Path) -> list[Section]:
-    """优先用 PyMuPDF 提取文本；失败的页留空，由 OCR 补齐。"""
+    """优先用 PyMuPDF 提取文本（含表格还原、斜向水印剥离与 XY-Cut 栏序）；不可用页留空由 OCR 补齐。"""
     try:
         import fitz
     except ImportError:
@@ -160,9 +399,46 @@ def _read_pdf(path: Path) -> list[Section]:
     try:
         if document.needs_pass:
             raise ExtractError("PDF 已加密，无法提取文本层")
-        sections = []
+        raw_pages: list[tuple[int, float, list[tuple[float, float, float, float, str]]]] = []
         for index, page in enumerate(document, start=1):
-            text = page.get_text("text") or ""
+            page_h = float(page.rect.height or 1.0)
+            elements = _extract_pdf_page_elements(page)
+            raw_pages.append((index, page_h, elements))
+
+        # 多页 PDF（>=5 页）：过滤在页眉/页脚边缘高频重复的固定页眉/水印残片
+        repeated_margins: set[str] = set()
+        if len(raw_pages) >= 5:
+            margin_page_hits: dict[str, int] = {}
+            for _, page_h, elements in raw_pages:
+                seen_on_page: set[str] = set()
+                for x0, y0, x1, y1, txt in elements:
+                    norm = re.sub(r"\s+", " ", txt).strip()
+                    if not norm or len(norm) > 80:
+                        continue
+                    if y1 <= page_h * 0.08 or y0 >= page_h * 0.92:
+                        # 忽略纯数字页码以外的重复页眉/页脚文本
+                        key = re.sub(r"\d+", "#", norm)
+                        seen_on_page.add(key)
+                for key in seen_on_page:
+                    margin_page_hits[key] = margin_page_hits.get(key, 0) + 1
+            threshold = max(3, int(len(raw_pages) * 0.6))
+            repeated_margins = {k for k, cnt in margin_page_hits.items() if cnt >= threshold}
+
+        sections = []
+        for index, page_h, elements in raw_pages:
+            if repeated_margins:
+                filtered = []
+                for el in elements:
+                    x0, y0, x1, y1, txt = el
+                    norm = re.sub(r"\s+", " ", txt).strip()
+                    if norm and len(norm) <= 80 and (y1 <= page_h * 0.08 or y0 >= page_h * 0.92):
+                        key = re.sub(r"\d+", "#", norm)
+                        if key in repeated_margins:
+                            continue
+                    filtered.append(el)
+                elements = filtered
+            ordered = _xy_cut_elements(elements)
+            text = "\n\n".join(el[4] for el in ordered if el[4].strip())
             sections.append(Section(text=text if _usable_pdf_text(text) else "", page=index))
         return sections
     except ExtractError:
@@ -1169,7 +1445,7 @@ def extract(path: str | Path, ext: str) -> list[Section]:
     total = 0
     limited = []
     for section in sections:
-        text = section.text.replace("\r\n", "\n").replace("\r", "\n")
+        text = section.text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
         if not text.strip():
             continue
         remaining = MAX_CHARS - total
