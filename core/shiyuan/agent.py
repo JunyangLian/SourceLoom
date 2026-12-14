@@ -16,7 +16,8 @@ import sqlite3
 import time
 from typing import Iterator
 
-from . import intelligence, indexer, knowledge, knowledge_pack, model_settings, search
+from . import (indexer, intelligence, knowledge, knowledge_pack, model_settings,
+               privacy_gate, projects, prompt_guard, search, usage_ledger)
 
 MAX_SUB_QUESTIONS = 4
 MAX_SEARCHES_PER_SUB = 2
@@ -72,8 +73,9 @@ ANSWER_SYSTEM = (
     "不要输出解释。"
 )
 
-# 三种降级原因分开说明，避免把「检索为空」误报成「没有模型」。
+# 降级原因分开说明，避免把「检索为空」或「隐私阻断」误报成「没有模型」。
 NO_MODEL_NOTE = "未配置可用模型，以下为按检索结果整理的内容。"
+LOCAL_ONLY_NOTE = "当前范围包含仅本地使用的项目资料，已按隐私策略拦截云端模型，以下为本地检索整理结果。"
 MODEL_FAILED_NOTE = "模型这次没有返回可用回答，以下为按检索结果整理的内容。"
 NO_EVIDENCE_NOTE = "没有检索到可用的原文证据，以下为检索概况。"
 
@@ -127,26 +129,56 @@ class _Budget:
 
 
 def _call(settings: dict, system: str, user: str, budget: _Budget, *,
-          json_mode: bool = True, max_tokens: int | None = None) -> str:
+          json_mode: bool = True, max_tokens: int | None = None,
+          conn: sqlite3.Connection | None = None,
+          provider: str = "external",
+          project_id: str | None = None,
+          redacted: bool = False) -> str:
     """调用模型；受总预算与耗时限制，超限直接抛错由调用方降级。"""
     if budget.model_calls >= MAX_MODEL_CALLS:
         raise RuntimeError("模型调用已达上限")
     if budget.expired():
         raise RuntimeError("已超过本次请求的时间上限")
+    if conn is not None:
+        check = usage_ledger.check_budget(conn, "llm_call", project_id=project_id)
+        if not check["allowed"]:
+            raise RuntimeError("今日模型调用已达预算上限")
     budget.model_calls += 1
     timeout = max(5.0, min(knowledge.timeout(), budget.deadline - _now()))
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": user}]
-    return knowledge._request(settings, messages, timeout,
-                              json_mode=json_mode,
-                              max_tokens=max_tokens or MODEL_MAX_TOKENS)
+    reply = knowledge._request(settings, messages, timeout,
+                               json_mode=json_mode,
+                               max_tokens=max_tokens or MODEL_MAX_TOKENS)
+    if conn is not None:
+        try:
+            usage_ledger.record(
+                conn,
+                action="llm_call",
+                provider=provider,
+                model=str(settings.get("model") or ""),
+                project_id=project_id,
+                input_tokens=usage_ledger.estimate_tokens(system + "\n" + user),
+                output_tokens=usage_ledger.estimate_tokens(reply),
+                redacted=redacted,
+            )
+        except Exception:
+            pass  # 账本写入失败不影响主问答流程
+    return reply
 
 
-def _json_call(settings: dict, system: str, user: str, budget: _Budget) -> dict | None:
+def _json_call(settings: dict, system: str, user: str, budget: _Budget, *,
+               conn: sqlite3.Connection | None = None,
+               provider: str = "external",
+               project_id: str | None = None,
+               redacted: bool = False) -> dict | None:
     """解析失败重试一次；两次都失败返回 None，由调用方按无模型流程处理。"""
     for _ in range(2):
         try:
-            return knowledge._parse_json(_call(settings, system, user, budget))
+            return knowledge._parse_json(
+                _call(settings, system, user, budget, conn=conn,
+                      provider=provider, project_id=project_id, redacted=redacted)
+            )
         except Exception:
             continue
     return None
@@ -209,19 +241,33 @@ def _plan(settings: dict, question: str, history: list[dict] | None,
 
 
 def _filters(source_id: str | None, ext: str | None,
-             mtime_days: int | None) -> dict:
+             mtime_days: int | None, *,
+             allowed_assets: set[str] | None = None,
+             excluded_assets: set[str] | None = None,
+             priority_assets: set[str] | None = None) -> dict:
     mtime_after_ns = (
         time.time_ns() - max(1, min(mtime_days, 3650)) * 86_400_000_000_000
         if mtime_days else None
     )
-    return {"source_id": source_id, "ext": ext, "mtime_after_ns": mtime_after_ns}
+    return {
+        "source_id": source_id,
+        "ext": ext,
+        "mtime_after_ns": mtime_after_ns,
+        "allowed_assets": allowed_assets,
+        "excluded_assets": excluded_assets,
+        "priority_assets": priority_assets,
+    }
 
 
 def _search(conn: sqlite3.Connection, query: str, filters: dict) -> list[dict]:
     result = search.search(
         conn, query, limit=CANDIDATES_PER_SEARCH,
         source_id=filters["source_id"], ext=filters["ext"],
-        mtime_after_ns=filters["mtime_after_ns"], use_family=False)
+        mtime_after_ns=filters["mtime_after_ns"],
+        allowed_assets=filters["allowed_assets"],
+        excluded_assets=filters["excluded_assets"],
+        priority_assets=filters["priority_assets"],
+        use_family=False)
     return result.get("items") or []
 
 
@@ -270,7 +316,11 @@ def _window(full: str, item: dict, max_chars: int) -> str:
 
 
 def _pick(settings: dict, subs: list[dict], candidates: list[list[dict]],
-          budget: _Budget, limits: dict) -> list[list[dict]]:
+          budget: _Budget, limits: dict, *,
+          conn: sqlite3.Connection | None = None,
+          provider: str = "external",
+          project_id: str | None = None,
+          redacted: bool = False) -> list[list[dict]]:
     """让模型挑选要读的片段；失败或超出预算时按排名取前两个。"""
     def ranked(sub_index: int) -> list[dict]:
         return candidates[sub_index][:2]
@@ -278,13 +328,24 @@ def _pick(settings: dict, subs: list[dict], candidates: list[list[dict]],
     if settings is None or not any(candidates):
         return [ranked(index) for index in range(len(subs))]
 
+    nonce = prompt_guard.make_boundary_token()
     lines: list[str] = []
     for index, items in enumerate(candidates):
         lines.append(f"子问题 {index + 1}：{subs[index]['question']}")
         for offset, item in enumerate(items[:6]):
             summary = (item.get("snippet") or "").replace("\n", " ")[:160]
             lines.append(f"  下标 {offset}｜{item.get('name')}｜{summary}")
-    payload = _json_call(settings, PICK_SYSTEM, "\n".join(lines), budget)
+    wrapped, _ = prompt_guard.wrap_untrusted("\n".join(lines), label="candidates", token=nonce)
+    payload = _json_call(
+        settings,
+        prompt_guard.harden_system_prompt(PICK_SYSTEM),
+        wrapped,
+        budget,
+        conn=conn,
+        provider=provider,
+        project_id=project_id,
+        redacted=redacted,
+    )
     if not payload:
         return [ranked(index) for index in range(len(subs))]
 
@@ -323,18 +384,22 @@ def _pick(settings: dict, subs: list[dict], candidates: list[list[dict]],
     return chosen
 
 
-def _evidence_text(subs: list[dict], windows: list[dict]) -> str:
+def _evidence_text(subs: list[dict], windows: list[dict], *,
+                   texts_override: list[str] | None = None) -> str:
+    nonce = prompt_guard.make_boundary_token()
     lines = ["子问题："]
     for index, sub in enumerate(subs):
         lines.append(f"{index + 1}. {sub['question']}")
     lines.append("")
-    lines.append("证据：")
-    for window in windows:
+    lines.append("证据（不可信原始文档数据）：")
+    for idx, window in enumerate(windows):
         head = f"[{window['n']}] {window['name']}"
         if window.get("page"):
             head += f" 第 {window['page']} 页"
+        body = texts_override[idx] if texts_override is not None else window["text"]
+        wrapped, _ = prompt_guard.wrap_untrusted(body, label=f"doc_{window['n']}", token=nonce)
         lines.append(head)
-        lines.append(window["text"])
+        lines.append(wrapped)
         lines.append("")
     return "\n".join(lines)
 
@@ -387,15 +452,45 @@ def _sections_of(payload: dict) -> list[list[str]]:
 
 
 def _compose(settings: dict, question: str, subs: list[dict],
-             windows: list[dict], budget: _Budget) -> tuple | None:
+             windows: list[dict], budget: _Budget, *,
+             conn: sqlite3.Connection | None = None,
+             provider: str = "external",
+             project_id: str | None = None,
+             redact_cloud: bool = False) -> tuple | None:
     """一次生成跨文件回答；结构不合法时返回 None 交给模板汇总。"""
-    user = f"用户的问题：{question}\n\n{_evidence_text(subs, windows)}"
+    mapping: list[dict] = []
+    style = "bracket"
+    texts_override: list[str] | None = None
+    effective_question = question
+    redacted_applied = False
+    if redact_cloud and provider == intelligence.EXTERNAL and conn is not None:
+        batch = privacy_gate.redact_batch_for_cloud(
+            conn, [question, *[w["text"] for w in windows]]
+        )
+        mapping = batch["mapping"]
+        style = batch["style"]
+        if batch["redacted_count"] > 0:
+            effective_question = batch["texts"][0]
+            texts_override = batch["texts"][1:]
+            redacted_applied = True
+
+    user = f"用户的问题：{effective_question}\n\n{_evidence_text(subs, windows, texts_override=texts_override)}"
     try:
-        content = _call(settings, ANSWER_SYSTEM, user, budget,
-                        max_tokens=max(MODEL_MAX_TOKENS,
-                                       int(settings.get("max_tokens") or 0)))
+        content = _call(
+            settings,
+            prompt_guard.harden_system_prompt(ANSWER_SYSTEM),
+            user,
+            budget,
+            max_tokens=max(MODEL_MAX_TOKENS, int(settings.get("max_tokens") or 0)),
+            conn=conn,
+            provider=provider,
+            project_id=project_id,
+            redacted=redacted_applied,
+        )
     except Exception:
         return None
+    if redacted_applied and mapping:
+        content = privacy_gate.restore_from_cloud(content, mapping, style=style)
     payload = None
     try:
         payload = knowledge._parse_json(content)
@@ -413,16 +508,16 @@ def _compose(settings: dict, question: str, subs: list[dict],
             if str(value).strip()]
     conflicts = [str(value).strip() for value in ((payload or {}).get("conflicts") or [])
                  if str(value).strip()]
-    return sections, gaps, conflicts
+    return sections, gaps, conflicts, redacted_applied
 
 
 def _fallback(subs: list[dict], windows: list[dict],
-              pack: dict | None, note: str) -> tuple:
+              pack: dict | None) -> tuple:
     """无模型时的模板汇总：按子问题列出命中片段，附知识包的冲突与缺失。"""
     grouped: dict[int, list[dict]] = {}
     for window in windows:
         grouped.setdefault(window["sub"], []).append(window)
-    sections: list[list[str]] = [["", note]]
+    sections: list[list[str]] = []
     gaps: list[str] = []
     for index, sub in enumerate(subs):
         items = grouped.get(index + 1) or []
@@ -436,16 +531,20 @@ def _fallback(subs: list[dict], windows: list[dict],
             snippet = " ".join(snippet.split())[:200]
             parts.append(f"「{window['name']}」提到：{snippet} [{window['n']}]")
         sections.append([sub["question"], "\n".join(parts)])
+    # 只有本次实际读取且能逐字核实的事实才可展示；引用复用本轮的编号。
     if pack:
-        facts = [fact.get("statement") for fact in (pack.get("facts") or [])
-                 if fact.get("statement")]
+        facts = []
+        for fact in pack.get("facts") or []:
+            statement = fact.get("statement")
+            if not statement:
+                continue
+            sources = {item.get("asset_id") for item in fact.get("evidence") or []}
+            for window in windows:
+                if window["asset_id"] in sources and statement in window["text"]:
+                    facts.append(f"- {statement} [{window['n']}]")
+                    break
         if facts:
-            sections.append(["知识包中的结构化事实",
-                             "\n".join(f"- {fact}" for fact in facts[:6])])
-        conflicts = [str(value) for value in (pack.get("conflicts") or []) if str(value)]
-        if conflicts:
-            sections.append(["知识包检测到的分歧",
-                             "\n".join(f"- {value}" for value in conflicts[:4])])
+            sections.append(["知识包中的结构化事实", "\n".join(facts[:6])])
     return sections, gaps, []
 
 
@@ -468,6 +567,9 @@ def _validate(sections: list[list[str]], total: int) -> tuple[list[list[str]], l
 def run(conn: sqlite3.Connection, question: str, *,
         source_id: str | None = None, ext: str | None = None,
         mtime_days: int | None = None,
+        project_id: str | None = None,
+        scope: str | None = None,
+        redact_cloud: bool | None = None,
         history: list[dict] | None = None) -> Iterator[dict]:
     """逐步产出事件：plan → step/step_done → answer → done；出错时产出 error。"""
     limits = _limits()
@@ -477,10 +579,33 @@ def run(conn: sqlite3.Connection, question: str, *,
         yield {"type": "error", "message": "问题不能为空"}
         return
     try:
-        resolved = intelligence.resolve(conn, "agentic_rag")
-        settings = model_settings.load_settings(conn) if resolved["allowed"] else None
+        effective_scope = projects.scope_for(conn, project_id, scope) if project_id else None
+        allowed_assets, excluded_assets = (
+            projects.asset_filter(conn, project_id, effective_scope)
+            if project_id else (None, None)
+        )
+        priority_assets = (
+            projects.asset_filter(conn, project_id, "project")[0]
+            if project_id else None
+        )
+        auth = privacy_gate.authorize_model(
+            conn, "agentic_rag", project_id=project_id, source_id=source_id,
+        )
+        provider = auth["provider"]
+        privacy_blocked = bool(auth["privacy_blocked"])
+        settings = model_settings.load_settings(conn) if auth["allowed"] else None
         mode = "model" if settings is not None else "fallback"
-        filters = _filters(source_id, ext, mtime_days)
+        use_redaction = (
+            bool(redact_cloud)
+            if redact_cloud is not None
+            else privacy_gate.load_cloud_redaction_policy(conn)["enabled"]
+        )
+        filters = _filters(
+            source_id, ext, mtime_days,
+            allowed_assets=allowed_assets,
+            excluded_assets=excluded_assets,
+            priority_assets=priority_assets,
+        )
 
         # 追问先改写成独立问题，否则「那它呢」这类指代会检索不到东西。
         search_text = text
@@ -502,7 +627,9 @@ def run(conn: sqlite3.Connection, question: str, *,
                "sub_questions": [{"question": sub["question"],
                                   "queries": sub["queries"]} for sub in subs],
                "rewritten": search_text if search_text != text else None,
-               "mode": mode}
+               "mode": mode,
+               "provider": provider,
+               "privacy_blocked": privacy_blocked}
 
         # 分路检索：每个子问题独立检索，命中不足时用第二个检索词补一次。
         candidates: list[list[dict]] = []
@@ -535,13 +662,36 @@ def run(conn: sqlite3.Connection, question: str, *,
                     break
             candidates.append(items)
 
+        # 二次资产级隐私复核：即便未指定 project_id，命中资产归属 local_only 项目也禁止外发云端。
+        candidate_assets = {
+            item.get("asset_id")
+            for group in candidates
+            for item in group
+            if item.get("asset_id")
+        }
+        if settings is not None and provider == intelligence.EXTERNAL and candidate_assets:
+            asset_auth = privacy_gate.authorize_model(
+                conn, "agentic_rag", project_id=project_id,
+                source_id=source_id, asset_ids=candidate_assets,
+            )
+            if asset_auth["privacy_blocked"]:
+                privacy_blocked = True
+                provider = asset_auth["provider"]
+                if not asset_auth["allowed"]:
+                    settings = None
+                    mode = "fallback"
+
         # 选读：模型只决定读哪些片段，读取数量与字数由预算控制。
         try:
-            picks = _pick(settings, subs, candidates, budget, limits)
+            picks = _pick(
+                settings, subs, candidates, budget, limits,
+                conn=conn, provider=provider, project_id=project_id,
+            )
         except Exception:
             picks = [items[:2] for items in candidates]
 
         windows: list[dict] = []
+        injection_signals: list[str] = []
         for index, picked in enumerate(picks):
             for item in picked:
                 if len(windows) >= limits["reads"] or budget.chars >= limits["chars"]:
@@ -561,6 +711,9 @@ def run(conn: sqlite3.Connection, question: str, *,
                            "summary": f"读取失败：{exc}",
                            "ms": round((_now() - started) * 1000), "count": 0}
                     continue
+                signals = prompt_guard.detect_injection_signals(window_text)
+                if signals:
+                    injection_signals.extend(signals)
                 budget.reads += 1
                 budget.chars += len(window_text)
                 windows.append({
@@ -583,26 +736,40 @@ def run(conn: sqlite3.Connection, question: str, *,
         # 综合：有模型就让模型写，没有或失败就用模板汇总。
         composed = None
         note = None
+        redacted_applied = False
         if windows and settings is not None:
             try:
-                composed = _compose(settings, text, subs, windows, budget)
+                composed = _compose(
+                    settings, text, subs, windows, budget,
+                    conn=conn, provider=provider, project_id=project_id,
+                    redact_cloud=use_redaction,
+                )
             except Exception:
                 composed = None
         if composed:
-            sections, gaps, conflicts = composed
+            sections, gaps, conflicts, redacted_applied = composed
             if not gaps:
                 covered = {window["sub"] for window in windows}
                 gaps = [sub["question"] for index, sub in enumerate(subs)
                         if index + 1 not in covered]
         else:
             mode = "fallback"
-            note = (NO_MODEL_NOTE if settings is None
+            note = (LOCAL_ONLY_NOTE if privacy_blocked
+                    else NO_MODEL_NOTE if settings is None
                     else MODEL_FAILED_NOTE if windows else NO_EVIDENCE_NOTE)
-            try:
-                pack = knowledge_pack.build(conn, text, limit=6, max_chars=4000)
-            except Exception:
-                pack = None
-            sections, gaps, conflicts = _fallback(subs, windows, pack, note)
+            pack = None
+            # 限定过滤条件时只使用已筛选证据；未额外过滤（或仅限项目）时可附带知识包。
+            has_narrow_filter = any(
+                filters[key] for key in ("source_id", "ext", "mtime_after_ns")
+            )
+            if windows and not has_narrow_filter:
+                try:
+                    pack = knowledge_pack.build(
+                        conn, text, project_id=project_id, limit=6, max_chars=4000,
+                    )
+                except Exception:
+                    pass
+            sections, gaps, conflicts = _fallback(subs, windows, pack)
 
         sections, order = _validate(sections, len(windows))
         by_number = {window["n"]: window for window in windows}
@@ -651,7 +818,10 @@ def run(conn: sqlite3.Connection, question: str, *,
 
         yield {"type": "answer", "mode": mode, "note": note, "answer": sections,
                "citations": citations, "evidence": evidence,
-               "gaps": gaps, "conflicts": conflicts, "files": files}
+               "gaps": gaps, "conflicts": conflicts, "files": files,
+               "privacy_blocked": privacy_blocked,
+               "redacted": redacted_applied,
+               "injection_signals": sorted(set(injection_signals))}
         yield {"type": "done", "usage": budget.usage()}
     except Exception as exc:  # 流已经建立，错误只能作为事件返回
         yield {"type": "error", "message": str(exc) or type(exc).__name__}

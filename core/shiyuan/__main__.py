@@ -28,7 +28,14 @@ def main() -> None:
         pg0_runtime.stop()
         return
     try:
-        uvicorn.run("shiyuan.api:app", host=host, port=port, log_level="info")
+        from . import api as api_module
+
+        server_config = uvicorn.Config(
+            api_module.app, host=host, port=port, log_level="info"
+        )
+        server = uvicorn.Server(server_config)
+        api_module.register_shutdown_hook(lambda: setattr(server, "should_exit", True))
+        server.run()
     finally:
         pg0_runtime.stop()
 

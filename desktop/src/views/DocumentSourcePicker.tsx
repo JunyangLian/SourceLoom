@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { InventoryFile, KnowledgeLibrary } from "../api";
+import { FilePager, useFilePage } from "./FilePager";
+import type { KnowledgeLibrary } from "../api";
 
 export interface DocumentSource {
   text: string;
@@ -29,42 +30,26 @@ export default function DocumentSourcePicker({
   const [mode, setMode] = useState<"paste" | "library">("paste");
   const [libraries, setLibraries] = useState<KnowledgeLibrary[]>([]);
   const [libraryId, setLibraryId] = useState("");
-  const [files, setFiles] = useState<InventoryFile[]>([]);
+  const page = useFilePage(libraryId, true, ready && mode === "library");
+  const files = page.items.filter((item) => item.status === "ingested");
   const [fileId, setFileId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!ready || mode !== "library" || libraries.length > 0) return;
+    if (!ready || mode !== "library") return;
     void api.libraries().then((data) => {
       setLibraries(data.items);
       const first = data.items.find((item) => item.kind === "library") ?? data.items[0];
-      if (first) setLibraryId(first.library_id);
+      setLibraryId((current) => data.items.some((item) => item.library_id === current)
+        ? current : first?.library_id ?? "");
     }).catch((err) => setError(err instanceof Error ? err.message : String(err)));
-  }, [ready, mode, libraries.length]);
+  }, [ready, mode]);
 
   useEffect(() => {
-    if (!ready || !libraryId) return;
-    let alive = true;
-    setLoading(true);
-    setError(null);
-    void api.inventoryFiles(libraryId, { selected: "1", limit: 500 })
-      .then((data) => {
-        if (!alive) return;
-        const usable = data.items.filter((item) => item.status === "ingested");
-        setFiles(usable);
-        setFileId(usable[0]?.location_id ?? "");
-      })
-      .catch((err) => {
-        if (alive) setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [ready, libraryId]);
+    setFileId((id) => page.items.some((item) => item.location_id === id && item.status === "ingested")
+      ? id : page.items.find((item) => item.status === "ingested")?.location_id ?? "");
+  }, [page.items]);
 
   const loadDocument = async () => {
     if (!fileId) return;
@@ -117,7 +102,7 @@ export default function DocumentSourcePicker({
         <div className="source-picker-library">
           <label>
             知识库
-            <select value={libraryId} onChange={(event) => setLibraryId(event.target.value)}>
+            <select value={libraryId} onChange={(event) => { page.filter(""); setLibraryId(event.target.value); }}>
               {libraries.length === 0 && <option value="">暂无知识库</option>}
               {libraries.map((library) => (
                 <option key={library.library_id} value={library.library_id}>
@@ -126,6 +111,10 @@ export default function DocumentSourcePicker({
               ))}
             </select>
           </label>
+          <input aria-label="筛选可翻译文件" placeholder="搜索文件名或路径" value={page.query}
+            onChange={(event) => page.filter(event.target.value)} />
+          <FilePager page={page} />
+          {page.error && <div className="alert error">{page.error}</div>}
           <label>
             文件
             <select value={fileId} onChange={(event) => setFileId(event.target.value)}>

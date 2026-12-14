@@ -1,25 +1,24 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, formatSize } from "../api";
-import { openFile, pickDirectory } from "../tauri";
+import { isLocalModelUrl, normalizeModelBaseUrl } from "../modelConfig";
+import { installDownloadedUpdate, openFile, pickDirectory } from "../tauri";
 import type {
   AnswerSettings,
-  EmbeddingSettings,
+  AppUpdateChannel,
+  AppUpdateCheckResult,
+  AppUpdateDownloadStatus,
+  AppUpdateSettings,
   IngestSettings,
   IntelligenceStatus,
-  OcrSettings,
+  PrivacySettings,
   StorageInfo,
 } from "../api";
 import Toast from "./Toast";
 
 const MODE_LABELS: Record<string, string> = {
-  none: "软件本身（无生成式模型）",
-  local: "软件 + 本地模型",
-  external: "软件 + 外部大模型",
-};
-
-const OCR_POLICY_LABEL: Record<string, string> = {
-  rapidocr: "PP-OCRv6 small（精度优先）",
-  windows: "Windows OCR",
+  none: "软件本身",
+  local: "软件本身 + 大模型",
+  external: "软件本身 + 大模型",
 };
 
 const INGEST_PROFILES: { key: IngestSettings["profile"]; label: string }[] = [
@@ -31,11 +30,15 @@ const INGEST_PROFILES: { key: IngestSettings["profile"]; label: string }[] = [
 export default function SettingsView({ ready }: { ready: boolean }) {
   const [answer, setAnswer] = useState<AnswerSettings | null>(null);
   const [intelligence, setIntelligence] = useState<IntelligenceStatus | null>(null);
-  const [ocr, setOcr] = useState<OcrSettings | null>(null);
   const [ingest, setIngest] = useState<IngestSettings | null>(null);
-  const [embedding, setEmbedding] = useState<EmbeddingSettings | null>(null);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [moving, setMoving] = useState(false);
+  const [privacy, setPrivacy] = useState<PrivacySettings | null>(null);
+  const [updateSettings, setUpdateSettings] = useState<AppUpdateSettings | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<AppUpdateCheckResult | null>(null);
+  const [downloadState, setDownloadState] = useState<AppUpdateDownloadStatus | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
 
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,90 +48,108 @@ export default function SettingsView({ ready }: { ready: boolean }) {
     const results = await Promise.allSettled([
       api.answerSettings(),
       api.intelligence(),
-      api.ocrSettings(),
       api.ingestSettings(),
-      api.embeddingSettings(),
       api.storageInfo(),
+      typeof api.privacySettings === "function"
+        ? api.privacySettings()
+        : Promise.resolve(null),
+      typeof api.appUpdateSettings === "function"
+        ? api.appUpdateSettings()
+        : Promise.resolve(null),
+      typeof api.appUpdateDownloadStatus === "function"
+        ? api.appUpdateDownloadStatus()
+        : Promise.resolve(null),
     ]);
     if (results[0].status === "fulfilled") {
-      setAnswer({ ...results[0].value, api_key: "" });
+      const loaded = results[0].value;
+      setAnswer({
+        ...loaded,
+        provider: loaded.provider === "extractive" ? "extractive" : "openai",
+        base_url: loaded.base_url || (loaded.provider === "ollama" ? "http://127.0.0.1:11434" : ""),
+        api_key: "",
+      });
     }
     if (results[1].status === "fulfilled") setIntelligence(results[1].value);
-    if (results[2].status === "fulfilled") setOcr(results[2].value);
-    if (results[3].status === "fulfilled") setIngest(results[3].value);
-    if (results[4].status === "fulfilled") {
-      setEmbedding({ ...results[4].value, api_key: "" });
-    }
-    if (results[5].status === "fulfilled") setStorage(results[5].value);
-    const failed = results.find((item) => item.status === "rejected");
+    if (results[2].status === "fulfilled") setIngest(results[2].value);
+    if (results[3].status === "fulfilled") setStorage(results[3].value);
+    if (results[4].status === "fulfilled" && results[4].value) setPrivacy(results[4].value);
+    if (results[5].status === "fulfilled" && results[5].value) setUpdateSettings(results[5].value);
+    if (results[6].status === "fulfilled" && results[6].value) setDownloadState(results[6].value);
+    // 兼容精简测试环境：仅核心设置 0..3 失败时报错
+    const failed = results.slice(0, 4).find((item) => item.status === "rejected");
     if (failed && failed.status === "rejected") {
       setError(failed.reason instanceof Error ? failed.reason.message : String(failed.reason));
     }
   }, []);
 
   useEffect(() => {
+    if (!downloadState || downloadState.status !== "downloading") return undefined;
+    const timer = window.setInterval(() => {
+      void api.appUpdateDownloadStatus().then((next) => {
+        setDownloadState(next);
+        if (next.status === "error" && next.error) {
+          setError(next.error);
+        } else if (next.status === "verified") {
+          setNote(`新版本 v${next.version} 已下载完成${next.sha256_verified ? "并通过 SHA256 校验" : ""}，可点击「备份并安装更新」。`);
+        }
+      }).catch(() => undefined);
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [downloadState]);
+
+  useEffect(() => {
     if (!ready) return undefined;
     void load();
-    return undefined;
+    const onSettingsChanged = () => {
+      void load();
+    };
+    window.addEventListener("shiyuan:settings-changed", onSettingsChanged);
+    return () => {
+      window.removeEventListener("shiyuan:settings-changed", onSettingsChanged);
+    };
   }, [load, ready]);
 
   const saveAnswer = async (event: FormEvent) => {
     event.preventDefault();
     if (!answer) return;
+    const useLlm = answer.provider !== "extractive";
+    if (useLlm) {
+      if (!answer.base_url.trim()) {
+        setError("请填写大模型服务地址（例如 https://api.openai.com/v1 或 http://127.0.0.1:11434）。");
+        return;
+      }
+      if (!answer.model.trim()) {
+        setError("请填写模型名称。");
+        return;
+      }
+      if (!isLocalModelUrl(answer.base_url) && !(answer.api_key ?? "").trim() && !answer.has_key) {
+        setError("远程大模型需要填写 API Key。");
+        return;
+      }
+    }
     setSaving("answer");
     setError(null);
     setNote(null);
     try {
+      const normalizedUrl = useLlm ? normalizeModelBaseUrl(answer.base_url) : answer.base_url.trim();
       const saved = await api.saveAnswerSettings({
-        provider: answer.provider,
-        base_url: answer.base_url,
-        model: answer.model,
-        allow_cloud: answer.allow_cloud,
-        ...(answer.api_key ? { api_key: answer.api_key } : {}),
+        provider: useLlm ? "openai" : "extractive",
+        base_url: normalizedUrl,
+        model: answer.model.trim(),
+        allow_cloud: useLlm,
+        ...(answer.api_key?.trim() ? { api_key: answer.api_key.trim() } : {}),
       });
-      setAnswer({ ...saved, api_key: "" });
+      setAnswer({
+        ...saved,
+        provider: saved.provider === "extractive" ? "extractive" : "openai",
+        api_key: "",
+      });
+      if (privacy !== null) {
+        const savedPrivacy = await api.savePrivacySettings(privacy);
+        setPrivacy(savedPrivacy);
+      }
       setIntelligence(await api.intelligence());
       setNote("大模型设置已保存。");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(null);
-    }
-  };
-
-  const saveEmbedding = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!embedding) return;
-    setSaving("embedding");
-    setError(null);
-    setNote(null);
-    try {
-      const saved = await api.saveEmbeddingSettings({
-        provider: embedding.provider,
-        base_url: embedding.base_url,
-        model: embedding.model,
-        allow_cloud: embedding.allow_cloud,
-        top_k: embedding.top_k,
-        ...(embedding.api_key ? { api_key: embedding.api_key } : {}),
-      });
-      setEmbedding({ ...saved, api_key: "" });
-      setNote("向量设置已保存；对之后的索引任务生效。");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(null);
-    }
-  };
-
-  const saveOcr = async () => {
-    if (!ocr) return;
-    setSaving("ocr");
-    setError(null);
-    setNote(null);
-    try {
-      const saved = await api.saveOcrSettings({ policy: ocr.policy });
-      setOcr(saved);
-      setNote("OCR 策略已保存；对之后的深度解析生效。");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -187,18 +208,18 @@ export default function SettingsView({ ready }: { ready: boolean }) {
     }
   };
 
-  // 更改数据目录：复制现有数据到新位置，写指针，重启后生效。
+  // 更改数据存储目录：把既有副本与关联记录迁移到新文件夹。
   const changeStorage = async () => {
     if (!storage) return;
     if (storage.source === "env") {
-      setError("当前数据目录由环境变量 SHIYUAN_HOME 指定，去掉该变量后才能修改。");
+      setError("当前存储位置由环境变量 SHIYUAN_HOME 指定，去掉该变量后才能修改。");
       return;
     }
-    const picked = await pickDirectory("选择数据存储位置");
+    const picked = await pickDirectory("选择新的数据存储文件夹");
     if (!picked) return;
     const confirmed = window.confirm(
-      `当前数据约 ${formatSize(storage.size_bytes)}，将复制到：\n${picked}\n\n` +
-      "包括数据库、收件箱与知识库副本；历史备份和其它文件留在原目录。重启拾源后生效。是否继续？",
+      `将把现有数据（约 ${formatSize(storage.size_bytes)}）迁移到：\n${picked}\n\n` +
+      "包含收件箱、知识库文件副本、翻译模型与关联记录；迁移完成后重启软件生效。是否继续？",
     );
     if (!confirmed) return;
     setMoving(true);
@@ -207,7 +228,7 @@ export default function SettingsView({ ready }: { ready: boolean }) {
     try {
       const result = await api.setStorageLocation(picked);
       setStorage({ ...result });
-      setNote(`数据已复制到「${result.data_dir}」，请重启拾源后使用新位置。`);
+      setNote(`原有数据与记录已迁移至「${result.data_dir}」，重启拾源后完全切换。`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -215,50 +236,192 @@ export default function SettingsView({ ready }: { ready: boolean }) {
     }
   };
 
+  const changeUpdateChannel = async (channel: AppUpdateChannel) => {
+    setSaving("update");
+    setError(null);
+    setNote(null);
+    try {
+      const saved = await api.saveAppUpdateSettings({ channel });
+      setUpdateSettings(saved);
+      setNote("更新获取源已切换。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const checkUpdate = async () => {
+    setCheckingUpdate(true);
+    setError(null);
+    setNote(null);
+    try {
+      const result = await api.checkAppUpdate(updateSettings?.channel ?? "auto");
+      setUpdateCheck(result);
+      setUpdateSettings((prev) =>
+        prev
+          ? {
+              ...prev,
+              last_checked_at: result.checked_at,
+              last_remote_version: result.latest_version,
+              last_source: result.source,
+            }
+          : prev,
+      );
+      if (result.has_update) {
+        setNote(`发现新版本 v${result.latest_version}（来自 ${result.source_label}）。`);
+      } else {
+        setNote(`当前已是最新版本 v${result.current_version}（已与 ${result.source_label} 核对）。`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const downloadUpdate = async () => {
+    if (!updateCheck || !updateCheck.download_url) {
+      setError("该版本未提供 Windows 安装包下载链接。");
+      return;
+    }
+    setError(null);
+    setNote(null);
+    try {
+      const status = await api.startAppUpdateDownload({
+        download_url: updateCheck.download_url,
+        version: updateCheck.latest_version,
+        asset_name: updateCheck.asset_name || undefined,
+        sha256: updateCheck.sha256,
+      });
+      setDownloadState(status);
+      setNote(`正在下载 v${updateCheck.latest_version} 安装包…`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const backupAndInstall = async () => {
+    if (!downloadState?.installer_path) return;
+    const confirmed = window.confirm(
+      `即将安装拾源 v${downloadState.version ?? ""}：\n\n` +
+      "1. 自动锁定当前数据目录指针，并对数据库执行刷盘与升级前备份；\n" +
+      "2. 优雅关闭本地核心与数据库服务，然后启动安装向导；\n" +
+      "3. 原有文件副本、知识库与设置全部保留不丢失。\n\n是否继续？",
+    );
+    if (!confirmed) return;
+    setInstallingUpdate(true);
+    setError(null);
+    setNote(null);
+    try {
+      const prepared = await api.prepareSystemUpdate();
+      setNote(`升级前备份已完成（${prepared.backup_kind}），正在关闭核心并启动安装程序…`);
+      await installDownloadedUpdate(downloadState.installer_path);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setInstallingUpdate(false);
+    }
+  };
+
   const answerNeedsEndpoint = answer && answer.provider !== "extractive";
-  const embeddingNeedsEndpoint = embedding && embedding.provider !== "none";
 
   return (
     <div className="view">
       <header className="view-head view-head-stack">
         <div>
-          <p className="eyebrow">解析 · 模型 · 索引</p>
+          <p className="eyebrow">更新 · 存储 · 模型 · 解析</p>
           <h1>设置</h1>
         </div>
       </header>
 
       <Toast text={error || note} tone={error ? "error" : "info"} />
 
+      <section className="panel" aria-label="软件更新">
+        <div className="panel-head">
+          <h2>软件更新</h2>
+          <span className="muted small-text">
+            当前版本 v{updateSettings?.current_version || "0.8.1"}
+            {updateCheck ? ` · 最新 v${updateCheck.latest_version}（${updateCheck.source_label}）` : ""}
+          </span>
+        </div>
+        <div className="settings-grid">
+          <label>
+            更新获取渠道
+            <select
+              value={updateSettings?.channel ?? "auto"}
+              disabled={saving === "update" || checkingUpdate}
+              onChange={(event) => void changeUpdateChannel(event.target.value as AppUpdateChannel)}
+            >
+              <option value="auto">自动优选（拾源官网 yangzz.online / GitHub）</option>
+              <option value="official">拾源官网（https://yangzz.online/SourceLoom/）</option>
+              <option value="github">GitHub（https://github.com/JunyangLian/SourceLoom）</option>
+            </select>
+          </label>
+        </div>
+        <p className="muted small-text">
+          点击「检查更新」才会连接所选官方源。升级前会自动锁定数据目录指针、执行数据库刷盘与备份，并优雅关闭本地服务后再覆盖安装，旧数据完整保留。
+        </p>
+        <div className="panel-actions">
+          <button
+            className="primary"
+            disabled={checkingUpdate || downloadState?.status === "downloading" || installingUpdate}
+            onClick={() => void checkUpdate()}
+          >
+            {checkingUpdate ? "正在检查更新…" : "检查更新"}
+          </button>
+          {updateCheck?.has_update && updateCheck.download_url && downloadState?.status !== "downloading" && (
+            <button
+              className="ghost small"
+              disabled={installingUpdate}
+              onClick={() => void downloadUpdate()}
+            >
+              下载 v{updateCheck.latest_version}
+              {updateCheck.size_bytes ? ` (${formatSize(updateCheck.size_bytes)})` : ""}
+            </button>
+          )}
+          {downloadState?.status === "verified" && downloadState.installer_path && (
+            <button
+              className="primary"
+              disabled={installingUpdate}
+              onClick={() => void backupAndInstall()}
+            >
+              {installingUpdate ? "正在备份并准备安装…" : `备份并安装 v${downloadState.version ?? ""}`}
+            </button>
+          )}
+        </div>
+        {downloadState?.status === "downloading" && (
+          <p className="muted small-text">
+            正在下载 v{downloadState.version}：
+            {downloadState.total_bytes > 0
+              ? ` ${Math.round(downloadState.progress * 100)}%（${formatSize(downloadState.downloaded_bytes)} / ${formatSize(downloadState.total_bytes)}）`
+              : ` 已下载 ${formatSize(downloadState.downloaded_bytes)}`}
+          </p>
+        )}
+        {updateCheck?.has_update && updateCheck.notes ? (
+          <details className="small-text">
+            <summary>查看 v{updateCheck.latest_version} 更新说明</summary>
+            <pre style={{ whiteSpace: "pre-wrap", marginTop: "8px" }}>{updateCheck.notes}</pre>
+          </details>
+        ) : null}
+      </section>
+
       <section className="panel" aria-label="数据存储位置">
         <div className="panel-head">
           <h2>数据存储</h2>
           <span className="muted small-text">
-            {storage
-              ? storage.source === "custom"
-                ? "自定义位置"
-                : storage.source === "env"
-                  ? "开发环境变量指定"
-                  : storage.packaged
-                    ? "默认在安装目录的 data 文件夹"
-                    : "默认位置（开发模式）"
-              : "读取中…"}
+            {storage ? `已占用 ${formatSize(storage.size_bytes)}` : "读取中…"}
           </span>
         </div>
         {storage ? (
           <>
             <div className="settings-grid">
               <label>
-                当前数据目录
+                存储位置
                 <input type="text" readOnly value={storage.data_dir} title={storage.data_dir} />
-              </label>
-              <label>
-                默认位置
-                <input type="text" readOnly value={storage.default_dir} title={storage.default_dir} />
               </label>
             </div>
             <p className="muted small-text">
-              收件箱、知识库文件副本与访问令牌保存在这里（当前约 {formatSize(storage.size_bytes)}）；
-              数据库与向量索引由内嵌 pg0 提供（无需单独安装 PostgreSQL）。更改位置只复制文件副本，原目录保留不删，重启拾源后生效。
+              默认保存在安装目录下的 data 文件夹。更改位置会自动将现有的收件箱、知识库副本及关联记录完整迁移过去。
             </p>
             <div className="panel-actions">
               <button
@@ -266,18 +429,18 @@ export default function SettingsView({ ready }: { ready: boolean }) {
                 disabled={moving || storage.source === "env"}
                 onClick={() => void changeStorage()}
               >
-                {moving ? "正在复制数据…" : "更改位置…"}
+                {moving ? "正在迁移原有数据…" : "更改位置…"}
               </button>
               <button
                 className="ghost small"
                 onClick={() => void openFile(storage.data_dir)}
               >
-                打开数据目录
+                打开文件夹
               </button>
             </div>
           </>
         ) : (
-          <p className="muted small-text">正在读取数据目录…</p>
+          <p className="muted small-text">正在读取存储位置…</p>
         )}
       </section>
 
@@ -293,35 +456,38 @@ export default function SettingsView({ ready }: { ready: boolean }) {
             <label>
               运行模式
               <select
-                value={answer.provider}
-                onChange={(event) =>
-                  setAnswer({ ...answer, provider: event.target.value as AnswerSettings["provider"] })
-                }
+                value={answer.provider === "extractive" ? "extractive" : "openai"}
+                onChange={(event) => {
+                  const nextProvider = event.target.value as AnswerSettings["provider"];
+                  setAnswer({
+                    ...answer,
+                    provider: nextProvider,
+                    allow_cloud: nextProvider !== "extractive",
+                  });
+                }}
               >
-                <option value="extractive">软件本身（默认）</option>
-                <option value="ollama">软件 + 本地模型</option>
-                <option value="openai">软件 + 外部大模型</option>
+                <option value="extractive">软件本身</option>
+                <option value="openai">软件本身 + 大模型</option>
               </select>
             </label>
             {answerNeedsEndpoint ? (
               <>
                 <label>
-                  模型
-                  <input
-                    type="text"
-                    value={answer.model}
-                    onChange={(event) => setAnswer({ ...answer, model: event.target.value })}
-                  />
-                </label>
-                <label>
                   服务地址
                   <input
                     type="text"
                     value={answer.base_url}
-                    placeholder={answer.provider === "ollama"
-                      ? "http://127.0.0.1:11434"
-                      : "https://api.openai.com/v1"}
+                    placeholder="例如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434"
                     onChange={(event) => setAnswer({ ...answer, base_url: event.target.value })}
+                  />
+                </label>
+                <label>
+                  模型
+                  <input
+                    type="text"
+                    value={answer.model}
+                    placeholder="例如 deepseek-chat、gpt-4o-mini、qwen2.5"
+                    onChange={(event) => setAnswer({ ...answer, model: event.target.value })}
                   />
                 </label>
                 <label>
@@ -329,20 +495,26 @@ export default function SettingsView({ ready }: { ready: boolean }) {
                   <input
                     type="password"
                     value={answer.api_key ?? ""}
-                    placeholder={answer.has_key ? "已保存（留空不修改）" : "仅本地加密保存"}
+                    placeholder={
+                      answer.has_key
+                        ? "已保存（留空不修改）"
+                        : isLocalModelUrl(answer.base_url)
+                          ? "本地模型可留空"
+                          : "仅本地加密保存"
+                    }
                     onChange={(event) => setAnswer({ ...answer, api_key: event.target.value })}
                   />
                 </label>
-                {answer.provider === "openai" ? (
+                {!isLocalModelUrl(answer.base_url) && privacy ? (
                   <label className="checkbox-line">
                     <input
                       type="checkbox"
-                      checked={answer.allow_cloud}
+                      checked={privacy.cloud_redaction_enabled}
                       onChange={(event) =>
-                        setAnswer({ ...answer, allow_cloud: event.target.checked })
+                        setPrivacy({ cloud_redaction_enabled: event.target.checked })
                       }
                     />
-                    允许把必要证据发送给外部模型
+                    发往外部模型前自动脱敏敏感信息（回答返回后本地自动还原）
                   </label>
                 ) : null}
               </>
@@ -355,51 +527,6 @@ export default function SettingsView({ ready }: { ready: boolean }) {
           </form>
         ) : (
           <p className="muted small-text">正在读取大模型设置…</p>
-        )}
-      </section>
-
-      <section className="panel" aria-label="OCR 设置">
-        <div className="panel-head">
-          <h2>OCR 引擎</h2>
-          <span className="muted small-text">扫描件与图片按此策略识别</span>
-        </div>
-        {ocr ? (
-          <>
-            <div className="settings-grid">
-              <label>
-                识别引擎
-                <select
-                  value={ocr.policy}
-                  disabled={saving === "ocr"}
-                  onChange={(event) =>
-                    setOcr({ ...ocr, policy: event.target.value as OcrSettings["policy"] })
-                  }
-                >
-                  <option value="rapidocr">{OCR_POLICY_LABEL.rapidocr}</option>
-                  <option value="windows">{OCR_POLICY_LABEL.windows}</option>
-                </select>
-              </label>
-            </div>
-            <div className="panel-actions">
-              <button
-                className="ghost small"
-                aria-label="保存 OCR 策略"
-                disabled={saving === "ocr"}
-                onClick={() => void saveOcr()}
-              >
-                {saving === "ocr" ? "保存中…" : "保存"}
-              </button>
-              <span className="muted small-text">
-                {ocr.engines.length
-                  ? ocr.engines
-                      .map((item) => `${item.label}：${item.available ? "可用" : "不可用"}`)
-                      .join(" · ")
-                  : "正在读取 OCR 引擎状态…"}
-              </span>
-            </div>
-          </>
-        ) : (
-          <p className="muted small-text">正在读取 OCR 设置…</p>
         )}
       </section>
 
@@ -418,7 +545,7 @@ export default function SettingsView({ ready }: { ready: boolean }) {
           <>
             <div className="update-control-main">
               <p className="muted small-text">
-                开启后，放入知识库的文件自动完成深度解析；原文件未变化的条目直接跳过。
+                开启后，放入知识库的文件自动完成深度解析（扫描件与图片统一使用内置离线 PP-OCRv6 small 识别）；原文件未变化的条目直接跳过。
               </p>
               <button
                 role="switch"
@@ -459,99 +586,6 @@ export default function SettingsView({ ready }: { ready: boolean }) {
           </>
         ) : (
           <p className="muted small-text">正在读取解析设置…</p>
-        )}
-      </section>
-
-      <section className="panel" aria-label="向量设置">
-        <div className="panel-head">
-          <h2>嵌入与向量</h2>
-          <span className="muted small-text">用于语义检索召回</span>
-        </div>
-        {embedding ? (
-          <form className="settings-grid" onSubmit={saveEmbedding}>
-            <label>
-              向量来源
-              <select
-                value={embedding.provider}
-                onChange={(event) =>
-                  setEmbedding({
-                    ...embedding,
-                    provider: event.target.value as EmbeddingSettings["provider"],
-                  })
-                }
-              >
-                <option value="none">不启用（仅关键词与初解析）</option>
-                <option value="ollama">本地模型</option>
-                <option value="openai">外部模型</option>
-              </select>
-            </label>
-            {embeddingNeedsEndpoint ? (
-              <>
-                <label>
-                  模型
-                  <input
-                    type="text"
-                    value={embedding.model}
-                    onChange={(event) => setEmbedding({ ...embedding, model: event.target.value })}
-                  />
-                </label>
-                <label>
-                  服务地址
-                  <input
-                    type="text"
-                    value={embedding.base_url}
-                    placeholder={embedding.provider === "ollama"
-                      ? "http://127.0.0.1:11434"
-                      : "https://api.openai.com/v1"}
-                    onChange={(event) => setEmbedding({ ...embedding, base_url: event.target.value })}
-                  />
-                </label>
-                <label>
-                  API Key
-                  <input
-                    type="password"
-                    value={embedding.api_key ?? ""}
-                    placeholder={embedding.has_key ? "已保存（留空不修改）" : "仅本地加密保存"}
-                    onChange={(event) => setEmbedding({ ...embedding, api_key: event.target.value })}
-                  />
-                </label>
-                <label>
-                  召回条数
-                  <input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={embedding.top_k}
-                    onChange={(event) =>
-                      setEmbedding({ ...embedding, top_k: Number(event.target.value) || 1 })
-                    }
-                  />
-                </label>
-                {embedding.provider === "openai" ? (
-                  <label className="checkbox-line">
-                    <input
-                      type="checkbox"
-                      checked={embedding.allow_cloud}
-                      onChange={(event) =>
-                        setEmbedding({ ...embedding, allow_cloud: event.target.checked })
-                      }
-                    />
-                    允许把文本片段发送给外部向量服务
-                  </label>
-                ) : null}
-              </>
-            ) : null}
-            {embedding.last_error ? (
-              <div className="alert error">{embedding.last_error}</div>
-            ) : null}
-            <div className="panel-actions">
-              <button className="primary" type="submit" disabled={saving === "embedding"}>
-                {saving === "embedding" ? "保存中…" : "保存"}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <p className="muted small-text">正在读取向量设置…</p>
         )}
       </section>
     </div>

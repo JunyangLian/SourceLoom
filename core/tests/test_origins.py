@@ -236,3 +236,26 @@ def test_library_update_api_lists_diff_and_handles_action(tmp_path, monkeypatch)
         assert dismissed.status_code == 200
         assert dismissed.json()["state"] == "resolved"
         assert client.get(f"/api/libraries/{library_id}/updates").json()["count"] == 0
+
+def test_reviewed_snapshot_must_match_even_after_new_poll(tmp_path, monkeypatch):
+    import pytest
+
+    conn, library, source, copied = _prepare(tmp_path, monkeypatch)
+    library_id = library["library_id"]
+    original = copied.read_bytes()
+    source.write_text("样本量 132。", encoding="utf-8")
+    origins.poll_once(conn, library_id=library_id)
+    cid = _change_candidate(conn, library_id)["candidate_id"]
+    first = origins.diff_origin(conn, cid)
+    source.write_text("样本量 999。", encoding="utf-8")
+    origins.poll_once(conn, library_id=library_id)
+    for action in (origins.adopt, origins.keep_both, origins.dismiss):
+        with pytest.raises(origins.SourceChanged):
+            action(conn, library_id, cid, fingerprint=first["fingerprint"])
+        assert copied.read_bytes() == original
+        assert _change_candidate(conn, library_id)["candidate_id"] == cid
+    latest = origins.diff_origin(conn, cid)
+    assert latest["fingerprint"] != first["fingerprint"]
+    origins.adopt(conn, library_id, cid, fingerprint=latest["fingerprint"])
+    assert copied.read_bytes() == source.read_bytes()
+    conn.close()

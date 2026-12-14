@@ -141,3 +141,30 @@ def test_invalid_model_output_degrades_without_crash(conn, tmp_path, monkeypatch
 
     assert result["status"] == "failed"
     assert result["candidates"] == 0
+
+
+def test_unified_llm_mode_recognizes_local_endpoints_without_api_key(conn):
+    project = projects.create_project(conn, "本地隐私项目", privacy_policy="local_only")
+    model_settings.update_settings(conn, {
+        "provider": "openai",
+        "base_url": "http://127.0.0.1:11434",
+        "model": "qwen2.5:7b",
+        "allow_cloud": True,
+    })
+
+    settings = model_settings.load_settings(conn)
+    assert model_settings.is_local_url(settings["base_url"]) is True
+    assert model_settings.uses_ollama_protocol(settings) is True
+    assert knowledge.generated_enabled(settings) is True
+    assert intelligence.mode(conn, project["project_id"]) == "local"
+
+    model_settings.update_settings(conn, {
+        "provider": "openai",
+        "base_url": "http://localhost:8000/v1",
+        "model": "qwen2.5-vllm",
+        "allow_cloud": True,
+    })
+    vllm_settings = model_settings.load_settings(conn)
+    assert model_settings.is_local_url(vllm_settings["base_url"]) is True
+    assert model_settings.uses_ollama_protocol(vllm_settings) is False
+    assert intelligence.mode(conn, project["project_id"]) == "local"

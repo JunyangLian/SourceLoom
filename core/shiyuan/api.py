@@ -22,12 +22,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import (__version__, agent, config, db, duplicates, embeddings, external, facsimile,
-               families, indexer, ingest, ingest_records, intelligence, inventory,
-               knowledge, knowledge_governance, knowledge_pack, libraries,
-               maintenance, model_settings, ocr, origins, preview, projects, query,
+from . import (__version__, agent, app_updater, config, db, duplicates, embeddings, external,
+               facsimile, families, indexer, ingest, ingest_records, intelligence, inventory,
+               job_queue, knowledge, knowledge_governance, knowledge_pack, libraries,
+               maintenance, model_settings, ocr, origins, preview, privacy_gate, projects, query,
                redaction, scanner, search, secrets_store, sprite, storage, store,
-               translation, updates, upgrade, versioning, watcher)
+               translation, updates, upgrade, usage_ledger, versioning, watcher)
 from .config import db_path
 
 
@@ -71,15 +71,33 @@ def _remove_api_token(app: FastAPI) -> None:
     app.state.api_token = None
 
 
+_shutdown_hook = None
+
+
+def register_shutdown_hook(callback) -> None:
+    """由 __main__.py 注册 uvicorn.Server 优雅退出回调。"""
+    global _shutdown_hook
+    _shutdown_hook = callback
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     conn = db.connect()
     db.init_db(conn)
+    try:
+        storage.reconcile_internal_records(conn)
+    except Exception:
+        pass
     if os.name == "nt":
         try:
             secrets_store.migrate_app_settings(conn)
         except Exception:
             pass  # 迁移失败不应阻止核心启动；下次启动会重试
+    # 崩溃/重启后自动回收卡死的持久化后台任务
+    try:
+        job_queue.recover_stale_running(conn, stale_seconds=0)
+    except Exception:
+        pass
     # 旧库升级后新表是空的：在后台补齐 bigram / 章节 / 实体 / 主题。
     pending_upgrade = upgrade.pending(conn)
     conn.close()
@@ -319,6 +337,7 @@ class DuplicateDecisionPayload(BaseModel):
 
 
 class OriginActionPayload(BaseModel):
+    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     action: str = Field(pattern="^(adopt|keep_both|dismiss)$")
 
 
@@ -577,6 +596,9 @@ class AgentQueryPayload(BaseModel):
     source_id: str | None = None
     ext: str | None = None
     mtime_days: int | None = None
+    project_id: str | None = None
+    scope: str | None = None
+    redact_cloud: bool | None = None
     history: list[AgentTurn] = Field(default_factory=list, max_length=3)
 
 
@@ -592,7 +614,11 @@ def agent_query(payload: AgentQueryPayload) -> StreamingResponse:
             for event in agent.run(
                 connection, payload.question,
                 source_id=payload.source_id, ext=payload.ext,
-                mtime_days=payload.mtime_days, history=history,
+                mtime_days=payload.mtime_days,
+                project_id=payload.project_id,
+                scope=payload.scope,
+                redact_cloud=payload.redact_cloud,
+                history=history,
             ):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         finally:
@@ -1456,6 +1482,46 @@ def sprite_paste(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/activity")
+def activity(recent: list[str] = Query(default=[]),
+             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return libraries.activity(conn, recent)
+
+
+@app.post("/api/inbox/discard")
+def discard_pending(payload: LibraryImportPayload,
+                    conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        inbox = sprite.ensure_inbox(conn)
+        return libraries.remove_files(conn, inbox["source_id"], payload.location_ids,
+                                      pending_only=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/inbox/thumbnail")
+def thumbnail(location_id: str, conn: sqlite3.Connection = Depends(get_conn)):
+    import io
+    from PIL import Image, ImageOps
+
+    row = conn.execute(
+        "SELECT l.path FROM asset_locations l JOIN sources s USING (source_id)"
+        " WHERE l.location_id = ? AND s.kind = 'inbox' AND l.selected = 0"
+        " AND l.availability = 'AVAILABLE'", (location_id,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="待处理图片不存在")
+    try:
+        with Image.open(row["path"]) as image:
+            image.thumbnail((320, 220))
+            buffer = io.BytesIO()
+            ImageOps.exif_transpose(image).convert("RGBA").save(buffer, "PNG")
+        return Response(buffer.getvalue(), media_type="image/png",
+                        headers={"Cache-Control": "no-store"})
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=422, detail="无法生成缩略图") from exc
+
+
 @app.get("/api/inbox/ingest-records")
 def inbox_ingest_records(limit: int = 50,
                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
@@ -1599,14 +1665,16 @@ def library_update_action(library_id: str, candidate_id: str,
     """处理来源更新：adopt 使用新版本 / keep_both 两份都保留 / dismiss 保持旧版。"""
     try:
         libraries.get_library(conn, library_id)
+        if payload.action != "dismiss" and not payload.fingerprint:
+            raise HTTPException(status_code=409, detail="请先重新查看文件差异再确认。")
         if payload.action == "adopt":
-            return origins.adopt(conn, library_id, candidate_id)
+            return origins.adopt(conn, library_id, candidate_id, fingerprint=payload.fingerprint)
         if payload.action == "keep_both":
-            return origins.keep_both(conn, library_id, candidate_id)
-        return origins.dismiss(conn, library_id, candidate_id)
+            return origins.keep_both(conn, library_id, candidate_id, fingerprint=payload.fingerprint)
+        return origins.dismiss(conn, library_id, candidate_id, fingerprint=payload.fingerprint)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
-    except origins.BusyError as exc:
+    except (origins.BusyError, origins.SourceChanged) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1815,3 +1883,170 @@ def maintenance_organize(source_id: str | None = None,
                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     """重建实体与主题索引，清除正文变化留下的脏标记。"""
     return _start_maintenance("organize", source_id, conn)
+
+
+# ---------------------------------------------------------------- 隐私门禁、任务队列与用量账本（v0.8.1）
+
+class PrivacySettingsPayload(BaseModel):
+    cloud_redaction_enabled: bool
+
+
+@app.get("/api/settings/privacy")
+def get_privacy_settings(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    policy = privacy_gate.load_cloud_redaction_policy(conn)
+    return {"cloud_redaction_enabled": policy["enabled"]}
+
+
+@app.put("/api/settings/privacy")
+def put_privacy_settings(payload: PrivacySettingsPayload,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    saved = privacy_gate.update_cloud_redaction_policy(conn, payload.cloud_redaction_enabled)
+    return {"cloud_redaction_enabled": saved["enabled"]}
+
+
+@app.get("/api/jobs")
+def get_cognitive_jobs(project_id: str | None = None,
+                       status: str | None = None,
+                       kind: str | None = None,
+                       limit: int = 50,
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return job_queue.list_jobs(conn, project_id=project_id, status=status,
+                                   kind=kind, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/jobs/{job_id}")
+def get_cognitive_job(job_id: str,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    job = job_queue.get_job(conn, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return job
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_cognitive_job(job_id: str,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    job = job_queue.cancel(conn, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="任务不存在或已结束")
+    return job
+
+
+@app.get("/api/usage/summary")
+def get_usage_summary(project_id: str | None = None,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return usage_ledger.daily_summary(conn, project_id=project_id)
+
+
+# ---------------------------------------------------------------- 应用内版本检测与无损升级（v0.8.1）
+
+class AppUpdateSettingsPayload(BaseModel):
+    channel: str | None = Field(default=None, max_length=32)
+    manifest_url: str | None = Field(default=None, max_length=2048)
+    github_repo: str | None = Field(default=None, max_length=200)
+
+
+class AppUpdateCheckPayload(BaseModel):
+    channel: str | None = Field(default=None, max_length=32)
+    manifest_url: str | None = Field(default=None, max_length=2048)
+
+
+class AppUpdateDownloadPayload(BaseModel):
+    download_url: str = Field(min_length=1, max_length=2048)
+    version: str = Field(min_length=1, max_length=64)
+    asset_name: str | None = Field(default=None, max_length=255)
+    sha256: str | None = Field(default=None, max_length=64)
+
+
+@app.get("/api/app-update/settings")
+def get_app_update_settings(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    data = app_updater.load_settings(conn)
+    data["current_version"] = __version__
+    return data
+
+
+@app.put("/api/app-update/settings")
+def put_app_update_settings(payload: AppUpdateSettingsPayload,
+                            conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        saved = app_updater.save_settings(
+            conn,
+            channel=payload.channel,
+            manifest_url=payload.manifest_url,
+            github_repo=payload.github_repo,
+        )
+        saved["current_version"] = __version__
+        return saved
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/app-update/check")
+def check_app_update(payload: AppUpdateCheckPayload | None = None,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """用户手动检查新版本；默认不联网，只在显式调用本接口时发起网络请求。"""
+    try:
+        return app_updater.check_for_update(
+            conn,
+            channel=(payload.channel if payload else None),
+            manifest_url=(payload.manifest_url if payload else None),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/app-update/download", status_code=202)
+def start_app_update_download(payload: AppUpdateDownloadPayload) -> dict:
+    try:
+        return app_updater.start_download(
+            download_url=payload.download_url,
+            version=payload.version,
+            asset_name=payload.asset_name,
+            expected_sha256=payload.sha256,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/app-update/download")
+def get_app_update_download() -> dict:
+    return app_updater.download_status()
+
+
+@app.get("/api/app-update/backups")
+def get_app_update_backups() -> dict:
+    return app_updater.list_backups()
+
+
+@app.post("/api/system/prepare-update")
+def prepare_system_update(request: Request,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    """升级前停写并备份：停止后台监听、锁定数据指针、PG CHECKPOINT + 导出备份。"""
+    knowledge.stop_worker()
+    origin_monitor = getattr(request.app.state, "origin_monitor", None)
+    if origin_monitor is not None:
+        origin_monitor.stop()
+        request.app.state.origin_monitor = None
+    manager = getattr(request.app.state, "watcher", None)
+    if manager is not None:
+        manager.stop()
+        request.app.state.watcher = None
+    return app_updater.prepare_update(conn)
+
+
+@app.post("/api/system/shutdown")
+def request_system_shutdown() -> dict:
+    """优雅退出核心服务（仅本机令牌可调用），让 lifespan 与 pg0_runtime.stop() 完整执行。"""
+    hook = _shutdown_hook
+    if hook is not None:
+        def _delayed() -> None:
+            time.sleep(0.15)
+            hook()
+        threading.Thread(target=_delayed, name="graceful-shutdown", daemon=True).start()
+        return {"status": "shutting_down", "graceful": True}
+    return {"status": "no_hook", "graceful": False}

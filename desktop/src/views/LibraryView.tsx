@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatSize, formatTime } from "../api";
 import type { InventoryFile, KnowledgeLibrary } from "../api";
 import { pickFiles } from "../tauri";
@@ -8,6 +8,7 @@ import DocumentPreviewModal, { type PreviewTarget } from "./DocumentPreviewModal
 import DuplicateReviewPanel from "./DuplicateReviewPanel";
 import LibraryUpdatesPanel from "./LibraryUpdatesPanel";
 import Toast from "./Toast";
+import { FilePager, useFilePage } from "./FilePager";
 
 const STATUS_LABEL: Record<InventoryFile["status"], string> = {
   discovered: "待选",
@@ -16,9 +17,7 @@ const STATUS_LABEL: Record<InventoryFile["status"], string> = {
   failed: "失败",
 };
 
-interface Row extends InventoryFile {
-  source_label: string;
-}
+type Row = InventoryFile;
 
 export default function LibraryView({
   ready = true,
@@ -29,11 +28,11 @@ export default function LibraryView({
   visible?: boolean;
 }) {
   const [libraries, setLibraries] = useState<KnowledgeLibrary[]>([]);
+  const [tab, setTab] = useState<"files" | "updates" | "duplicates">("files");
   const [active, setActive] = useState<KnowledgeLibrary | null>(null);
-  const [rows, setRows] = useState<Row[]>([]);
-  const [query, setQuery] = useState("");
+  const page = useFilePage(active?.library_id ?? "", true, ready && visible && tab === "files");
+  const { items: rows, query, loading: filesLoading } = page;
   const [loading, setLoading] = useState(false);
-  const [filesLoading, setFilesLoading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<Row | null>(null);
@@ -46,7 +45,6 @@ export default function LibraryView({
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
-  const [tab, setTab] = useState<"files" | "updates" | "duplicates">("files");
   const [updateCount, setUpdateCount] = useState(0);
   const [duplicateCount, setDuplicateCount] = useState(0);
   const [retrying, setRetrying] = useState<string | null>(null);
@@ -83,46 +81,15 @@ export default function LibraryView({
     void loadLibraries(!first);
   }, [ready, visible, loadLibraries]);
 
-  const loadFiles = useCallback(async (library: KnowledgeLibrary) => {
-    setFilesLoading(true);
-    setError(null);
-    try {
-      const data = await api.inventoryFiles(library.library_id, {
-        selected: "1",
-        limit: 500,
-      });
-      setRows(data.items
-        .filter((item) => item.status !== "discovered")
-        .map((item) => ({ ...item, source_label: library.name }))
-        .sort((left, right) =>
-          (right.first_seen_at ?? right.mtime ?? "").localeCompare(
-            left.first_seen_at ?? left.mtime ?? "",
-          )));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setFilesLoading(false);
-    }
-  }, []);
-
-  // 打开某个知识库后每 5 秒刷新文件状态；页面隐藏时不轮询，回来时立即刷新一次。
-  useEffect(() => {
-    if (!active || !ready || !visible) return undefined;
-    void loadFiles(active);
-    const timer = window.setInterval(() => void loadFiles(active), 5000);
-    return () => window.clearInterval(timer);
-  }, [active, ready, visible, loadFiles]);
-
   const refreshAll = async () => {
     if (!active) return;
-    await loadFiles(active);
     await loadLibraries();
+    window.dispatchEvent(new Event("shiyuan:activity"));
   };
 
   const openLibrary = (library: KnowledgeLibrary) => {
     setActive(library);
-    setRows([]);
-    setQuery("");
+    page.filter("");
     setNotice(null);
     setError(null);
     setTab("files");
@@ -132,7 +99,6 @@ export default function LibraryView({
 
   const back = () => {
     setActive(null);
-    setRows([]);
     setPreview(null);
     void loadLibraries();
   };
@@ -205,7 +171,7 @@ export default function LibraryView({
           : failed[0]?.message || "没有可放入的文件。",
       );
       if (!result.collected && failed.length) setError(failed[0].message);
-      await loadFiles(active);
+      await page.load();
       await loadLibraries();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -222,7 +188,7 @@ export default function LibraryView({
     try {
       await api.removeLibraryFiles(active.library_id, [row.location_id]);
       setConfirmRemove(null);
-      await loadFiles(active);
+      await page.load();
       await loadLibraries();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -240,7 +206,7 @@ export default function LibraryView({
       const result = await api.retryJob(row.job_id);
       notify(result.state === "ok" ? "已重新解析成功。" : "已重试，仍未解析成功。",
              result.state === "ok" ? "info" : "error");
-      await loadFiles(active);
+      await page.load();
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), "error");
     } finally {
@@ -272,14 +238,6 @@ export default function LibraryView({
     }
   };
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return rows;
-    return rows.filter((item) =>
-      item.name.toLowerCase().includes(needle)
-      || item.path.toLowerCase().includes(needle));
-  }, [query, rows]);
-
   const openSplitPreview = (item: Row) => {
     setPreviewTarget({
       name: item.name,
@@ -308,7 +266,7 @@ export default function LibraryView({
             <h1 style={{ marginTop: 12 }}>{active.name}</h1>
           </div>
           <div className="sprite-footer-actions">
-            <button className="ghost small" disabled={filesLoading} onClick={() => void loadFiles(active)}>
+            <button className="ghost small" disabled={filesLoading} onClick={() => void page.load()}>
               {filesLoading ? "读取中…" : "刷新"}
             </button>
             {active.can_add && (
@@ -326,7 +284,7 @@ export default function LibraryView({
 
         <div className="section-toolbar">
           <span className="muted small-text">
-            共 {rows.length} 个文件 · 已入库 {ingested} · 解析中 {parsing} · 失败 {failed}
+            {query ? "匹配" : "共"} {page.total} 个文件 · 本页已入库 {ingested} · 解析中 {parsing} · 失败 {failed}
           </span>
         </div>
 
@@ -369,42 +327,40 @@ export default function LibraryView({
         <div className="inventory-file-filters">
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => page.filter(event.target.value)}
             placeholder="按文件名或路径筛选"
             aria-label="筛选知识库文件"
           />
+          <FilePager page={page} />
         </div>
-
-        {filtered.length === 0 && !filesLoading ? (
+        {page.error && <div className="alert error">{page.error}</div>}
+        {rows.length === 0 && !filesLoading ? (
           error ? (
             <div className="empty">
               <div className="empty-title">读取知识库失败</div>
               <p>{error}</p>
-              <button className="ghost small" onClick={() => void loadFiles(active)}>
+              <button className="ghost small" onClick={() => void page.load()}>
                 重试
               </button>
             </div>
           ) : (
             <div className="empty">
-              <div className="empty-title">这个知识库还是空的</div>
-              <p>
-                点「添加文件」选择文档，或把图片、PDF、文档拖到桌面小精灵上；
-                放入后会自动解析并进入检索。
-              </p>
+              <div className="empty-title">{query ? "没有匹配的文件" : "这个知识库还是空的"}</div>
+              {!query && <p>点「添加文件」直接入库，或在收件箱勾选资料后加入这里。</p>}
             </div>
           )
         ) : (
-          <div className="inventory-file-list">
-            {filtered.map((item) => (
+          <div className="inventory-file-list" key={page.offset}>
+            {rows.map((item) => (
               <div
                 key={item.location_id}
                 className={`inventory-file${item.status === "ingested" ? " selected" : ""}`}
               >
                 <span className="inventory-file-main">
                   <span className="inventory-file-name" title={item.path}>{item.name}</span>
-                  <span className="inventory-file-path" title={item.path}>
-                    {item.rel_path || item.path}
-                  </span>
+                  {item.rel_path && item.rel_path !== item.name && (
+                    <span className="inventory-file-path" title={item.path}>{item.rel_path}</span>
+                  )}
                 </span>
                 <span className={`inventory-file-status ${item.status}`}>
                   {STATUS_LABEL[item.status]}
@@ -635,7 +591,13 @@ export default function LibraryView({
                   {library.kind === "legacy" && <span className="chip warn">历史资料</span>}
                   {library.kind === "library" && <span className="chip ok">知识库</span>}
                 </div>
-                <div className="source-path" title={library.path}>{library.path}</div>
+                {(library.update_count ?? 0) > 0 && (
+                  <button className="chip warn" onClick={() => {
+                    openLibrary(library);
+                    setTab("updates");
+                  }}>{library.update_count} 个版本待确认 →</button>
+                )}
+                <details className="source-path"><summary>存储位置</summary>{library.path}</details>
                 <div className="source-stats">
                   <span>{library.file_count} 个文件</span>
                   <span>{library.char_count} 字</span>

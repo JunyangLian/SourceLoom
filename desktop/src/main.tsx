@@ -5,6 +5,7 @@ import PinApp from "./PinApp";
 import SpriteApp from "./SpriteApp";
 import SpritePanelApp from "./SpritePanelApp";
 import "./styles.css";
+import "./workspace.css";
 
 const params = new URLSearchParams(window.location.search);
 const spriteMode = params.get("sprite") === "1";

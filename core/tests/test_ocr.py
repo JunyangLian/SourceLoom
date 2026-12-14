@@ -266,16 +266,18 @@ def test_rapid_reading_order_handles_skewed_line_segments():
     assert [text for text, _ in ordered] == ["左段", "右段"]
 
 
-def test_ocr_policy_settings_default_and_validation(client, monkeypatch):
+def test_ocr_policy_settings_default_and_validation(client, conn, monkeypatch):
+    # 即使旧库曾写入 windows，读取时也强制锁定为 rapidocr。
+    conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES ('ocr', '{\"policy\": \"windows\"}')"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    )
     initial = client.get("/api/settings/ocr").json()
     assert initial["policy"] == "rapidocr"
-    rapid = next(item for item in initial["engines"] if item["engine"] == "rapidocr")
-    assert rapid["available"] is False
+    assert [item["engine"] for item in initial["engines"]] == ["rapidocr"]
 
     assert client.put("/api/settings/ocr", json={"policy": "bad"}).status_code == 400
-    saved = client.put("/api/settings/ocr", json={"policy": "windows"})
-    assert saved.status_code == 200
-    assert saved.json()["policy"] == "windows"
+    assert client.put("/api/settings/ocr", json={"policy": "windows"}).status_code == 400
 
     monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", True)
     saved = client.put("/api/settings/ocr", json={"policy": "rapidocr"})

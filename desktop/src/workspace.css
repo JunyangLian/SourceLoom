@@ -1,0 +1,53 @@
+/* 主导航底部保留常用设置。 */
+.sidebar .nav { flex: 1; min-height: 0; overflow-y: auto; }
+.sidebar .nav-item:last-child { margin-top: auto; }
+.nav-count {
+  margin-left: auto;
+  min-width: 21px;
+  padding: 3px 6px;
+  border-radius: 20px;
+  background: #e6f2ff;
+  color: #125793;
+  font-size: 12px;
+  text-align: center;
+}
+.nav-item.active .nav-count { background: white; }
+.sidebar-collapsed .nav-count { display: none; }
+.home-activity { display: grid; gap: 16px; }
+.home-activity h2 { margin: 0 0 12px; font-size: 17px; }
+.home-intro { padding: 24px; background: #f4f9ff; border-radius: 16px; }
+.home-intro p { margin: 0 0 20px; color: #496076; }
+.home-intro button + button { margin-left: 8px; }
+.home-action, .home-recent button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #f1f7ff;
+  color: #193f67;
+}
+.home-action span, .home-recent span { margin-left: auto; color: #23629c; flex-shrink: 0; }
+.home-recent { min-width: 0; padding: 8px 0; }
+.home-recent button { background: transparent; padding: 10px 12px; }
+.home-recent strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-action:hover, .home-recent button:hover { background: #e5f1ff; }
+.file-pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 8px 0; font-size: 13px; }
+.inbox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding: 10px; }
+.inbox-grid .inventory-file { position: relative; flex-wrap: wrap; border: 1px solid var(--hairline); border-radius: 12px; }
+.inbox-grid .inventory-file-main { flex-basis: 100%; }
+.inbox-grid .inventory-file-meta { display: none; }
+.inbox-grid input[type=checkbox] { position: absolute; top: 12px; left: 12px; width: 18px; height: 18px; }
+.inbox-thumbnail { width: 100%; height: 114px; border-radius: 8px; background: #f1f5fa; border: none; color: #43607b; font-weight: 600; }
+.inbox-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.sprite-panel .sprite-quick-search { flex: none; margin: 8px 12px; width: calc(100% - 24px); font-size: 13px; padding: 8px 10px; border: 1px solid #cad8e5; border-radius: 10px; }
+.source-path summary { cursor: pointer; }
+
+.home-action .recent-names { color: #536b84; min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-recent { max-width: 170px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.inventory-file-filters .file-pager { margin: 0 0 0 auto; }
+.search-meta summary { cursor: pointer; }

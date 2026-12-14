@@ -72,6 +72,13 @@ export interface InventoryFile {
   job_stage: string | null;
 }
 
+export interface Activity {
+  collected?: string[];
+  pending: number;
+  updates: number;
+  recent: { location_id: string; name: string; path: string; ext: string; label: string }[];
+}
+
 export interface InventoryFiles {
   items: InventoryFile[];
   total: number;
@@ -120,6 +127,7 @@ export interface VersionCandidate {
 }
 
 export interface VersionDiff {
+  fingerprint?: string;
   available: boolean;
   reason?: string;
   summary?: {
@@ -1019,6 +1027,68 @@ export interface StorageInfo {
   copied_entries?: number;
 }
 
+export interface PrivacySettings {
+  cloud_redaction_enabled: boolean;
+}
+
+export type AppUpdateChannel = "auto" | "official" | "github";
+
+export interface AppUpdateSettings {
+  current_version: string;
+  channel: AppUpdateChannel;
+  official_url: string;
+  github_url: string;
+  manifest_url: string;
+  github_repo: string;
+  last_checked_at: string | null;
+  last_remote_version: string | null;
+  last_source?: string | null;
+}
+
+export interface AppUpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  channel: AppUpdateChannel;
+  source: "official" | "github" | "manifest";
+  source_label: string;
+  endpoint: string;
+  checked_at: string;
+  tag: string;
+  notes: string;
+  published_at: string | null;
+  release_url: string;
+  asset_name: string;
+  download_url: string;
+  size_bytes: number;
+  sha256: string | null;
+}
+
+export interface AppUpdateDownloadStatus {
+  status: "idle" | "downloading" | "verified" | "error";
+  version: string | null;
+  url: string | null;
+  installer_path: string | null;
+  downloaded_bytes: number;
+  total_bytes: number;
+  progress: number;
+  sha256: string | null;
+  sha256_verified: boolean;
+  error: string | null;
+}
+
+export interface PrepareUpdateResult {
+  ready: boolean;
+  current_version: string;
+  schema_version: number;
+  data_dir: string;
+  pointer: string;
+  pointer_written: boolean;
+  checkpoint_ok: boolean;
+  backup_kind: string;
+  backup_path: string;
+}
+
 export interface MaintenanceEvent {
   event_id: number;
   type: string;
@@ -1562,6 +1632,36 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ path }),
     }),
+  privacySettings: () => request<PrivacySettings>("/api/settings/privacy"),
+  savePrivacySettings: (payload: PrivacySettings) =>
+    request<PrivacySettings>("/api/settings/privacy", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  appUpdateSettings: () => request<AppUpdateSettings>("/api/app-update/settings"),
+  saveAppUpdateSettings: (payload: { channel?: AppUpdateChannel; manifest_url?: string; github_repo?: string }) =>
+    request<AppUpdateSettings>("/api/app-update/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  checkAppUpdate: (channel?: AppUpdateChannel) =>
+    request<AppUpdateCheckResult>("/api/app-update/check", {
+      method: "POST",
+      body: JSON.stringify(channel ? { channel } : {}),
+    }),
+  startAppUpdateDownload: (payload: {
+    download_url: string;
+    version: string;
+    asset_name?: string;
+    sha256?: string | null;
+  }) =>
+    request<AppUpdateDownloadStatus>("/api/app-update/download", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  appUpdateDownloadStatus: () => request<AppUpdateDownloadStatus>("/api/app-update/download"),
+  prepareSystemUpdate: () =>
+    request<PrepareUpdateResult>("/api/system/prepare-update", { method: "POST" }),
   translationSettings: () => request<TranslationSettings>("/api/settings/translation"),
   saveTranslationSettings: (payload: Record<string, unknown>) =>
     request<TranslationSettings>("/api/settings/translation", {
@@ -1664,6 +1764,16 @@ export const api = {
         body: JSON.stringify({ source_id: sourceId, location_ids: locationIds, selected }),
       },
     ),
+  activity: (ids: string[]) => {
+    const params = new URLSearchParams();
+    ids.forEach((id) => params.append("recent", id));
+    return request<Activity>("/api/activity?" + params.toString());
+  },
+  thumbnail: (id: string) => requestBlob("/api/inbox/thumbnail?location_id=" + encodeURIComponent(id)),
+  discardPending: (locationIds: string[]) =>
+    request<{ removed: number; files_failed?: number }>("/api/inbox/discard", {
+      method: "POST", body: JSON.stringify({ location_ids: locationIds }),
+    }),
   ingestRecords: (limit = 50) =>
     request<{ items: IngestRecord[] }>(`/api/inbox/ingest-records?limit=${limit}`),
   versionCandidates: (state = "active") =>
@@ -1784,6 +1894,7 @@ export const api = {
     libraryId: string,
     candidateId: string,
     action: "adopt" | "keep_both" | "dismiss",
+    fingerprint?: string,
   ) =>
     request<{
       candidate_id: string;
@@ -1795,7 +1906,7 @@ export const api = {
     }>(
       `/api/libraries/${encodeURIComponent(libraryId)}/updates/`
       + `${encodeURIComponent(candidateId)}/action`,
-      { method: "POST", body: JSON.stringify({ action }) },
+      { method: "POST", body: JSON.stringify({ action, fingerprint }) },
     ),
   spriteCollect: (paths: string[]) =>
     request<{

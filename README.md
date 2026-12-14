@@ -9,7 +9,7 @@
 ![Core](https://img.shields.io/badge/core-Python%203.10%2B-3776AB)
 ![Local-first](https://img.shields.io/badge/local--first-offline%20ready-2ea44f)
 
-[下载安装包](https://github.com/JunyangLian/SourceLoom/releases/latest) · [快速开始](#快速开始) · [桌面小精灵](#桌面小精灵) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
+[官网下载](https://yangzz.online/SourceLoom/) · [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) · [v0.8.1 新特性](#v081-更新亮点) · [快速开始](#快速开始) · [桌面小精灵](#桌面小精灵) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
 
 **[简体中文](#zh) | [English](#en)**
 
@@ -32,6 +32,14 @@
 
 它不是网盘、笔记软件或聊天机器人，也不做 Markdown 编辑器、团队协作与多租户服务。
 
+## v0.8.1 更新亮点
+
+- **应用内无损更新**：在「设置 → 软件更新」内置双官方源（[拾源官网](https://yangzz.online/SourceLoom/) 与 GitHub Releases，支持自动优选）与 SHA-256 校验；升级前自动锁定数据目录指针、执行 PostgreSQL 刷盘与快照备份、优雅停机后再启动安装向导，旧资料与索引完整保留。
+- **大模型设置精简与智能回答引导**：运行模式收敛为**「软件本身」**与**「软件本身 + 大模型」**两项，自动识别本机模型地址（免填 API Key）与远程 OpenAI 兼容接口；未配置大模型时在检索页点击「智能回答」会自动弹出配置指引窗口，填完地址即可立即继续回答。
+- **单一数据存储位置与全量迁移**：数据目录简化为单一「存储位置」（默认安装目录下的 `data\`），更改位置时自动迁移收件箱、知识库副本、翻译模型与缓存，并同步更新数据库内全部路径记录。
+- **隐私门禁与安全加固**：新增全链路资产/项目级 `local_only` 云外发拦截、发往外部大模型前自动脱敏敏感信息（回答返回后本地还原），以及不可信文档原文的随机边界标签与提示词注入信号检测。
+- **解析与设置体验收敛**：OCR 统一使用随包离线运行的 PP-OCRv6 small；侧边栏将「设置」与核心就绪状态合二为一；新增版本化数据库迁移框架（`schema_migrations`）、持久化任务队列与模型调用预算账本。
+
 ## 桌面小精灵
 
 <table>
@@ -45,7 +53,7 @@
 
 - **拖进来就收下**：把文件拖到它身上，文件立即进入收件箱并开始解析，原件保持不动。
 - **剪贴板也能收**：复制的文字、截图或文件，在右键菜单里选「粘贴到收件箱」即可。
-- **点一下看最近收集**：会打开最近收集的面板，里面的内容可以贴在屏幕上预览。
+- **点击小精灵** 打开最近收集面板，输入关键词检索知识库，点击结果即可贴屏预览。
 - **跟着屏幕走**：可以拖到任意位置；切换显示器或调整缩放后，它会自己回到可见区域。
 - **三种形象**：小仓鼠、小猫、小狗，在「小精灵」页切换后立即生效。
 
@@ -53,7 +61,7 @@
 
 ```mermaid
 flowchart LR
-    A["收集<br/>拖到小精灵 · 授权文件夹"] --> B["保存副本<br/>解析正文 · 按需 OCR"]
+    A["收集<br/>拖到小精灵 · 选择文件"] --> B["保存副本<br/>解析正文 · 按需 OCR"]
     B --> C{"加入知识库"}
     C -->|是| D["分块 · 全文索引<br/>版本归并 · 可选向量"]
     D --> E["检索 · 智能回答 · 知识包"]
@@ -68,7 +76,7 @@ flowchart LR
 
 ### 收集与入库
 
-- **授权文件夹**：只读监听本机目录，新增、修改、改名都会同步；不移动、不改名原件。
+- **直接添加**：打开目标知识库，点击「添加文件」选择本地文件，拾源保存副本并直接入库。
 - **拖入即解析**：文件进入收件箱后立即提取正文，扫描件与图片按需 OCR。
 - **勾选才入库**：只有加入知识库的文件才进入检索、项目与外部接口。
 - **入库记录**：每次入库都留下结果，解析失败的文件可以直接重试。
@@ -78,7 +86,7 @@ flowchart LR
 - **显式的格式清单**：纯文本与代码、Markdown、CSV / TSV、JSON / YAML 等配置文件、HTML、PDF 文本层、DOCX、PPTX、XLSX / XLSM（含公式）、旧版 Office 与开放文档（经 LibreOffice）、EML / MSG / MBOX 邮件、DXF。
 - **不猜格式**：不在清单里的后缀一律「仅登记」，只记录文件名、路径与大小。压缩包默认同样只登记。
 - **规模限制**：单个文件上限 64 MB，超限的纯文本只读取前 8 MB。
-- **OCR 双引擎**：默认使用随包分发、离线运行的 PP-OCRv6 small，也可切换到 Windows OCR；识别结果保留页码与行坐标。
+- **内置离线 OCR**：统一使用随包分发、离线运行的 PP-OCRv6 small（RapidOCR），开箱即用无需额外配置；识别结果保留页码与行坐标。
 - **表格保留结构**：DOCX、PPTX、XLSX 中的表格输出为 GitHub 风格的 Markdown 表格。
 - **逐类型策略**：每个数据源可以按文件类型设置深度解析、标准解析、仅登记或不参与。
 
@@ -93,7 +101,9 @@ flowchart LR
 
 ### 智能回答
 
-复杂问题可以交给智能回答：它先改写追问，把问题拆成 1 到 4 个子问题，逐个检索并阅读相关片段，最后由模型给出带编号引用的回答，无效引用会被剔除。未配置模型时，回退为检索摘要加知识包。
+复杂问题可以交给智能回答：它先改写追问，把问题拆成 1 到 4 个子问题，逐个检索并阅读相关片段，最后由模型给出带编号引用的回答，无效引用会被剔除。如果尚未配置大模型，点击「智能回答」会弹出指引窗口，填写模型服务地址后即可一键保存并继续回答；若仍仅使用软件本身，也可回退为按检索结果整理引文。切换知识库会清空上一库的追问上下文。
+
+调用远程大模型前支持自动脱敏常见敏感信息（姓名、手机号、邮箱、证件号等），回答返回后再在本地自动还原；涉及 `local_only` 项目的资料会自动拦截云端外发。
 
 ### 版式译文
 
@@ -109,9 +119,9 @@ flowchart LR
 
 ### 本地翻译
 
-中英互译在本机完成。默认使用 CTranslate2 与 OPUS-MT 模型（CPU、离线），模型按需下载到数据目录；配置生成模型后可以改用模型翻译。翻译时会保留代码块、URL、表格结构与占位符。
+从检索页的「翻译文本」或文档预览进入翻译。默认在本机完成中英互译。默认使用 CTranslate2 与 OPUS-MT 模型（CPU、离线），模型按需下载到数据目录；配置生成模型后可以改用模型翻译。翻译时会保留代码块、URL、表格结构与占位符。
 
-### 项目知识空间
+### 项目知识空间（核心 API 与 MCP）
 
 - 项目是逻辑上的工作空间，可以组合多个文件夹、其他项目的资料和零散文件，文件留在原位。
 - 每份资料在项目中有三种关系：主资料、关联资料或排除资料。一个文件可以同时属于多个项目，不会重复解析和索引。
@@ -123,21 +133,21 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph DESKTOP["桌面端 · Tauri 2 + React"]
-        MAIN["主窗口<br/>检索 · 知识库 · 收件箱 · 翻译 · 设置"]
+        MAIN["主窗口<br/>检索 · 知识库 · 收件箱 · 小精灵 · 设置"]
         SPRITE["小精灵 · 最近收集 · 贴屏预览"]
     end
 
     subgraph CORE["本地核心 · Python + FastAPI · 127.0.0.1:8737"]
-        API["HTTP API<br/>令牌校验"]
-        INGEST["扫描 · 解析 · OCR"]
+        API["HTTP API<br/>令牌校验 · 应用内更新"]
+        INGEST["扫描 · 解析 · 内置 PP-OCR"]
         RETRIEVE["检索 · 证据选择 · 知识包"]
-        FEATURE["智能回答 · 版式译文 · 本地翻译"]
+        FEATURE["智能回答 · 版式译文 · 本地翻译<br/>隐私门禁 · 自动脱敏 · 注入防护"]
     end
 
-    PG[("内嵌 PostgreSQL<br/>资产 · 分块 · 全文索引 · 项目关系")]
-    FILES[("数据目录<br/>文件副本 · 模型 · 缓存")]
+    PG[("内嵌 PostgreSQL<br/>资产 · 分块 · 全文索引 · 迁移 · 任务队列")]
+    FILES[("单一数据目录<br/>文件副本 · 模型 · 备份 · 缓存")]
     MCP["MCP 服务<br/>独立进程 · stdio"]
-    MODELS["可选模型<br/>Ollama · OpenAI 兼容接口 · Embedding"]
+    MODELS["可选大模型<br/>本机模型 · OpenAI 兼容接口"]
 
     MAIN -->|"HTTP + Bearer 令牌"| API
     SPRITE -->|"HTTP + Bearer 令牌"| API
@@ -153,14 +163,15 @@ flowchart TB
 
 ```text
 core/
-  shiyuan/            本地核心：HTTP API、扫描解析、OCR、检索、知识包、智能回答、翻译、MCP
+  shiyuan/            本地核心：HTTP API、扫描解析、OCR、检索、知识包、智能回答、
+                      隐私门禁与脱敏、注入防护、版本迁移、任务队列、应用内更新、翻译、MCP
   tests/              pytest 测试
   benchmarks/         检索、扫描等基准脚本
   shiyuan-core.spec   PyInstaller 打包配置（onedir 核心）
 desktop/
   src/                React 界面：检索、知识库、收件箱、翻译、小精灵、设置
-  src-tauri/          Tauri 2 外壳（Rust）：窗口、系统集成、托管核心进程
-docs/                 产品设计、解析策略、项目知识空间、评测与开发记录
+  src-tauri/          Tauri 2 外壳（Rust）：窗口、系统集成、托管核心、优雅停机与无损更新
+docs/                 产品设计、架构演进路线、基座评测、解析策略、项目知识空间与基准记录
 ```
 
 几个贯穿全局的设计决定：
@@ -172,13 +183,13 @@ docs/                 产品设计、解析策略、项目知识空间、评测�
 
 ## 快速开始
 
-1. **安装**：从 [Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) 下载 `SourceLoom_<版本>_x64-setup.exe` 并安装。
-2. **收集**：把文件拖到桌面上的小精灵，或在「知识库」页添加要监听的文件夹。
-3. **入库**：在「收件箱」勾选需要的文件，选择目标知识库，点击「加入知识库」。
-4. **检索**：在「检索」页用自然语言提问，展开结果查看原文段落与出处。
-5. **接入 Agent**：在项目页的「外部接口」创建只读令牌，把生成的 MCP 配置贴进你的 Agent 客户端。
+1. **安装**：从 [拾源官网](https://yangzz.online/SourceLoom/) 或 [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) 下载 `SourceLoom_<版本>_x64-setup.exe` 并安装。后续可在「设置 → 软件更新」一键检查并无损升级。
+2. **收集**：把文件拖到桌面小精灵，在收件箱预览。也可在目标知识库点「添加文件」直接入库。
+3. **入库**：在「收件箱」切换列表或缩略图，勾选文件、选择目标库并点击「加入知识库」。丢弃会删除本地收件箱副本，剪贴板资料可能只有这一份。
+4. **检索与智能回答**：在「检索」页用自然语言检索原文片段；需要跨文档综合归纳时点击「智能回答」（未配模型会自动弹出配置引导）。
+5. **接入 Agent**：按下方「MCP 接入」生成配置并添加到客户端。
 
-安装包面向 Windows 10 / 11（x64），自带本地核心，无需另装 Python 或数据库。默认安装到 `C:\Program Files\SourceLoom\`；数据目录默认是安装目录下的 `data`，可以在「设置」中修改。覆盖安装会保留数据，卸载不会删除数据目录。
+安装包面向 Windows 10 / 11（x64），自带本地核心与离线 OCR，无需另装 Python 或数据库。默认安装到 `C:\Program Files\SourceLoom\`；数据默认保存在安装目录下的 `data` 文件夹，在「设置 → 数据存储」更改位置时会自动迁移现有文件与关联记录。覆盖安装与应用内更新均保留全部数据，卸载不会删除数据目录。
 
 ## MCP 接入
 
@@ -205,7 +216,7 @@ python -m shiyuan.mcp_server --print-config   # 打印客户端配置
 
 实际输出中的 `command` 是你本机的 Python 路径。
 
-安装版的核心位于安装目录下的 `binaries\shiyuan-core\shiyuan-core.exe`，参数为 `--mcp`。项目页的「外部接口」会按实际安装位置生成配置，并可直接测试连通性。
+安装版的核心位于安装目录下的 `binaries\shiyuan-core\shiyuan-core.exe`，参数为 `--mcp`。请按实际安装位置配置路径。
 
 | 分类 | 工具 |
 | --- | --- |
@@ -313,6 +324,7 @@ npm run tauri build
 | `%PROGRAMDATA%\ShiyuanPG` | 内嵌 PostgreSQL 的数据 |
 | `<数据目录>\inbox\`、`libraries\` | 收件箱与各知识库保存的文件副本 |
 | `<数据目录>\models\`、`cache\` | 翻译模型与版式译文缓存 |
+| `<数据目录>\backups\`、`updates\` | 升级前自动备份快照与已校验的安装包 |
 | `<数据目录>\api-token` | 本机访问令牌，核心每次启动时重新生成 |
 
 安全边界：
@@ -320,7 +332,8 @@ npm run tauri build
 - 除跨域预检外，所有 `/api/*` 请求都必须携带令牌。
 - 跨域来源只放行本地开发端口与 Tauri 窗口。
 - 模型密钥使用 Windows DPAPI 加密后入库。
-- 外部令牌绑定单个项目，只能调用只读接口，可以单独撤销。`local_only` 项目不签发外部令牌。
+- 外部令牌绑定单个项目，只能调用只读接口，可以单独撤销。`local_only` 项目不签发外部令牌，且在隐私门禁层拦截全链路云端模型外发。
+- 发往远程大模型的证据正文默认经过本地脱敏与还原，并用随机边界标签隔离不可信文档原文以防范提示词注入。
 - 监听地址改为非回环地址时，核心会强制开启令牌校验。
 
 ## 验证与基准
@@ -336,23 +349,24 @@ npm run tauri build
 
 ## 已知限制
 
-- **仅支持 Windows**：密钥加密、系统 OCR 与单实例控制都依赖 Windows 能力。
+- **仅支持 Windows**：密钥加密、单实例控制与桌面窗口集成依赖 Windows 能力。
 - **OCR 只保留行坐标**，不还原表格结构与版面，没有针对手写体的识别。
-- **不内置生成模型**：智能回答、版式译文与语义检索需要 Ollama 或 OpenAI 兼容服务；向量检索尚未使用 ANN 索引。
+- **不内置生成模型**：智能回答与版式译文需要本机模型（如 Ollama / vLLM / LM Studio）或 OpenAI 兼容服务。
 - **确定性知识只覆盖可抽取的内容**，例如数值、定义、DOI 与表头字段，其余结论仍需阅读原文。
 - **跨盘移动**会被识别为「新增」加「失联」；新建、删除或重命名文件夹会触发整个数据源重新扫描。
-- **`local_only` 目前只约束对外出口**，尚未提供字段级的数据分类与脱敏。
+- **脱敏基于规则匹配**：云端脱敏当前覆盖常见结构化敏感字段（人名、手机号、邮箱、证件号等），高度领域特定的专有术语仍建议纳入 `local_only` 项目。
 - **家族归并依赖内容相似度**，改动过大的版本可能被拆成两个家族，暂不支持手动合并。
 
 ## Roadmap
 
-以下方向尚未实现，顺序为当前建议：
+SourceLoom 正沿着**「个人知识库 → 个人上下文引擎 → 个人认知引擎 → 个人 Agent 基础设施」**演进（完整设计与验收体系见 [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md)）：
 
-1. 隐私网关：数据分类、字段级脱敏与统一的出站检查。
-2. 检索可靠性：补充 100 到 200 道真实问句的标注，再决定是否引入 ANN、Reranker 或本地小模型。
-3. OCR：手写识别、表格结构与版面还原。
-4. 对话增强：更早轮次的记忆、引用跳转与对话导出。
-5. 打包：按需下载 OCR 组件，缩小安装体积与冷启动时间。
+- **已完成（v0.8.1 基座加固）**：版本化数据库迁移框架、全链路隐私门禁与云端自动脱敏、提示词注入边界防护、持久化任务队列、模型调用账本、应用内双源无损更新。
+- **P0 任务上下文包**：项目范围、硬约束与最小必要证据上下文包（`get_task_context`）。
+- **P1 可审议知识**：按需主张抽取、来源谱系与冲突分析，区分证据支持、时效性、创新性与任务适用性。
+- **P2 知识演化与决策重审**：受预算与隐私约束的定向核查、变化追踪与受影响历史决策提醒。
+- **P3 方案探索与决策辅助**：历史经验、隔离上下文独立探索与客观验证对比。
+- **P4 经验反馈与 P5 Agent 基础设施**：沉淀成功与失败边界，向桌面工作台与外部 MCP Agent 提供受控认知服务。
 
 ## 参与开发
 
@@ -369,6 +383,8 @@ npm run tauri build
 
 ## 文档
 
+- [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md)：技术愿景、架构设计与分阶段推进路线
+- [V0_8_BASELINE_EVALUATION.md](docs/audit/V0_8_BASELINE_EVALUATION.md)：v0.8 基座代码级评测报告
 - [PRD.md](docs/PRD.md)：产品需求与设计
 - [INGESTION.md](docs/INGESTION.md)：解析与维护策略
 - [PROJECTS.md](docs/PROJECTS.md)：项目知识空间与真实资料库实测
@@ -394,6 +410,14 @@ It does not ask you to organise your files first, and it does not rewrite them i
 
 It is not a file-sync service, a note-taking app or a chatbot. It does not aim to be a Markdown editor, a team workspace or a multi-tenant service.
 
+## What's new in v0.8.1
+
+- **Lossless in-app updates**: Settings → Software Updates includes two official sources ([SourceLoom Website](https://yangzz.online/SourceLoom/) and GitHub Releases, with automatic selection) and SHA-256 verification. Before installing, SourceLoom locks the data-directory pointer, runs a PostgreSQL `CHECKPOINT` and backup snapshot, and shuts down local services cleanly so all existing files and indexes stay intact.
+- **Simplified LLM modes & guided setup**: Intelligence settings are streamlined to two modes — **App only** and **App + LLM** — automatically recognizing local endpoints (no API key required) and remote OpenAI-compatible APIs. Clicking **Agentic Answer** without a configured model opens a guided setup dialog to enter the endpoint and continue immediately.
+- **Single storage location with full migration**: Data storage uses one folder (defaulting to `data\` inside the installation directory). Changing the path automatically moves the inbox, library copies, models, caches, backups, and updates, and updates internal database records.
+- **Privacy gate & hardening**: Adds end-to-end `local_only` cloud egress blocking across projects and assets, automatic PII redaction before external model calls (restored locally on return), and nonce-delimited prompt-injection guards for untrusted document text.
+- **Refined parsing & core foundation**: Standardizes OCR on bundled offline PP-OCRv6 small, merges Settings with the sidebar core status indicator, and adds versioned database migrations (`schema_migrations`), a PostgreSQL persistent job queue, and a model usage ledger.
+
 ## Desktop sprite
 
 <table>
@@ -415,7 +439,7 @@ The sprite is where collecting starts. It is a small transparent character that 
 
 ```mermaid
 flowchart LR
-    A["Collect<br/>drop on the sprite · watch a folder"] --> B["Keep a copy<br/>parse text · OCR when needed"]
+    A["Collect<br/>drop on the sprite · choose files"] --> B["Keep a copy<br/>parse text · OCR when needed"]
     B --> C{"Add to a library"}
     C -->|Yes| D["Chunk · full-text index<br/>group versions · optional vectors"]
     D --> E["Search · agentic answers · knowledge packs"]
@@ -430,7 +454,7 @@ Collecting and filing are kept apart so that you can gather material without dec
 
 ### Collecting and filing
 
-- **Watched folders**: local directories are monitored read-only, so additions, edits and renames are picked up. Originals are never moved or renamed.
+- **Add files directly.** Open a library and select Add files to save and index copies.
 - **Parse on arrival**: text is extracted as soon as a file reaches the inbox, with OCR for scans and images when needed.
 - **File only what you choose**: only files added to a library take part in search, projects and external interfaces.
 - **Ingest records**: every import leaves a record, and files that failed to parse can be retried in place.
@@ -440,7 +464,7 @@ Collecting and filing are kept apart so that you can gather material without dec
 - **An explicit list of formats**: plain text and source code, Markdown, CSV / TSV, JSON / YAML and other config files, HTML, PDF text layers, DOCX, PPTX, XLSX / XLSM (formulas included), legacy Office and OpenDocument formats (through LibreOffice), EML / MSG / MBOX mail, and DXF.
 - **No format guessing**: any extension outside the list is registered only, meaning its name, path and size are recorded and nothing is parsed. Archives are registered only by default.
 - **Size limits**: 64 MB per file; oversized plain-text files are read up to their first 8 MB.
-- **Two OCR engines**: PP-OCRv6 small, bundled and offline, is the default; Windows OCR is an alternative. Results keep page numbers and line coordinates.
+- **Built-in offline OCR**: standardized on bundled, offline PP-OCRv6 small (RapidOCR) with no extra setup required. Results keep page numbers and line coordinates.
 - **Tables keep their structure**: tables in DOCX, PPTX and XLSX are rendered as GitHub-flavoured Markdown tables.
 - **Per-type policies**: in each source, file types can be set to deep parsing, standard parsing, register only or excluded.
 
@@ -455,7 +479,9 @@ Collecting and filing are kept apart so that you can gather material without dec
 
 ### Agentic answers
 
-For complex questions, agentic answers rewrite the follow-up question, split it into one to four sub-questions, search and read passages for each, and then have a model compose an answer with numbered citations. Invalid citations are removed. Without a configured model, the feature falls back to a retrieval summary plus a knowledge pack.
+For complex questions, agentic answers rewrite the follow-up question, split it into one to four sub-questions, search and read passages for each, and then have a model compose an answer with numbered citations. Invalid citations are removed. If no model is configured yet, clicking Agentic Answer opens a guided dialog so you can enter a model endpoint and continue immediately. Switching libraries clears the previous follow-up context.
+
+Before sending passages to a remote model, common sensitive fields are redacted locally and restored after the answer returns; material in `local_only` projects is automatically blocked from cloud egress.
 
 ### Layout-preserving translation
 
@@ -473,7 +499,7 @@ For PDFs and images, SourceLoom can produce a translated copy that keeps the ori
 
 Chinese-to-English and English-to-Chinese translation runs on your machine. It uses CTranslate2 with OPUS-MT models (CPU, offline) by default, downloading models to the data directory on demand, and can switch to a generative model once one is configured. Code blocks, URLs, table structure and placeholders are preserved.
 
-### Project knowledge spaces
+### Project knowledge spaces (core API and MCP)
 
 - A project is a logical workspace. It can combine several folders, material from other projects and individual files, and the files stay where they are.
 - Within a project, each item is primary material, related material or excluded material. A file can belong to any number of projects without being parsed or indexed twice.
@@ -485,21 +511,21 @@ Chinese-to-English and English-to-Chinese translation runs on your machine. It u
 ```mermaid
 flowchart TB
     subgraph DESKTOP["Desktop · Tauri 2 + React"]
-        MAIN["Main window<br/>search · libraries · inbox · translation · settings"]
+        MAIN["Main window<br/>search · libraries · inbox · sprite · settings"]
         SPRITE["Sprite · recent captures · pinned previews"]
     end
 
     subgraph CORE["Local core · Python + FastAPI · 127.0.0.1:8737"]
-        API["HTTP API<br/>token check"]
-        INGEST["Scan · parse · OCR"]
+        API["HTTP API<br/>token check · in-app updater"]
+        INGEST["Scan · parse · bundled PP-OCR"]
         RETRIEVE["Search · evidence selection · knowledge packs"]
-        FEATURE["Agentic answers · layout translation · local translation"]
+        FEATURE["Agentic answers · layout translation · local translation<br/>privacy gate · auto redaction · prompt guard"]
     end
 
-    PG[("Embedded PostgreSQL<br/>assets · chunks · full-text index · project relations")]
-    FILES[("Data directory<br/>file copies · models · caches")]
+    PG[("Embedded PostgreSQL<br/>assets · chunks · full-text index · migrations · jobs")]
+    FILES[("Single data directory<br/>file copies · models · backups · caches")]
     MCP["MCP server<br/>separate process · stdio"]
-    MODELS["Optional models<br/>Ollama · OpenAI-compatible API · embeddings"]
+    MODELS["Optional LLM<br/>local models · OpenAI-compatible APIs"]
 
     MAIN -->|"HTTP + bearer token"| API
     SPRITE -->|"HTTP + bearer token"| API
@@ -516,14 +542,15 @@ flowchart TB
 ```text
 core/
   shiyuan/            Local core: HTTP API, scanning and parsing, OCR, search,
-                      knowledge packs, agentic answers, translation, MCP
+                      knowledge packs, agentic answers, privacy gate & redaction,
+                      prompt guard, migrations, job queue, in-app updater, translation, MCP
   tests/              pytest suite
   benchmarks/         retrieval, scanning and other benchmark scripts
   shiyuan-core.spec   PyInstaller spec for the bundled core (onedir)
 desktop/
   src/                React UI: search, libraries, inbox, translation, sprite, settings
-  src-tauri/          Tauri 2 shell (Rust): windows, OS integration, core lifecycle
-docs/                 product design, parsing policy, project spaces, evaluations
+  src-tauri/          Tauri 2 shell (Rust): windows, OS integration, graceful shutdown & updater
+docs/                 product design, cognitive engine roadmap, baseline evaluation, benchmarks
 ```
 
 A few decisions shape the whole system:
@@ -535,13 +562,13 @@ A few decisions shape the whole system:
 
 ## Quick start
 
-1. **Install.** Download `SourceLoom_<version>_x64-setup.exe` from [Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) and run it.
-2. **Collect.** Drop files onto the desktop sprite, or add a folder to watch from the Libraries page.
+1. **Install.** Download `SourceLoom_<version>_x64-setup.exe` from the [SourceLoom Website](https://yangzz.online/SourceLoom/) or [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) and run it. Future upgrades can be checked and applied losslessly from Settings → Software Updates.
+2. **Collect.** Drop files onto the desktop sprite, or open a library and choose Add files to file them directly.
 3. **File.** In the Inbox, select the files you want, choose a library and click Add to library.
-4. **Search.** Ask a question in natural language on the Search page, then expand a result to read the passage and where it came from.
-5. **Connect an agent.** Create a read-only token under a project's external interface and paste the generated MCP configuration into your agent client.
+4. **Search & Agentic Answer.** Search in natural language to inspect cited passages, or click Agentic Answer for multi-step synthesis (a guided setup dialog opens automatically if no model is configured yet).
+5. **Connect an agent.** Use the MCP setup below to generate a configuration for your client.
 
-The installer targets Windows 10 and 11 (x64) and bundles the local core, so neither Python nor a database needs to be installed separately. It installs to `C:\Program Files\SourceLoom\` by default, and keeps its data in a `data` folder inside the installation directory, which can be changed in Settings. Upgrading keeps your data, and uninstalling does not delete the data directory.
+The installer targets Windows 10 and 11 (x64) and bundles the local core and offline OCR, so neither Python nor a database needs to be installed separately. It installs to `C:\Program Files\SourceLoom\` by default, and keeps its data in a single `data` folder inside the installation directory; changing the path in Settings automatically migrates existing files and database records. Upgrading keeps all data, and uninstalling does not delete the data directory.
 
 ## MCP access
 
@@ -568,7 +595,7 @@ python -m shiyuan.mcp_server --print-config
 
 In the actual output, `command` is the path to Python on your machine.
 
-For an installed copy, the core lives at `binaries\shiyuan-core\shiyuan-core.exe` inside the installation directory and takes the `--mcp` argument. The external interface page of a project generates the configuration for the actual install location and can test the connection.
+For an installed copy, the core lives at `binaries\shiyuan-core\shiyuan-core.exe` inside the installation directory and takes the `--mcp` argument. Use the executable path from your installation.
 
 | Area | Tools |
 | --- | --- |
@@ -676,6 +703,7 @@ SourceLoom never modifies your original files. Its own data lives in two places:
 | `%PROGRAMDATA%\ShiyuanPG` | Data of the embedded PostgreSQL instance |
 | `<data directory>\inbox\`, `libraries\` | File copies kept for the inbox and for each library |
 | `<data directory>\models\`, `cache\` | Translation models and layout-translation cache |
+| `<data directory>\backups\`, `updates\` | Pre-upgrade backup snapshots and verified installers |
 | `<data directory>\api-token` | Local access token, regenerated each time the core starts |
 
 Security boundaries:
@@ -683,7 +711,8 @@ Security boundaries:
 - Every `/api/*` request must carry a token, with the single exception of cross-origin preflights.
 - Cross-origin access is limited to the local development port and the Tauri windows.
 - Model keys are encrypted with Windows DPAPI before they are stored.
-- External tokens are bound to a single project, can call read-only endpoints only, and can be revoked individually. Projects marked `local_only` are never issued an external token.
+- External tokens are bound to a single project, can call read-only endpoints only, and can be revoked individually. Projects marked `local_only` are never issued an external token and are blocked from cloud model egress by the privacy gate.
+- Passages sent to remote LLMs are redacted locally by default (and restored on return) and wrapped with randomized nonce boundaries to mitigate prompt injection.
 - If the core is made to listen on an address other than the loopback interface, token checks are enforced.
 
 ## Verification and benchmarks
@@ -699,23 +728,24 @@ A perfect score on synthetic data shows that the recall pipeline behaves as desi
 
 ## Known limitations
 
-- **Windows only.** Key encryption, the Windows OCR engine and single-instance control all depend on Windows.
+- **Windows only.** Key encryption, single-instance control and desktop window integration depend on Windows.
 - **OCR keeps line coordinates only.** It does not reconstruct table structure or page layout, and there is no dedicated handwriting recognition.
-- **No built-in generative model.** Agentic answers, layout-preserving translation and semantic search need Ollama or an OpenAI-compatible service, and vector search does not use an ANN index yet.
+- **No built-in generative model.** Agentic answers and layout-preserving translation require a local model (such as Ollama, vLLM or LM Studio) or an OpenAI-compatible service.
 - **Deterministic knowledge covers what can be extracted**, such as numbers, definitions, DOIs and table header fields. Other conclusions still require reading the source.
 - **Moving a file to another drive** is detected as one addition and one lost file. Creating, deleting or renaming a folder triggers a full rescan of that source.
-- **`local_only` currently governs external access only.** Field-level data classification and redaction are not available.
+- **Rule-based cloud redaction.** Automatic redaction covers common structured PII patterns (names, phone numbers, emails, IDs); highly sensitive domain terms should still live in `local_only` projects.
 - **Family grouping relies on content similarity.** A version that differs too much may end up in a separate family, and families cannot be merged by hand yet.
 
 ## Roadmap
 
-None of the following is implemented yet. The order reflects current priorities:
+SourceLoom is evolving along **Personal Knowledge Base → Personal Context Engine → Personal Cognitive Engine → Personal Agent Infrastructure** (see [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md)):
 
-1. Privacy gateway: data classification, field-level redaction and a unified outbound check.
-2. Retrieval reliability: annotate 100 to 200 real questions, then decide whether to add ANN, a reranker or a small local model.
-3. OCR: handwriting, table structure and layout reconstruction.
-4. Conversation: memory of earlier turns, citation navigation and conversation export.
-5. Packaging: download OCR components on demand and reduce installer size and cold-start time.
+- **Shipped (v0.8.1 foundation hardening)**: versioned database migrations, end-to-end privacy gate and automatic cloud redaction, prompt-injection boundaries, persistent PostgreSQL job queue, usage ledger, and lossless dual-source in-app updates.
+- **P0 Task Context Pack**: project scope, hard constraints, and minimal evidence context packs (`get_task_context`).
+- **P1 Deliberative Knowledge**: on-demand claim extraction, provenance lineage, and conflict analysis separating support, freshness, novelty, and task applicability.
+- **P2 Knowledge Evolution & Decision Review**: budgeted, privacy-aware verification, change tracking, and alerts for affected past decisions.
+- **P3 Exploration & Decision Support**: historical, clean-room, and external candidate comparison with executable validation.
+- **P4 Reflection & P5 Agent Infrastructure**: reusable experience boundaries and governed cognitive services for the desktop workbench and external MCP agents.
 
 ## Contributing
 
@@ -732,6 +762,8 @@ Run the tests listed under Tests and packaging before you submit a change.
 
 ## Documentation
 
+- [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md): technical vision, architecture and phased execution roadmap
+- [V0_8_BASELINE_EVALUATION.md](docs/audit/V0_8_BASELINE_EVALUATION.md): code-level baseline evaluation of v0.8
 - [PRD.md](docs/PRD.md): product requirements and design
 - [INGESTION.md](docs/INGESTION.md): parsing and maintenance policy
 - [PROJECTS.md](docs/PROJECTS.md): project knowledge spaces and measurements on a real library

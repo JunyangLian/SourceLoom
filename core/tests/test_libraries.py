@@ -192,3 +192,29 @@ def test_remove_from_default_library_does_not_return_to_inbox(tmp_path, monkeypa
                              (default["library_id"],)).fetchone()["n"]
     assert remaining == 0
     conn.close()
+
+def test_inbox_activity_and_discard_only_pending(tmp_path, monkeypatch):
+    from shiyuan import inventory, store
+
+    conn = _open(tmp_path, monkeypatch)
+    monkeypatch.setattr(sprite, "_schedule_immediate_parse", lambda *_: None)
+    original = _write(tmp_path / "src", "临时笔记.md", "临时笔记")
+    kept = _write(tmp_path / "src", "已入库.md", "已入库")
+    result = sprite.collect(conn, [str(original), str(kept)])
+    pending, saved = [item["location_id"] for item in result["items"]]
+    source = result["source_id"]
+    store.set_locations_selected(conn, [saved], True)
+    conn.commit()
+    listing = inventory.files(conn, source, selected=False, limit=1)
+    assert listing["total"] == 1 and listing["items"][0]["location_id"] == pending
+    activity = libraries.activity(conn, [pending, saved])
+    assert activity["pending"] == 1 and activity["collected"] == [original.name]
+    assert [row["location_id"] for row in activity["recent"]] == [saved]
+    with pytest.raises(ValueError):
+        libraries.remove_files(conn, source, [pending, saved], pending_only=True)
+    assert Path(result["items"][0]["inbox_path"]).is_file()
+    libraries.remove_files(conn, source, [pending], pending_only=True)
+    assert original.is_file() and not Path(result["items"][0]["inbox_path"]).exists()
+    assert Path(result["items"][1]["inbox_path"]).is_file()
+    assert libraries.activity(conn, [])["pending"] == 0
+    conn.close()

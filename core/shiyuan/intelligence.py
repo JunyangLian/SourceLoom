@@ -56,10 +56,17 @@ _CAPABILITY_MATRIX = {
 def _configured_kind(settings: dict) -> str:
     provider = settings.get("provider")
     if provider == "openai":
-        return EXTERNAL if (settings.get("allow_cloud") and settings.get("api_key")
-                            and settings.get("model")) else NONE
+        if not settings.get("model"):
+            return NONE
+        if model_settings.is_local_url(settings.get("base_url")):
+            return LOCAL
+        return EXTERNAL if (settings.get("allow_cloud") and settings.get("api_key")) else NONE
     if provider == "ollama":
-        return LOCAL if settings.get("model") else NONE
+        if not settings.get("model"):
+            return NONE
+        if settings.get("base_url") and not model_settings.is_local_url(settings.get("base_url")):
+            return EXTERNAL if settings.get("allow_cloud") else NONE
+        return LOCAL
     return NONE
 
 

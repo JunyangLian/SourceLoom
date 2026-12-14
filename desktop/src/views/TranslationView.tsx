@@ -24,7 +24,9 @@ const STATE_LABEL: Record<TranslateModelStatus["state"], string> = {
 export default function TranslationView({
   ready = true,
   visible = true,
+  onBack,
 }: {
+  onBack?: () => void;
   ready?: boolean;
   /** 页面当前是否显示；隐藏时不轮询下载进度，回来时继续。 */
   visible?: boolean;
@@ -171,6 +173,7 @@ export default function TranslationView({
     <div className="view translation-view">
       <header className="view-head">
         <div>
+          {onBack && <button className="ghost small" onClick={onBack}>← 返回检索</button>}
           <p className="eyebrow">本地翻译</p>
           <h1>翻译</h1>
         </div>
@@ -260,7 +263,7 @@ export default function TranslationView({
           <h2>待翻译内容</h2>
         </div>
         <DocumentSourcePicker
-          ready={ready}
+          ready={ready && visible}
           text={sourceText}
           title={sourceTitle}
           placeholder="粘贴要翻译的 Markdown 文本，或从知识库载入正文…"

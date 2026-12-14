@@ -1,6 +1,6 @@
 """MCP (Model Context Protocol) 服务：让本机 Agent 直接检索拾源知识库。
 
-传输使用 stdio（每行一个 JSON-RPC 2.0 消息），只读访问与桌面端相同的 SQLite 数据库。
+传输使用 stdio（每行一个 JSON-RPC 2.0 消息），只读访问与桌面端相同的 PostgreSQL 数据库。
 不扫描、不解析、不改原件；需要新内容时仍由桌面端完成扫描与索引。
 
 启动：
@@ -20,7 +20,6 @@ import sqlite3
 import sys
 import time
 import traceback
-from datetime import datetime
 from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO

@@ -8,11 +8,51 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from urllib.parse import urlparse
 
 from . import secrets_store
 
 SETTINGS_KEY = "answer"
 PROVIDERS = {"extractive", "openai", "ollama"}
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def is_local_url(base_url: str | None) -> bool:
+    """判断模型服务地址是否指向本机回环地址。"""
+    raw = (base_url or "").strip()
+    if not raw:
+        return False
+    candidate = raw if "://" in raw else f"http://{raw}"
+    try:
+        parsed = urlparse(candidate)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    return host in _LOCAL_HOSTS
+
+
+def uses_ollama_protocol(settings: dict) -> bool:
+    """是否使用 Ollama 原生 `/api/chat` 协议（而非 OpenAI `/chat/completions`）。
+
+    兼容两种写法：
+    1. 旧配置 `provider == "ollama"`（除非地址显式带 `/v1` OpenAI 兼容后缀）；
+    2. 统一「软件本身 + 大模型」模式下填入本机 `:11434` 根地址（未带 `/v1`）。
+    """
+    raw = (settings.get("base_url") or "").strip()
+    provider = settings.get("provider")
+    if not raw:
+        return provider == "ollama"
+    candidate = raw if "://" in raw else f"http://{raw}"
+    try:
+        parsed = urlparse(candidate)
+    except ValueError:
+        return provider == "ollama"
+    path = (parsed.path or "").rstrip("/")
+    if path.endswith("/v1"):
+        return False
+    if provider == "ollama":
+        return True
+    return is_local_url(raw) and parsed.port == 11434 and path == ""
 
 DEFAULT_SETTINGS = {
     "provider": "extractive",

@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   freshness: vi.fn(),
   search: vi.fn(),
   agentQuery: vi.fn(),
+  answerSettings: undefined as unknown as ReturnType<typeof vi.fn> | undefined,
+  saveAnswerSettings: vi.fn(),
 }));
 
 vi.mock("../api", () => ({
@@ -99,6 +101,9 @@ beforeEach(() => {
   mocks.libraries.mockResolvedValue({ items: [] });
   mocks.freshness.mockResolvedValue(FRESHNESS);
   mocks.search.mockResolvedValue(SEARCH_RESULT);
+  mocks.agentQuery.mockReset();
+  mocks.saveAnswerSettings.mockReset();
+  mocks.answerSettings = undefined;
 });
 
 async function ask() {
@@ -176,6 +181,56 @@ describe("智能回答", () => {
     expect(
       await screen.findByText("未配置可用模型，以下为按检索结果整理的内容。"),
     ).toBeTruthy();
+  });
+
+  it("未配置大模型时弹出配置指引，填写大模型地址保存后自动发起回答", async () => {
+    mocks.answerSettings = vi.fn().mockResolvedValue({
+      provider: "extractive",
+      base_url: "",
+      model: "",
+      allow_cloud: false,
+      top_k: 6,
+      has_key: false,
+    });
+    mocks.saveAnswerSettings.mockResolvedValue({
+      provider: "openai",
+      base_url: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      allow_cloud: true,
+      top_k: 6,
+      has_key: true,
+    });
+    mocks.agentQuery.mockImplementation(async (_input, onEvent) => {
+      ANSWER_EVENTS.forEach(onEvent);
+    });
+
+    await ask();
+
+    const dialog = await screen.findByRole("dialog", { name: "配置大模型" });
+    expect(mocks.agentQuery).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("大模型服务地址"), {
+      target: { value: "https://api.deepseek.com/v1/" },
+    });
+    fireEvent.change(screen.getByLabelText("模型名称"), {
+      target: { value: "deepseek-chat" },
+    });
+    fireEvent.change(screen.getByLabelText("API Key"), {
+      target: { value: "sk-demo-123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存并继续回答" }));
+
+    await waitFor(() => {
+      expect(mocks.saveAnswerSettings).toHaveBeenCalledWith({
+        provider: "openai",
+        base_url: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+        allow_cloud: true,
+        api_key: "sk-demo-123",
+      });
+    });
+    expect((await screen.findAllByText(/A 方案成本为 120 万/)).length).toBeGreaterThan(0);
+    expect(dialog.isConnected).toBe(false);
   });
 });
 

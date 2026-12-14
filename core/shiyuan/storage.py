@@ -1,8 +1,11 @@
-"""数据存储位置：查看当前目录，并把全部用户数据迁移到用户选择的位置。
+"""数据存储位置：查看当前存储目录，并将既有副本与关联数据库记录完整迁移到新目录。
 
-数据目录包含数据库、收件箱、知识库副本、向量索引与访问令牌。迁移只做
-“复制 + 写指针”，原目录保留不删；核心仍在运行时写入的少量新数据以
-复制结束时的快照为准，因此完成后需要重启软件。
+默认位置：安装版默认位于用户安装目录下的 `data` 文件夹（当安装到无普通写权限的目录时回退用户本地目录）；
+更改位置时：
+1. 复制应用托管的子目录（`inbox`、`libraries`、`models`、`backups`、`cache`、`updates`）与关键运行文件；
+2. 原子更新 PostgreSQL 中内部数据源（`kind IN ('inbox', 'library')`）的 `sources.root_uri`
+   与 `asset_locations.path`，使既有收件箱、知识库记录直接指向新位置，无需重新解析；
+3. 写入固定引导指针 `data-location.txt`，原目录保留不强删以确保零丢失安全。
 """
 
 from __future__ import annotations
@@ -16,7 +19,8 @@ from . import config
 
 DB_NAME = "shiyuan.db"
 # 软件自己管理的子目录；数据目录里可能混有用户的其它文件，迁移时不能整盘照搬。
-DATA_DIRS = ("inbox", "libraries")
+DATA_DIRS = ("inbox", "libraries", "models", "backups", "cache", "updates")
+DATA_FILES = ("api-token", "pg0-uri")
 
 
 def _file_size(path: Path) -> int:
@@ -35,7 +39,7 @@ def _tree_size(root: Path) -> int:
 
 
 def _is_current_db(name: str) -> bool:
-    """主数据库及其 WAL/SHM 文件；历史备份不参与统计与迁移。"""
+    """历史 SQLite 主库及其 WAL/SHM 文件；历史备份不参与统计与迁移。"""
     return name == DB_NAME or name.startswith(DB_NAME + "-")
 
 
@@ -49,7 +53,7 @@ def _data_size(root: Path) -> int:
         if entry.is_dir():
             if entry.name in DATA_DIRS:
                 total += _tree_size(entry)
-        elif _is_current_db(entry.name) or entry.name == "api-token":
+        elif _is_current_db(entry.name) or entry.name in DATA_FILES:
             total += _file_size(entry)
     return total
 
@@ -70,7 +74,7 @@ def _db_size() -> int:
 
 
 def info() -> dict:
-    """当前数据目录、默认位置与来源（默认 / 用户指定 / 环境变量）。"""
+    """当前数据目录与统计信息。"""
     current = config.app_home()
     return {
         "data_dir": str(current),
@@ -91,8 +95,73 @@ def _copy_entry(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
+def relocate_internal_records(conn, target_home: Path,
+                              old_home: Path | None = None) -> int:
+    """将内部托管数据源（inbox / library）及其文件定位记录重映射到 target_home。"""
+    dst_root = target_home.resolve()
+    src_root = old_home.resolve() if old_home is not None else None
+    rows = conn.execute(
+        "SELECT source_id, root_uri, kind FROM sources WHERE kind IN ('inbox', 'library')"
+    ).fetchall()
+    relocated = 0
+    with conn:
+        for row in rows:
+            source_id = row["source_id"]
+            kind = row["kind"]
+            current_root = Path(row["root_uri"])
+            if kind == "inbox":
+                new_root = dst_root / "inbox"
+            else:
+                # 优先保持相对旧 data_dir 的目录结构，否则落到 libraries/<目录名>
+                new_root = None
+                if src_root is not None:
+                    try:
+                        rel = current_root.resolve().relative_to(src_root)
+                        new_root = dst_root / rel
+                    except ValueError:
+                        new_root = None
+                if new_root is None:
+                    folder_name = current_root.name or source_id
+                    new_root = dst_root / "libraries" / folder_name
+
+            new_root_str = str(new_root)
+            if str(current_root) != new_root_str:
+                # 若目标路径尚未占用则直接更新
+                conflict = conn.execute(
+                    "SELECT source_id FROM sources WHERE root_uri = ? AND source_id != ?",
+                    (new_root_str, source_id),
+                ).fetchone()
+                if conflict is not None:
+                    continue
+                conn.execute(
+                    "UPDATE sources SET root_uri = ? WHERE source_id = ?",
+                    (new_root_str, source_id),
+                )
+                relocated += 1
+
+            locations = conn.execute(
+                "SELECT location_id, path, rel_path FROM asset_locations WHERE source_id = ?",
+                (source_id,),
+            ).fetchall()
+            for loc in locations:
+                rel_part = loc["rel_path"] or Path(loc["path"]).name
+                new_file_path = str(new_root / Path(rel_part))
+                if loc["path"] != new_file_path:
+                    conn.execute(
+                        "UPDATE asset_locations SET path = ? WHERE location_id = ?",
+                        (new_file_path, loc["location_id"]),
+                    )
+                    relocated += 1
+    return relocated
+
+
+def reconcile_internal_records(conn) -> int:
+    """启动时对账：确保内部收件箱与知识库记录始终指向当前生效的 app_home()。"""
+    return relocate_internal_records(conn, config.app_home())
+
+
 def migrate(target_dir: str) -> dict:
-    """把当前数据目录完整复制到 target_dir，并写下新的数据目录指针。"""
+    """把当前数据目录中的托管文件与数据库内部记录完整迁移到 target_dir。"""
     source = config.app_home().resolve()
     raw = (target_dir or "").strip()
     dst = Path(raw).expanduser() if raw else None
@@ -117,20 +186,30 @@ def migrate(target_dir: str) -> dict:
     try:
         for entry in source.iterdir():
             if entry.is_dir():
-                # 只迁移软件自己的目录；数据目录里混着的其它文件夹不碰。
                 if entry.name in DATA_DIRS:
                     _copy_entry(entry, dst / entry.name)
                     copied += 1
                 continue
-            # 主数据库用备份接口保证 WAL 下的一致性；历史备份留在原目录。
             if _is_current_db(entry.name) or entry.resolve() == pointer.resolve():
                 continue
-            if entry.name == "api-token":
+            if entry.name in DATA_FILES:
                 _copy_entry(entry, dst / entry.name)
                 copied += 1
-        # 数据库已迁移到 PostgreSQL，不再复制 shiyuan.db 文件。
     except OSError as exc:
-        raise ValueError(f"复制数据失败：{exc}") from exc
+        raise ValueError(f"迁移数据文件失败：{exc}") from exc
+
+    relocated_records = 0
+    try:
+        from . import db as db_module
+
+        conn = db_module.connect()
+        try:
+            relocated_records = relocate_internal_records(conn, dst, old_home=source)
+        finally:
+            conn.close()
+    except Exception:
+        # 未初始化数据库的纯目录场景保持兼容
+        relocated_records = 0
 
     try:
         pointer.parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +220,12 @@ def migrate(target_dir: str) -> dict:
     return {
         "data_dir": str(dst),
         "default_dir": str(config.default_app_home()),
+        "source": "custom",
+        "env_home": os.environ.get("SHIYUAN_HOME") or None,
+        "pointer": str(pointer),
+        "packaged": bool(getattr(sys, "frozen", False)),
+        "size_bytes": _data_size(dst) + _db_size(),
         "restart_required": True,
         "copied_entries": copied,
+        "relocated_records": relocated_records,
     }

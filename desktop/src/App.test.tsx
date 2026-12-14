@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({
   sources: vi.fn(),
   search: vi.fn(),
   freshness: vi.fn(),
+  activity: vi.fn(),
+  thumbnail: vi.fn(),
+  discardPending: vi.fn(),
   addSource: vi.fn(),
   scan: vi.fn(),
   ocr: vi.fn(),
@@ -223,6 +226,7 @@ beforeEach(() => {
   window.localStorage.clear();
   mocks.health.mockResolvedValue({ status: "ok", version: "0.1.0", db: "test.db" });
   mocks.stats.mockResolvedValue(STATS);
+  mocks.activity.mockResolvedValue({ pending: 0, updates: 0, recent: [] });
   mocks.sources.mockResolvedValue({ items: [] });
   mocks.inventoryFiles.mockResolvedValue({ items: [], total: 0, limit: 400, offset: 0 });
   mocks.ingestRecords.mockResolvedValue({ items: [] });
@@ -396,12 +400,12 @@ async function openLibraryDetail() {
 }
 
 describe("页面整合", () => {
-  it("一级导航按检索、知识库、收件箱、翻译、小精灵、设置排序", async () => {
+  it("一级导航按检索、知识库、收件箱、小精灵、设置排序", async () => {
     const { container } = await renderApp();
     const labels = [...container.querySelectorAll(".nav .nav-label")].map(
       (element) => element.textContent,
     );
-    expect(labels).toEqual(["检索", "知识库", "收件箱", "翻译", "小精灵", "设置"]);
+    expect(labels).toEqual(["检索", "知识库", "收件箱", "小精灵", "设置"]);
   });
 
   it("知识库可以列出多个知识库并打开文件预览", async () => {
@@ -873,7 +877,18 @@ describe("页面整合", () => {
     await settle();
 
     const checkbox = await screen.findByRole("checkbox", { name: "选择 扫描件.png" });
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
+    expect(mocks.inventoryFiles).toHaveBeenCalledWith(expect.any(String),
+      expect.objectContaining({ selected: "0", offset: 0 }));
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    await settle();
     expect((checkbox as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    await settle();
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(checkbox);
     await screen.findByRole("option", { name: "研究甲" });
     fireEvent.change(screen.getByLabelText("选择知识库"), {
       target: { value: "lib_1" },
@@ -973,6 +988,17 @@ describe("页面整合", () => {
 
     expect(await screen.findByRole("heading", { name: "小精灵" })).toBeTruthy();
     expect(await screen.findByText(/浏览器预览模式/)).toBeTruthy();
+  });
+
+  it("返回检索后同步新增的知识库", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: /^知识库/ }));
+    await settle();
+    mocks.libraries.mockResolvedValue({
+      items: [{ library_id: "second", name: "新增资料", file_count: 2 }], count: 1,
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^检索全文/ }));
+    expect(await screen.findByRole("option", { name: "新增资料（2 个文件）" })).toBeTruthy();
   });
 
   it("默认进入检索工作台", async () => {
@@ -1233,6 +1259,7 @@ describe("页面整合", () => {
       ...update,
       diff: {
         available: true,
+        fingerprint: "a".repeat(64),
         summary: { left_chunks: 2, right_chunks: 3, shared: 1, removed: 1, added: 2, modified: 0 },
         added: [{ chunk_id: null, page: 1, text: "新增结论" }],
         removed: [],
@@ -1254,7 +1281,7 @@ describe("页面整合", () => {
     const useNew = await screen.findByRole("button", { name: "使用新版本" });
     fireEvent.click(useNew);
     await waitFor(() =>
-      expect(mocks.libraryUpdateAction).toHaveBeenCalledWith("lib_1", "vc_1", "adopt"),
+      expect(mocks.libraryUpdateAction).toHaveBeenCalledWith("lib_1", "vc_1", "adopt", "a".repeat(64)),
     );
   });
 
@@ -1407,16 +1434,18 @@ describe("页面整合", () => {
     await waitFor(() => expect(mocks.retryJob).toHaveBeenCalledWith("job_9"));
   });
 
-  it("设置页收纳 OCR、大模型、自动解析与向量设置", async () => {
+  it("设置页收敛为软件更新、数据存储、大模型与自动解析四项，不再展示 OCR 与向量设置", async () => {
     await renderApp();
     fireEvent.click(screen.getByRole("button", { name: /^设置/ }));
     await settle();
 
     expect(await screen.findByRole("heading", { name: "设置" })).toBeTruthy();
+    expect(await screen.findByText("软件更新")).toBeTruthy();
+    expect(await screen.findByText("数据存储")).toBeTruthy();
     expect(await screen.findByText("智能增强（大模型）")).toBeTruthy();
-    expect(await screen.findByText("OCR 引擎")).toBeTruthy();
     expect(await screen.findByText("持续自动解析与节奏")).toBeTruthy();
-    expect(await screen.findByText("嵌入与向量")).toBeTruthy();
+    expect(screen.queryByText("OCR 引擎")).toBeNull();
+    expect(screen.queryByText("嵌入与向量")).toBeNull();
   });
 
   it("设置页可以关闭持续自动解析", async () => {
@@ -1430,20 +1459,6 @@ describe("页面整合", () => {
     );
   });
 
-  it("设置页可以保存 OCR 策略", async () => {
-    mocks.saveOcrSettings.mockResolvedValue({ policy: "windows", engines: [] });
-    await renderApp();
-    fireEvent.click(screen.getByRole("button", { name: /^设置/ }));
-    await settle();
-
-    const select = await screen.findByLabelText("识别引擎");
-    fireEvent.change(select, { target: { value: "windows" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存 OCR 策略" }));
-    await waitFor(() =>
-      expect(mocks.saveOcrSettings).toHaveBeenCalledWith({ policy: "windows" }),
-    );
-  });
-
   it("本地核心未就绪时也可以切换页面", async () => {
     // 健康检查一直挂起（online 仍为 null），导航不应被阻塞。
     mocks.health.mockImplementation(() => new Promise(() => undefined));
@@ -1453,6 +1468,7 @@ describe("页面整合", () => {
     expect(screen.getByRole("heading", { name: "收件箱" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "检索" })).toBeNull();
 
+    fireEvent.click(screen.getByRole("button", { name: /^检索全文/ }));
     fireEvent.click(screen.getByRole("button", { name: /^翻译/ }));
     expect(screen.getByRole("heading", { name: "翻译" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "收件箱" })).toBeNull();
@@ -1465,7 +1481,13 @@ describe("页面整合", () => {
     await screen.findByRole("heading", { name: "设置" });
     await waitFor(() => expect(mocks.answerSettings).toHaveBeenCalledTimes(1));
 
-    fireEvent.change(await screen.findByLabelText("运行模式"), { target: { value: "ollama" } });
+    const modeSelect = (await screen.findByLabelText("运行模式")) as HTMLSelectElement;
+    expect([...modeSelect.options].map((opt) => opt.textContent)).toEqual([
+      "软件本身",
+      "软件本身 + 大模型",
+    ]);
+
+    fireEvent.change(modeSelect, { target: { value: "openai" } });
     fireEvent.change(await screen.findByLabelText("模型"), { target: { value: "qwen2.5" } });
 
     fireEvent.click(screen.getByRole("button", { name: /^知识库/ }));
@@ -1476,10 +1498,25 @@ describe("页面整合", () => {
     await settle();
 
     expect(screen.getByRole("heading", { name: "设置" })).toBeTruthy();
-    expect((screen.getByLabelText("运行模式") as HTMLSelectElement).value).toBe("ollama");
+    expect((screen.getByLabelText("运行模式") as HTMLSelectElement).value).toBe("openai");
     expect((screen.getByLabelText("模型") as HTMLInputElement).value).toBe("qwen2.5");
     expect(mocks.answerSettings).toHaveBeenCalledTimes(1);
     expect(mocks.storageInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it("未配置大模型时点击智能回答会弹出指引弹窗，可一键前往设置页", async () => {
+    await renderApp();
+    fireEvent.change(screen.getByPlaceholderText("搜索文件名、正文或语义…"), {
+      target: { value: "实验结论是什么" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "智能回答" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "配置大模型" });
+    expect(within(dialog).getByLabelText("大模型服务地址")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "前往设置" }));
+    await settle();
+
+    expect(await screen.findByRole("heading", { name: "设置" })).toBeTruthy();
   });
 
   it("翻译页按段落调用本地翻译并展示译文", async () => {

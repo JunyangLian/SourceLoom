@@ -48,3 +48,13 @@ export async function openFile(path: string): Promise<void> {
   await navigator.clipboard.writeText(path);
   window.alert(`浏览器预览模式无法直接打开文件，路径已复制：\n${path}`);
 }
+
+export async function installDownloadedUpdate(installerPath: string): Promise<void> {
+  if (isTauri()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("install_downloaded_update", { installerPath });
+    return;
+  }
+  await navigator.clipboard.writeText(installerPath);
+  window.alert(`开发/浏览器模式下请手动运行已下载的安装包（路径已复制）：\n${installerPath}`);
+}

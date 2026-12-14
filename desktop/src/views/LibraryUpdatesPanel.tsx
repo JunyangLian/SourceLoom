@@ -113,7 +113,7 @@ export default function LibraryUpdatesPanel({
     setBusy(true);
     try {
       const result = await api.libraryUpdateAction(
-        libraryId, active.candidate_id, action);
+        libraryId, active.candidate_id, action, active.diff?.fingerprint);
       if (action === "adopt") {
         notify(result.state === "resolved"
           ? "已切换到新版本；旧版本仍保留在版本历史里。"
@@ -271,10 +271,13 @@ export default function LibraryUpdatesPanel({
           )}
 
           <div className="version-actions">
-            <button className="primary small" disabled={busy} onClick={() => void act("adopt")}>
+            <button className="ghost small" disabled={busy} onClick={() => void open(active)}>
+              重新查看差异
+            </button>
+            <button className="primary small" disabled={busy || !diff?.fingerprint} onClick={() => void act("adopt")}>
               使用新版本
             </button>
-            <button className="ghost small" disabled={busy} onClick={() => void act("keep_both")}>
+            <button className="ghost small" disabled={busy || !diff?.fingerprint} onClick={() => void act("keep_both")}>
               两份都保留
             </button>
             <button className="ghost small" disabled={busy} onClick={() => void act("dismiss")}>

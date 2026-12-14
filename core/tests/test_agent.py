@@ -275,3 +275,16 @@ def test_overlap_detection():
 
     other = {"location_id": "loc_2", "chunk_id": "chk_4", "range": None}
     assert not agent._overlaps(first, other)
+
+def test_fallback_does_not_mix_libraries(conn, tmp_path, indexed):
+    other = tmp_path / "空库"
+    other.mkdir()
+    empty = store.add_source(conn, other)
+    (tmp_path / "资料" / "调研.txt").write_text("样本量为 381 人。", encoding="utf8")
+    scanner.scan_source(conn, indexed["source_id"])
+    indexer.index_pending(conn, indexed["source_id"])
+    assert agent.knowledge_pack.build(conn, "样本量是多少")["facts"]
+    answer = next(event for event in _run(conn, "样本量是多少", source_id=empty["source_id"])
+                  if event["type"] == "answer")
+    assert "381" not in str(answer)
+    assert not answer["citations"] and answer["gaps"]

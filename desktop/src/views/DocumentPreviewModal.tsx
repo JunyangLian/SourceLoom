@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { rememberLocation } from "../activity";
 import { api } from "../api";
 import { chunkText } from "../chunkText";
 import { openFile } from "../tauri";
@@ -68,6 +69,7 @@ export function DocumentPreviewContent({
 
   useEffect(() => {
     let alive = true;
+    rememberLocation(target.locationId);
     setSourceMode("loading");
     setSourceUrl(null);
     setSourceText("");

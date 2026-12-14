@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "./api";
+import { api, type Activity } from "./api";
+import { recentLocations } from "./activity";
 import { isTauri } from "./tauri";
 import logoMark from "./assets/sourceloom-mark.svg";
 import LibraryView from "./views/LibraryView";
@@ -18,12 +19,11 @@ const NAV: { key: View; label: string; hint: string; icon: IconName }[] = [
   { key: "search", label: "检索", hint: "全文 · 证据定位", icon: "search" },
   { key: "library", label: "知识库", hint: "放入 · 解析 · 打开", icon: "library" },
   { key: "inbox", label: "收件箱", hint: "待处理 · 入库", icon: "inbox" },
-  { key: "translation", label: "翻译", hint: "离线 · 中英互译", icon: "globe" },
   { key: "sprite", label: "小精灵", hint: "显示 · 位置", icon: "spark" },
-  { key: "settings", label: "设置", hint: "OCR · 模型 · 向量", icon: "settings" },
+  { key: "settings", label: "设置", hint: "更新 · 存储 · 模型", icon: "settings" },
 ];
 
-const VIEW_KEYS = new Set<string>(NAV.map((item) => item.key));
+const VIEW_KEYS = new Set<string>([...NAV.map((item) => item.key), "translation"]);
 
 export default function App() {
   const [view, setView] = useState<View>(() => {
@@ -37,6 +37,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1",
   );
+  const [activity, setActivity] = useState<Activity>({ pending: 0, updates: 0, recent: [] });
   const mainRef = useRef<HTMLElement>(null);
   // 每个页面各自记住滚动位置，切回来时恢复。
   const scrollMemory = useRef<Partial<Record<View, number>>>({});
@@ -104,8 +105,35 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!online) return;
+    let alive = true;
+    const refresh = () => {
+      void api.activity(recentLocations()).then((data) => {
+        if (alive) setActivity(data);
+      }).catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("shiyuan:activity", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener("shiyuan:activity", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [online, view]);
+
+  const counts: Partial<Record<View, number>> = { library: activity.updates, inbox: activity.pending };
+  const coreStatusText =
+    online === null ? "连接本地核心…" : online ? "本地核心已就绪" : "本地核心未启动";
+  const statusTone = online ? "ok" : online === false ? "bad" : "";
+  const versionTag = `v${version || "0.8.1"}`;
+
   const pages: { key: View; node: ReactNode }[] = [
-    { key: "search", node: <SearchView ready={online === true} /> },
+    { key: "search", node: <SearchView ready={online === true} active={view === "search"}
+        activity={activity} navigate={changeView} /> },
     { key: "library", node: <LibraryView ready={online === true} visible={view === "library"} /> },
     { key: "inbox", node: <InboxView ready={online === true} visible={view === "inbox"} /> },
     {
@@ -114,6 +142,7 @@ export default function App() {
         <TranslationView
           ready={online === true}
           visible={view === "translation"}
+          onBack={() => changeView("search")}
         />
       ),
     },
@@ -144,32 +173,47 @@ export default function App() {
         </div>
 
         <nav className="nav" aria-label="主导航">
-          {NAV.map((item) => (
-            <button
-              key={item.key}
-              className={`nav-item${view === item.key ? " active" : ""}`}
-              aria-current={view === item.key ? "page" : undefined}
-              onClick={() => changeView(item.key)}
-              title={item.label}
-            >
-              <span className="nav-icon" aria-hidden="true"><Icon name={item.icon} size={18} /></span>
-              <span className="nav-text">
-                <span className="nav-label">{item.label}</span>
-                <span className="nav-hint">{item.hint}</span>
-              </span>
-            </button>
-          ))}
+          {NAV.map((item) => {
+            const isSettings = item.key === "settings";
+            const itemTitle = isSettings
+              ? `${item.label} · ${coreStatusText} · ${versionTag} · 默认离线`
+              : counts[item.key]
+                ? `${item.label} · ${counts[item.key]} 项待处理`
+                : item.label;
+            return (
+              <button
+                key={item.key}
+                className={`nav-item${isSettings ? " nav-item-settings" : ""}${view === item.key ? " active" : ""}`}
+                aria-current={view === item.key ? "page" : undefined}
+                onClick={() => changeView(item.key)}
+                title={itemTitle}
+              >
+                <span className="nav-icon" aria-hidden="true">
+                  <Icon name={item.icon} size={18} />
+                  {isSettings && <span className={`nav-icon-dot ${statusTone}`} />}
+                </span>
+                {isSettings ? (
+                  <span className="nav-text">
+                    <span className="nav-label-row">
+                      <span className="nav-label">{item.label}</span>
+                      <span className="nav-version">{versionTag}</span>
+                    </span>
+                    <span className="nav-hint nav-status-hint">
+                      <span className={`status-dot ${statusTone}`} />
+                      <span>{coreStatusText} · 默认离线</span>
+                    </span>
+                  </span>
+                ) : (
+                  <span className="nav-text">
+                    <span className="nav-label">{item.label}</span>
+                    <span className="nav-hint">{item.hint}</span>
+                  </span>
+                )}
+                {!!counts[item.key] && <span className="nav-count">{counts[item.key]}</span>}
+              </button>
+            );
+          })}
         </nav>
-
-        <div className="sidebar-foot">
-          <span className={`status-dot ${online ? "ok" : online === false ? "bad" : ""}`} />
-          <div>
-            <div className="foot-line">
-              {online === null ? "连接本地核心…" : online ? "本地核心已就绪" : "本地核心未启动"}
-            </div>
-            <div className="foot-sub">v{version || "0.6.0"} · 默认离线</div>
-          </div>
-        </div>
       </aside>
 
       <main className="main" ref={mainRef} onScroll={rememberScroll}>

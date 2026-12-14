@@ -76,6 +76,34 @@ def _item(conn: sqlite3.Connection, row: sqlite3.Row, *, kind: str,
     }
 
 
+def activity(conn, recent_ids: list[str]) -> dict:
+    """返回侧栏待办和首页最近使用的资料，只按当前仍可访问的位置回查。"""
+    pending = conn.execute(
+        "SELECT COUNT(*) FROM asset_locations l JOIN sources s USING (source_id)"
+        " WHERE s.kind = 'inbox' AND l.selected = 0 AND l.availability = 'AVAILABLE'"
+    ).fetchone()[0]
+    updates = conn.execute(
+        "SELECT COUNT(*) FROM version_candidates c JOIN sources s USING (source_id)"
+        " WHERE c.kind = 'origin_update' AND s.state = 'active'"
+        " AND c.state IN ('pending', 'confirming', 'failed')"
+    ).fetchone()[0]
+    rows = conn.execute(
+        "SELECT l.location_id, l.path, l.ext, s.label FROM asset_locations l"
+        " JOIN sources s USING (source_id) WHERE l.location_id = ANY(?)"
+        " AND l.selected = 1 AND s.state = 'active' AND l.availability = 'AVAILABLE'",
+        (recent_ids[:20],),
+    ) if recent_ids else []
+    by_id = {row["location_id"]: {**dict(row), "name": Path(row["path"]).name} for row in rows}
+    collected = conn.execute(
+        "SELECT l.path FROM asset_locations l JOIN sources s USING (source_id)"
+        " WHERE s.kind = 'inbox' AND l.selected = 0 AND l.availability = 'AVAILABLE'"
+        " ORDER BY l.first_seen_at DESC, l.path LIMIT 3"
+    ) if pending else []
+    return {"pending": pending, "updates": updates,
+            "collected": [Path(item["path"]).name for item in collected],
+            "recent": [by_id[key] for key in recent_ids if key in by_id][:5]}
+
+
 def list_libraries(conn: sqlite3.Connection) -> dict:
     sprite.ensure_inbox(conn)
     items = []
@@ -222,7 +250,7 @@ def add_files(conn: sqlite3.Connection, library_id: str, paths: list[str]) -> di
 
 
 def remove_files(conn: sqlite3.Connection, library_id: str,
-                 location_ids: list[str]) -> dict:
+                 location_ids: list[str], *, pending_only: bool = False) -> dict:
     """把文件从知识库彻底移除：删除索引记录与拾源保存的副本。
 
     不再“取消勾选”退回收件箱；历史文件夹资料只删索引，原目录文件保持不动。
@@ -239,23 +267,26 @@ def remove_files(conn: sqlite3.Connection, library_id: str,
     else:
         managed_root = None
 
+    if pending_only and row["kind"] != "inbox":
+        raise ValueError("只能丢弃收件箱内的待处理文件")
     targets: list[tuple[str, Path | None]] = []
-    for location_id in location_ids:
-        location = conn.execute(
-            "SELECT location_id, path FROM asset_locations"
-            " WHERE location_id = ? AND source_id = ?",
-            (location_id, library_id),
-        ).fetchone()
-        if location is None:
-            continue
-        targets.append((location_id, Path(location["path"])))
-    if not targets:
-        return {"library_id": library_id, "removed": 0}
-    removed = [location_id for location_id, _ in targets]
-    marks = ",".join("?" for _ in removed)
-    # 先在一个事务里删干净索引记录，再删拾源副本；
-    # 顺序反过来一旦中途失败，会留下“文件已删、索引还在”的幽灵记录。
+    # 验证待处理状态和移除记录必须在同一事务内，防止与入库并发。
     with conn:
+        for location_id in sorted(set(location_ids)):
+            location = conn.execute(
+                "SELECT location_id, path, selected FROM asset_locations"
+                " WHERE location_id = ? AND source_id = ? FOR UPDATE",
+                (location_id, library_id),
+            ).fetchone()
+            if location is None:
+                continue
+            if pending_only and location["selected"]:
+                raise ValueError("文件已入库，请刷新收件箱。")
+            targets.append((location_id, Path(location["path"])))
+        if not targets:
+            return {"library_id": library_id, "removed": 0}
+        removed = [location_id for location_id, _ in targets]
+        marks = ",".join("?" for _ in removed)
         conn.execute(
             f"DELETE FROM ingest_records WHERE location_id IN ({marks})", removed)
         for location_id in removed:
@@ -306,41 +337,38 @@ def import_locations(conn: sqlite3.Connection, library_id: str,
     root.mkdir(parents=True, exist_ok=True)
     moved = 0
     skipped = 0
-    moved_ids: list[str] = []
-    for location_id in location_ids:
-        location = conn.execute(
-            "SELECT l.*, s.kind AS source_kind FROM asset_locations l"
-            " JOIN sources s ON s.source_id = l.source_id"
-            " WHERE l.location_id = ?", (location_id,),
-        ).fetchone()
-        if location is None or location["source_kind"] != "inbox":
-            skipped += 1
-            continue
-        source_path = Path(location["path"])
-        if not source_path.exists():
-            skipped += 1
-            continue
-        target = unique_target(root, source_path.name)
+    for location_id in sorted(set(location_ids)):
+        target = None
         try:
-            shutil.move(str(source_path), str(target))
-        except OSError:
-            shutil.copy2(source_path, target)
-            source_path.unlink(missing_ok=True)
-        conn.execute(
-            "UPDATE asset_locations SET source_id = ?, path = ?, rel_path = ?,"
-            " availability = 'AVAILABLE' WHERE location_id = ?",
-            (library_id, str(target), target.name, location_id),
-        )
-        ingest_records.record(conn, location_id, library_id, row["label"],
-                              name=target.name, source_path=str(target))
-        # 收件箱文件移入知识库：位置不变，只把来源绑定换到新库。
-        origins.rebind_location(conn, location_id, library_id)
-        moved_ids.append(location_id)
+            with conn:
+                location = conn.execute(
+                    "SELECT l.path FROM asset_locations l JOIN sources s USING (source_id)"
+                    " WHERE l.location_id = ? AND l.selected = 0 AND s.kind = 'inbox'"
+                    " FOR UPDATE OF l", (location_id,),
+                ).fetchone()
+                if location is None or not Path(location["path"]).is_file():
+                    skipped += 1
+                    continue
+                source_path = Path(location["path"])
+                # 串行分配同一目标库内的重名文件，记录写入失败时退回收件箱。
+                conn.execute("SELECT source_id FROM sources WHERE source_id = ? FOR UPDATE",
+                             (library_id,))
+                target = unique_target(root, source_path.name)
+                shutil.move(str(source_path), str(target))
+                conn.execute(
+                    "UPDATE asset_locations SET source_id = ?, path = ?, rel_path = ?,"
+                    " availability = 'AVAILABLE' WHERE location_id = ?",
+                    (library_id, str(target), target.name, location_id),
+                )
+                ingest_records.record(conn, location_id, library_id, row["label"],
+                                      name=target.name, source_path=str(target))
+                origins.rebind_location(conn, location_id, library_id)
+                store.set_locations_selected(conn, [location_id], True)
+        except Exception:
+            if target and target.is_file() and not source_path.exists():
+                shutil.move(str(target), str(source_path))
+            raise
         moved += 1
-    if moved_ids:
-        # 与收件箱勾选保持一致：激活观察版本并进入解析队列。
-        store.set_locations_selected(conn, moved_ids, True)
-    conn.commit()
     started = scanner.scan_in_background(library_id, force_parse=True) if moved else False
     return {
         "library_id": library_id,

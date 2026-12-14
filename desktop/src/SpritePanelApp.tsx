@@ -35,12 +35,42 @@ const PIN_TARGET_EVENT = "shiyuan:pin-target";
 const SPRITE_REFRESH_EVENT = "shiyuan:sprite-refresh";
 
 export default function SpritePanelApp() {
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<SpriteRecentItem[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const [recent, setRecent] = useState<SpriteRecentItem[]>([]);
   const [inbox, setInbox] = useState("");
   const [flash, setFlash] = useState("");
   const [loading, setLoading] = useState(true);
   const [dragging, setDragging] = useState(false);
   const flashTimerRef = useRef<number | undefined>(undefined);
+
+  const term = query.trim();
+  const shown = term ? matches : recent;
+  useEffect(() => {
+    setSearchError("");
+    setMatches([]);
+    setSearching(Boolean(term));
+    if (!term) return;
+    let alive = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await api.search(term, { limit: 8 });
+        if (alive) setMatches(data.items.map((item) => ({
+          location_id: item.location_id, asset_id: item.asset_id, name: item.name,
+          path: item.path, ext: item.ext || "", size: item.size, status: "searchable",
+          message: null, chars: 0, snippet: item.snippet ?? "", collected_at: item.mtime ?? "",
+          version_id: null,
+        })));
+      } catch (err) {
+        if (alive) setSearchError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (alive) setSearching(false);
+      }
+    }, 250);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [term]);
 
   const showFlash = useCallback((text: string) => {
     setFlash(text);
@@ -151,6 +181,7 @@ export default function SpritePanelApp() {
   }, [load]);
 
   const closePanel = useCallback(async () => {
+    setQuery("");
     if (!isTauri()) return;
     // 只隐藏、不销毁：窗口是预创建的，销毁后下次打开又要重新拉起 WebView。
     try {
@@ -171,6 +202,7 @@ export default function SpritePanelApp() {
   };
 
   const manualRefresh = async () => {
+    setQuery("");
     const items = await load();
     showFlash(
       items.length
@@ -299,10 +331,11 @@ export default function SpritePanelApp() {
       >
         <header onPointerDown={startDrag}>
           <div>
-            <strong>最近收集</strong>
+            <strong>{term ? "知识库检索" : "最近收集"}</strong>
             <span>
               {flash || (dragging
                 ? "松开即可收进收件箱"
+                : term ? (searching ? "正在检索…" : "最多显示 8 条，点击贴屏预览")
                 : loading
                   ? "读取中…"
                   : recent.length ? `${recent.length} 个文件` : "还没有收集")}
@@ -312,11 +345,22 @@ export default function SpritePanelApp() {
             ×
           </button>
         </header>
+        <input className="sprite-quick-search" type="search" aria-label="快捷检索知识库"
+          placeholder="搜索知识库里的文件和正文" value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") setQuery("");
+            if (event.key === "Enter" && term && matches[0]) void openPinnedPreview(matches[0]);
+          }} />
         <div className="sprite-list">
-          {!loading && recent.length === 0 && (
+          {term && !searching && !matches.length && (
+            <p className="sprite-empty">{searchError || "知识库中没有匹配的文件。"}</p>
+          )}
+          {!term && !loading && recent.length === 0 && (
             <p className="sprite-empty">把图片或资料拖到小精灵或这个面板里。</p>
           )}
-          {recent.map((item) => (
+          {shown.map((item) => (
             <button
               key={item.location_id}
               className="sprite-item"
@@ -332,7 +376,7 @@ export default function SpritePanelApp() {
                 </span>
                 {item.snippet && <span className="sprite-item-snippet">{item.snippet}</span>}
               </span>
-              <span className="sprite-item-time">{formatTime(item.collected_at)}</span>
+              <span className="sprite-item-time">{term ? "" : formatTime(item.collected_at)}</span>
             </button>
           ))}
         </div>

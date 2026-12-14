@@ -21,7 +21,7 @@ import psycopg
 from . import config
 from .config import db_path  # 兼容旧调用点（mcp_server 等）；PG 下不作为连接目标
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # 迁移为 PostgreSQL 后的完整结构（全新库，不再需要 SQLite 的补列/备份逻辑）。
 SCHEMA = """
@@ -775,16 +775,68 @@ def _row_factory(cursor):
     return make
 
 
-_PLACEHOLDER = "\x00"
-
-
 def _to_pyformat(sql: str) -> str:
-    """把 SQLite 的 `?` 占位符换成 psycopg 的 `%s`，同时转义字面量 `%`。"""
-    if "?" not in sql:
-        return sql.replace("%", "%%")
-    sql = sql.replace("?", _PLACEHOLDER)
-    sql = sql.replace("%", "%%")
-    return sql.replace(_PLACEHOLDER, "%s")
+    """词法安全地把 `?` 占位符换成 psycopg 的 `%s`，同时转义字面量 `%`。
+
+    跳过单引号字符串字面量、双引号标识符、`$$...$$` 函数体以及 PostgreSQL JSONB
+    操作符 `?|` / `?&`，避免误改字面量或 JSONB 语法。
+    """
+    out: list[str] = []
+    i = 0
+    length = len(sql)
+    in_single = False
+    in_double = False
+    in_dollar = False
+    while i < length:
+        if not in_single and not in_double and sql.startswith("$$", i):
+            in_dollar = not in_dollar
+            out.append("$$")
+            i += 2
+            continue
+        ch = sql[i]
+        if in_dollar:
+            out.append("%%" if ch == "%" else ch)
+            i += 1
+            continue
+        if ch == "'" and not in_double:
+            if in_single and i + 1 < length and sql[i + 1] == "'":
+                out.append("''")
+                i += 2
+                continue
+            in_single = not in_single
+            out.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_single:
+            if in_double and i + 1 < length and sql[i + 1] == '"':
+                out.append('""')
+                i += 2
+                continue
+            in_double = not in_double
+            out.append(ch)
+            i += 1
+            continue
+        if in_single or in_double:
+            out.append("%%" if ch == "%" else ch)
+            i += 1
+            continue
+        if ch == "%":
+            out.append("%%")
+            i += 1
+            continue
+        if ch == "?":
+            # 保留 PostgreSQL JSONB 操作符 ?| / ?&，其余 ? 视为位置参数占位符。
+            if i + 1 < length and sql[i + 1] in ("|", "&"):
+                out.append(ch)
+                out.append(sql[i + 1])
+                i += 2
+                continue
+            out.append("%s")
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 class Connection:
@@ -798,6 +850,12 @@ class Connection:
         if params is None:
             return self._conn.execute(sql)
         return self._conn.execute(_to_pyformat(sql), params)
+
+    def execute_raw(self, sql: str, params=None):
+        """原生 psycopg 执行入口（使用 `%s` 占位符，适合含 JSONB `?` 操作符的查询）。"""
+        if params is None:
+            return self._conn.execute(sql)
+        return self._conn.execute(sql, params)
 
     def executemany(self, sql: str, seq: Iterable[Sequence[Any]]):
         cursor = self._conn.cursor()
@@ -917,8 +975,12 @@ def _ensure_global_project(conn: Connection) -> None:
 
 
 def init_db(conn: Connection) -> None:
+    from . import __version__, migrations
+
     conn.executescript(SCHEMA)
     _ensure_global_project(conn)
+    migrations.apply_all(conn)
+    migrations.record_app_version(conn, __version__)
     conn.execute(
         "INSERT INTO app_settings (key, value) VALUES ('schema_version', ?)"
         " ON CONFLICT (key) DO UPDATE SET value = excluded.value",

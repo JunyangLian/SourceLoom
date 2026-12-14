@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import threading
@@ -195,13 +196,15 @@ def _ensure_candidate(conn, origin, st: os.stat_result) -> str | None:
     stamp = _now()
     with conn:
         existing = conn.execute(
-            "SELECT candidate_id, right_version_id FROM version_candidates"
+            "SELECT candidate_id, right_version_id, state FROM version_candidates"
             " WHERE source_id = ? AND kind = 'origin_update' AND asset_id = ?"
             " AND state IN ('pending', 'confirming', 'failed')"
-            " ORDER BY updated_at DESC LIMIT 1",
+            " ORDER BY updated_at DESC LIMIT 1 FOR UPDATE",
             (origin["library_id"], asset_id),
         ).fetchone()
         if existing is not None:
+            if existing["state"] == "confirming":
+                return None
             right = existing["right_version_id"]
             if right:
                 conn.execute(
@@ -423,12 +426,29 @@ def update_detail(conn, library_id: str, candidate_id: str, *,
     return item
 
 
+def _fingerprint(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class SourceChanged(ValueError):
+    def __init__(self):
+        super().__init__("来源文件已再次修改，请重新查看差异后确认。")
+
+
+def _verify_snapshot(path: Path, expected: str | None) -> None:
+    if expected and _fingerprint(path) != expected:
+        raise SourceChanged()
+
+
 def diff_origin(conn, candidate_id: str) -> dict:
     """只读解析来源文件并与当前版对比；不写 artifact/chunks，不改库内副本。"""
     from . import extractors, indexer, versioning
     row = conn.execute(
-        "SELECT c.*, o.origin_id, o.origin_path, o.size AS origin_size,"
-        " o.mtime_ns AS origin_mtime_ns, o.origin_name"
+        "SELECT c.*, o.origin_path"
         " FROM version_candidates c"
         " JOIN source_origins o ON o.asset_id = c.asset_id AND o.library_id = c.source_id"
         " WHERE c.candidate_id = ? AND c.kind = 'origin_update'", (candidate_id,),
@@ -437,17 +457,20 @@ def diff_origin(conn, candidate_id: str) -> dict:
         raise KeyError("这条更新不存在")
     if not row["left_version_id"] or not row["origin_path"]:
         return {"available": False, "reason": "缺少可对比的版本"}
-    key = (row["origin_id"], int(row["origin_size"] or 0), int(row["origin_mtime_ns"] or 0))
+    target = Path(row["origin_path"])
+    ext = target.suffix.lstrip(".").lower()
+    try:
+        fingerprint = _fingerprint(target)
+    except OSError:
+        return {"available": False, "reason": "来源文件不可访问"}
+    key = (row["left_version_id"], fingerprint)
     with _DIFF_LOCK:
         cached = _DIFF_CACHE.get(key)
     if cached is not None:
         return cached
-    target = Path(row["origin_path"])
-    ext = (target.suffix or "").lstrip(".").lower()
     try:
-        if not target.is_file():
-            return {"available": False, "reason": "来源文件不可访问"}
         sections = extractors.extract(target, ext)
+        _verify_snapshot(target, fingerprint)
         chunks = indexer.chunk_sections(sections)
         right = [{"chunk_id": None, "page": chunk.page, "ordinal": index,
                   "text": chunk.text}
@@ -456,8 +479,11 @@ def diff_origin(conn, candidate_id: str) -> dict:
                  "ordinal": item["ordinal"], "text": item["text"]}
                 for item in versioning._chunks(conn, row["left_version_id"])]
         result = versioning.diff_chunk_lists(left, right)
+        result["fingerprint"] = fingerprint
+    except SourceChanged as exc:
+        return {"available": False, "reason": str(exc)}
     except Exception as exc:  # noqa: BLE001 - 解析失败只影响差异展示
-        return {"available": False, "reason": str(exc)[:200]}
+        return {"available": False, "reason": str(exc)[:200], "fingerprint": fingerprint}
     with _DIFF_LOCK:
         if len(_DIFF_CACHE) >= 3:
             _DIFF_CACHE.pop(next(iter(_DIFF_CACHE)))
@@ -505,7 +531,8 @@ def _clear_artifacts(conn, version_id: str | None) -> None:
     conn.execute("DELETE FROM parse_artifacts WHERE version_id = ?", (version_id,))
 
 
-def adopt(conn, library_id: str, candidate_id: str) -> dict:
+def adopt(conn, library_id: str, candidate_id: str, *,
+              fingerprint: str | None = None) -> dict:
     """使用新版本：源文件替换库内副本，解析成功后切换当前版；旧版保留在历史。"""
     from . import indexer
     row = _candidate(conn, library_id, candidate_id)
@@ -523,16 +550,20 @@ def adopt(conn, library_id: str, candidate_id: str) -> dict:
     location_id, copy_path = copy
     backup = copy_path.with_name(f".{copy_path.name}.origin-bak")
     try:
-        _claim(conn, candidate_id, "adopt")
-        _clear_artifacts(conn, row["right_version_id"])
         tmp = copy_path.with_name(f".{copy_path.name}.origin-tmp")
         try:
             shutil.copy2(source, tmp)
+            _verify_snapshot(tmp, fingerprint)
+            _claim(conn, candidate_id, "adopt")
+            _clear_artifacts(conn, row["right_version_id"])
             if copy_path.exists():
                 os.replace(copy_path, backup)
             os.replace(tmp, copy_path)
             st = os.stat(copy_path)
             digest = scanner._hash_file(copy_path, st.st_size, st.st_mtime_ns)
+        except ValueError:
+            tmp.unlink(missing_ok=True)
+            raise
         except OSError as exc:
             tmp.unlink(missing_ok=True)
             if backup.exists() and not copy_path.exists():
@@ -561,7 +592,7 @@ def adopt(conn, library_id: str, candidate_id: str) -> dict:
         })
         if state == "ok":
             backup.unlink(missing_ok=True)
-            _refresh_baseline(conn, origin["origin_id"], str(source))
+            _refresh_baseline(conn, origin["origin_id"], str(copy_path))
             conn.execute(
                 "UPDATE version_candidates SET state = 'resolved', resolution = 'adopt',"
                 " error = NULL, updated_at = ? WHERE candidate_id = ?",
@@ -589,7 +620,8 @@ def adopt(conn, library_id: str, candidate_id: str) -> dict:
         scanner.release_scan(library_id)
 
 
-def keep_both(conn, library_id: str, candidate_id: str) -> dict:
+def keep_both(conn, library_id: str, candidate_id: str, *,
+              fingerprint: str | None = None) -> dict:
     """两份都保留：新内容另存为「原名 (更新版)」，与旧版并存。"""
     from . import libraries
     row = _candidate(conn, library_id, candidate_id)
@@ -607,13 +639,17 @@ def keep_both(conn, library_id: str, candidate_id: str) -> dict:
     if not scanner.request_scan(library_id):
         raise BusyError("知识库正在解析，请稍后再试")
     try:
-        _claim(conn, candidate_id, "independent_copy")
         suffix = source.suffix
         name = f"{source.stem} (更新版){suffix}"
         target = libraries.unique_target(Path(library["root_uri"]), name)
         try:
             shutil.copy2(source, target)
+            _verify_snapshot(target, fingerprint)
+            _claim(conn, candidate_id, "independent_copy")
             scanner.sync_paths(conn, library_id, [str(target)])
+        except ValueError:
+            target.unlink(missing_ok=True)
+            raise
         except OSError as exc:
             target.unlink(missing_ok=True)
             conn.execute(
@@ -640,7 +676,7 @@ def keep_both(conn, library_id: str, candidate_id: str) -> dict:
             " resolution = 'independent_copy', error = NULL, updated_at = ?"
             " WHERE candidate_id = ?", (_now(), candidate_id),
         )
-        _refresh_baseline(conn, origin["origin_id"], str(source))
+        _refresh_baseline(conn, origin["origin_id"], str(target))
         conn.commit()
         scanner.scan_in_background(library_id, force_parse=True)
         return {"candidate_id": candidate_id, "state": "resolved",
@@ -650,10 +686,16 @@ def keep_both(conn, library_id: str, candidate_id: str) -> dict:
         scanner.release_scan(library_id)
 
 
-def dismiss(conn, library_id: str, candidate_id: str) -> dict:
+def dismiss(conn, library_id: str, candidate_id: str, *,
+            fingerprint: str | None = None) -> dict:
     """保持旧版：只推进来源基线，库内文件与当前版完全不动。"""
     row = _candidate(conn, library_id, candidate_id)
     origin = _origin_for_asset(conn, library_id, row["asset_id"])
+    if origin is not None and fingerprint:
+        try:
+            _verify_snapshot(Path(origin["origin_path"]), fingerprint)
+        except OSError as exc:
+            raise SourceChanged() from exc
     _claim(conn, candidate_id, "keep_old")
     _drop_placeholder(conn, row["right_version_id"])
     if origin is not None:

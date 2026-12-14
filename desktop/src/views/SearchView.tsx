@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatTime } from "../api";
+import { isAnswerModelReady, isLocalModelUrl, normalizeModelBaseUrl } from "../modelConfig";
 import type {
   AgentAnswerEvent,
   AgentDoneEvent,
@@ -10,6 +11,8 @@ import type {
   SearchItem,
   SearchResponse,
 } from "../api";
+import { rememberLocation } from "../activity";
+import type { Activity } from "../api";
 import { openFile } from "../tauri";
 import Icon from "../Icon";
 import DocumentPreviewModal, { type PreviewTarget } from "./DocumentPreviewModal";
@@ -289,8 +292,14 @@ function AgentRoundView({
 }
 
 
-export default function SearchView({ ready = true }: { ready?: boolean }) {
+export default function SearchView({ ready = true, active = true, activity, navigate }: {
+  ready?: boolean;
+  active?: boolean;
+  activity?: Activity;
+  navigate?: (view: "inbox" | "library" | "translation" | "sprite" | "settings") => void;
+}) {
   const [query, setQuery] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState("");
   const [libraryId, setLibraryId] = useState("");
   const [showWeak, setShowWeak] = useState(false);
@@ -310,30 +319,66 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
   const [agentRunning, setAgentRunning] = useState(false);
   const [highlight, setHighlight] = useState<{ round: number; n: number } | null>(null);
   const [followUp, setFollowUp] = useState("");
+  const [llmPrompt, setLlmPrompt] = useState<{
+    question: string;
+    fresh: boolean;
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    hasKey: boolean;
+    saving: boolean;
+    error: string | null;
+  } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const historyRef = useRef<{ question: string; answer: string }[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const groupFamilies = true;
 
+  const requestId = useRef(0);
+  const changeLibrary = useCallback((id: string) => {
+    requestId.current++;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    historyRef.current = [];
+    setRounds([]);
+    setFollowUp("");
+    setAgentRunning(false);
+    setAgentOpen(false);
+    setItems([]);
+    setHistory([]);
+    setResult(null);
+    setApplied(null);
+    setLoading(false);
+    setLoadingMore(false);
+    setLibraryId(id);
+    setShowWeak(false);
+    setError(null);
+  }, []);
+
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !active) return;
     let alive = true;
     api.libraries()
       .then((data) => {
-        if (alive) setLibraries(data.items);
+        if (!alive) return;
+        setLibraries(data.items);
+        if (libraryId && !data.items.some((item) => item.library_id === libraryId)) {
+          changeLibrary("");
+          setError("原知识库已移除，请重新选择检索范围。");
+        }
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [ready]);
+  }, [ready, active, libraryId, changeLibrary]);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !active) return;
     let alive = true;
     api.freshness()
       .then((data) => {
@@ -343,7 +388,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
     return () => {
       alive = false;
     };
-  }, [ready]);
+  }, [ready, active]);
 
   const filters = useCallback((): AppliedFilters => ({
     limit: SEARCH_LIMIT,
@@ -354,6 +399,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
     const value = text.trim();
     if (!value) return;
     const next = filters();
+    const id = ++requestId.current;
     setAgentOpen(false);
     setLoading(true);
     setError(null);
@@ -363,14 +409,16 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
         limit: next.limit,
         sourceId: next.sourceId || undefined,
       });
+      if (id !== requestId.current) return;
+      setHistory((current) => [value, ...current.filter((item) => item !== value)].slice(0, 5));
       setSubmitted(value);
       setResult(data);
       setItems(data.items);
       setApplied(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (id === requestId.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [filters]);
 
@@ -456,6 +504,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
         sourceId: libraryId.trim() || undefined,
         history: historyRef.current.slice(-3),
       }, (event) => {
+        if (controller.signal.aborted) return;
         applyEvent(event);
         if (event.type === "answer") {
           const body = event.answer.map(([, paragraph]) => paragraph).join(" ").slice(0, 400);
@@ -470,10 +519,88 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
         });
       }
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      markAgentStopped();
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        markAgentStopped();
+      }
     }
   }, [agentRunning, applyEvent, libraryId, markAgentStopped]);
+
+  const requestAgent = useCallback(async (text: string, fresh = false) => {
+    const value = text.trim();
+    if (!value || agentRunning) return;
+    if (typeof api.answerSettings === "function") {
+      try {
+        const current = await api.answerSettings();
+        if (!isAnswerModelReady(current)) {
+          setLlmPrompt({
+            question: value,
+            fresh,
+            baseUrl: current.base_url || (current.provider === "ollama" ? "http://127.0.0.1:11434" : ""),
+            model: current.model || "",
+            apiKey: "",
+            hasKey: Boolean(current.has_key),
+            saving: false,
+            error: null,
+          });
+          return;
+        }
+      } catch {
+        // 读取配置异常时不阻断，走原有降级回答
+      }
+    }
+    await runAgent(value, fresh);
+  }, [agentRunning, runAgent]);
+
+  useEffect(() => {
+    if (!llmPrompt || llmPrompt.saving) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLlmPrompt(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [llmPrompt]);
+
+  const saveLlmAndAsk = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!llmPrompt || llmPrompt.saving) return;
+    if (!llmPrompt.baseUrl.trim()) {
+      setLlmPrompt({ ...llmPrompt, error: "请填写大模型服务地址。" });
+      return;
+    }
+    if (!llmPrompt.model.trim()) {
+      setLlmPrompt({ ...llmPrompt, error: "请填写模型名称。" });
+      return;
+    }
+    if (!isLocalModelUrl(llmPrompt.baseUrl) && !llmPrompt.apiKey.trim() && !llmPrompt.hasKey) {
+      setLlmPrompt({ ...llmPrompt, error: "远程大模型需要填写 API Key。" });
+      return;
+    }
+    setLlmPrompt({ ...llmPrompt, saving: true, error: null });
+    try {
+      await api.saveAnswerSettings({
+        provider: "openai",
+        base_url: normalizeModelBaseUrl(llmPrompt.baseUrl),
+        model: llmPrompt.model.trim(),
+        allow_cloud: true,
+        ...(llmPrompt.apiKey.trim() ? { api_key: llmPrompt.apiKey.trim() } : {}),
+      });
+      window.dispatchEvent(new CustomEvent("shiyuan:settings-changed"));
+      const { question, fresh } = llmPrompt;
+      setLlmPrompt(null);
+      await runAgent(question, fresh);
+    } catch (err) {
+      setLlmPrompt((prev) =>
+        prev
+          ? {
+              ...prev,
+              saving: false,
+              error: err instanceof Error ? err.message : String(err),
+            }
+          : null,
+      );
+    }
+  };
 
   const citeTo = useCallback((round: number, n: number) => {
     setHighlight({ round, n });
@@ -486,6 +613,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
 
   const loadMore = useCallback(async () => {
     if (!applied || !submitted || loadingMore) return;
+    const id = requestId.current;
     setLoadingMore(true);
     setError(null);
     try {
@@ -494,14 +622,15 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
         offset: items.length,
         sourceId: applied.sourceId || undefined,
       });
+      if (id !== requestId.current) return;
       const known = new Set(items.map(itemKey));
       const fresh = data.items.filter((item) => !known.has(itemKey(item)));
       setItems((current) => [...current, ...fresh]);
       setResult((current) => (current ? { ...current, stale: current.stale || data.stale } : data));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (id === requestId.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoadingMore(false);
+      if (id === requestId.current) setLoadingMore(false);
     }
   }, [applied, submitted, items, loadingMore]);
 
@@ -549,11 +678,14 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
 
   return (
     <div className="view search-workbench">
-      <header className="view-head view-head-stack">
+      <header className="view-head">
         <div>
           <p className="eyebrow">检索工作台</p>
           <h1>检索</h1>
         </div>
+        {navigate && <button className="ghost small icon-label" onClick={() => navigate("translation")}>
+          <Icon name="globe" size={16} />翻译文本
+        </button>}
       </header>
 
       <section className="panel search-panel">
@@ -573,7 +705,15 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
               aria-label="检索词"
               placeholder="搜索文件名、正文或语义…"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                if (!event.target.value && !loading && !loadingMore) {
+                  setResult(null);
+                  setItems([]);
+                  setSubmitted("");
+                  setApplied(null);
+                }
+              }}
             />
             <button className="primary" type="submit" disabled={loading || !query.trim()}>
               {loading ? "检索中…" : "检索"}
@@ -582,7 +722,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
               className="ghost"
               type="button"
               disabled={agentRunning || !query.trim()}
-              onClick={() => void runAgent(query, true)}
+              onClick={() => void requestAgent(query, true)}
               title="拆解问题并跨文件检索，生成带引用的回答"
             >
               {agentRunning ? "回答中…" : "智能回答"}
@@ -595,7 +735,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
               <select
                 aria-label="知识库"
                 value={libraryId}
-                onChange={(event) => setLibraryId(event.target.value)}
+                onChange={(event) => changeLibrary(event.target.value)}
               >
                 <option value="">全部知识库</option>
                 {libraries.map((library) => (
@@ -608,6 +748,68 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
           </div>
         </form>
       </section>
+
+      {active && !result && !agentOpen && history.length > 0 && (
+        <div className="inventory-bulk" aria-label="最近检索">
+          <span>最近检索</span>
+          {history.map((term) => (
+            <button className="ghost small search-recent" key={term} title={term}
+              onClick={() => { setQuery(term); void runSearch(term); }}>{term}</button>
+          ))}
+          <button className="ghost small" onClick={() => setHistory([])}>清空</button>
+        </div>
+      )}
+      {ready && active && !result && !agentOpen && !libraryId && navigate && activity && (
+        <section className="home-activity" aria-label="资料概览">
+          {activity.pending > 0 && (
+            <button className="home-action" onClick={() => navigate("inbox")}>
+              <Icon name="inbox" size={20} />收件箱有 {activity.pending} 份资料待整理
+              <span className="recent-names">{activity.collected?.join(" · ")}</span>
+              <span>去整理 →</span>
+            </button>
+          )}
+          {activity.updates > 0 && (
+            <button className="home-action" onClick={() => navigate("library")}>
+              <Icon name="updates" size={20} />{activity.updates} 个文件版本待确认
+              <span>查看知识库 →</span>
+            </button>
+          )}
+          {!!libraries.length && !libraries.some((lib) => lib.file_count) && !activity.pending && (
+            <div className="home-intro">
+              <h2>添加第一份资料</h2>
+              <p>在知识库直接添加文件，或把图片、文档拖给桌面小精灵，稍后在收件箱整理。</p>
+              <button className="primary" onClick={() => navigate("library")}>打开知识库</button>
+              <button className="ghost" onClick={() => navigate("sprite")}>查看小精灵</button>
+            </div>
+          )}
+          {activity.recent.length > 0 && (
+            <div className="home-recent">
+              <h2>最近使用</h2>
+              {activity.recent.map((item) => (
+                <button key={item.location_id} onClick={() => setPreviewTarget({
+                  locationId: item.location_id, name: item.name, path: item.path, ext: item.ext,
+                })}>
+                  <strong>{item.name}</strong><span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {libraries.some((lib) => lib.file_count) && (
+            <div className="home-recent">
+              <h2>最近更新的知识库</h2>
+              {libraries.filter((lib) => lib.file_count).sort((a, b) =>
+                (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).slice(0, 4).map((lib) => (
+                <button key={lib.library_id} onClick={() => {
+                  changeLibrary(lib.library_id);
+                  inputRef.current?.focus();
+                }}>
+                  <strong>{lib.name}</strong><span>在 {lib.file_count} 个文件中检索 →</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {freshness?.stale && (
         <div className="alert warn">
@@ -643,7 +845,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
             className="agent-followup"
             onSubmit={(event) => {
               event.preventDefault();
-              void runAgent(followUp);
+              void requestAgent(followUp);
             }}
           >
             <input
@@ -668,13 +870,13 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
         <section className="view-section" aria-label="检索结果">
           <div className="search-meta">
             <span>
-              「{submitted}」共 {result.total} 条 · 强相关 {result.strong} 条 ·
-              正文命中 {result.content_hits} 段
+              「{submitted}」共 {result.total} 条
             </span>
-            <span className="chip subtle">
-              {result.vector_used ? "全文 + 语义" : "仅全文"}
-            </span>
-            {result.vector_model && <span className="chip subtle">{result.vector_model}</span>}
+            <details>
+              <summary>检索详情</summary>
+              强相关 {result.strong} 条 · 正文命中 {result.content_hits} 段 ·
+              {result.vector_used ? "全文 + 语义" : "仅全文"} {result.vector_model}
+            </details>
             {result.truncated && <span className="chip warn">候选已截断</span>}
             {result.rewritten && <span className="chip subtle">改写：{result.rewritten}</span>}
             {hiddenWeak > 0 && (
@@ -782,7 +984,7 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
                         <button
                           className="ghost small icon-label"
                           type="button"
-                          onClick={() => void openFile(item.path)}
+                          onClick={() => { rememberLocation(item.location_id); void openFile(item.path); }}
                         >
                           <Icon name="arrow-up-right" size={14} />
                           打开
@@ -850,6 +1052,102 @@ export default function SearchView({ ready = true }: { ready?: boolean }) {
             </div>
           )}
         </section>
+      )}
+
+      {llmPrompt && (
+        <div
+          className="family-modal-backdrop"
+          role="presentation"
+          onClick={() => {
+            if (!llmPrompt.saving) setLlmPrompt(null);
+          }}
+        >
+          <div
+            className="family-modal create-modal llm-setup-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="配置大模型"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="family-modal-head">
+              <div>
+                <h3>配置大模型</h3>
+                <p className="muted small-text">
+                  智能回答需要接入大模型。填写服务地址后将自动切换为「软件本身 + 大模型」并继续回答。
+                </p>
+              </div>
+            </div>
+            <form className="create-modal-body" onSubmit={(event) => void saveLlmAndAsk(event)}>
+              <label>
+                大模型服务地址
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="例如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434"
+                  value={llmPrompt.baseUrl}
+                  onChange={(event) =>
+                    setLlmPrompt({ ...llmPrompt, baseUrl: event.target.value, error: null })
+                  }
+                />
+              </label>
+              <label>
+                模型名称
+                <input
+                  type="text"
+                  placeholder="例如 deepseek-chat、gpt-4o-mini、qwen2.5"
+                  value={llmPrompt.model}
+                  onChange={(event) =>
+                    setLlmPrompt({ ...llmPrompt, model: event.target.value, error: null })
+                  }
+                />
+              </label>
+              <label>
+                API Key
+                <input
+                  type="password"
+                  placeholder={
+                    llmPrompt.hasKey
+                      ? "已保存（留空不修改）"
+                      : isLocalModelUrl(llmPrompt.baseUrl)
+                        ? "本地模型可留空"
+                        : "填写接口密钥（仅本地加密保存）"
+                  }
+                  value={llmPrompt.apiKey}
+                  onChange={(event) =>
+                    setLlmPrompt({ ...llmPrompt, apiKey: event.target.value, error: null })
+                  }
+                />
+              </label>
+              {llmPrompt.error && <div className="alert warn">{llmPrompt.error}</div>}
+              <div className="create-modal-actions">
+                <button
+                  className="ghost small"
+                  type="button"
+                  disabled={llmPrompt.saving}
+                  onClick={() => setLlmPrompt(null)}
+                >
+                  取消
+                </button>
+                {navigate && (
+                  <button
+                    className="ghost small"
+                    type="button"
+                    disabled={llmPrompt.saving}
+                    onClick={() => {
+                      setLlmPrompt(null);
+                      navigate("settings");
+                    }}
+                  >
+                    前往设置
+                  </button>
+                )}
+                <button className="primary small" type="submit" disabled={llmPrompt.saving}>
+                  {llmPrompt.saving ? "保存中…" : "保存并继续回答"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {previewTarget && (

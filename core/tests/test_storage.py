@@ -92,3 +92,44 @@ def test_migrate_rejects_unsafe_targets(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         storage.migrate(str(busy))
     assert not config.data_pointer_path().exists()
+
+
+def test_migrate_relocates_inbox_and_library_db_records(tmp_path, monkeypatch):
+    from shiyuan import libraries, sprite
+
+    _isolate(tmp_path, monkeypatch)
+    ext_dir = tmp_path / "外部原件"
+    ext_dir.mkdir()
+    orig_file = ext_dir / "报告.md"
+    orig_file.write_text("重要结论：迁移后记录仍能打开", encoding="utf-8")
+
+    conn = db.connect(config.db_path())
+    db.init_db(conn)
+    try:
+        inbox = sprite.ensure_inbox(conn)
+        lib = libraries.create_library(conn, "科研库")
+        libraries.add_files(conn, lib["library_id"], [str(orig_file)])
+    finally:
+        conn.close()
+
+    target = tmp_path / "新数据目录"
+    result = storage.migrate(str(target))
+    assert result["relocated_records"] >= 3
+
+    conn2 = db.connect(config.db_path())
+    try:
+        inbox_after = conn2.execute(
+            "SELECT root_uri FROM sources WHERE source_id = ?", (inbox["source_id"],)
+        ).fetchone()
+        lib_after = conn2.execute(
+            "SELECT root_uri FROM sources WHERE source_id = ?", (lib["library_id"],)
+        ).fetchone()
+        loc_after = conn2.execute(
+            "SELECT path FROM asset_locations WHERE source_id = ?", (lib["library_id"],)
+        ).fetchone()
+        assert Path(inbox_after["root_uri"]) == (target / "inbox").resolve()
+        assert str((target / "libraries").resolve()) in lib_after["root_uri"]
+        assert Path(loc_after["path"]).is_file()
+        assert str(target.resolve()) in loc_after["path"]
+    finally:
+        conn2.close()

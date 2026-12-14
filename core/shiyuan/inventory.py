@@ -737,8 +737,8 @@ def files(conn: sqlite3.Connection, source_id: str, *, query: str | None = None,
     clauses = ["l.source_id = ?", "l.availability = 'AVAILABLE'"]
     params: list = [source_id]
     if query:
-        clauses.append("lower(l.path) LIKE ?")
-        params.append(f"%{query.strip().lower()}%")
+        clauses.append("strpos(lower(l.path), ?) > 0")
+        params.append(query.strip().lower())
     if ext:
         clauses.append("lower(l.ext) = ?")
         params.append(ext.strip().lower().lstrip("."))
@@ -769,7 +769,7 @@ def files(conn: sqlite3.Connection, source_id: str, *, query: str | None = None,
         "   SELECT job_id FROM index_jobs WHERE version_id = v.version_id"
         "   AND status = 'failed' ORDER BY updated_at DESC LIMIT 1)"
         " WHERE " + where +
-        " ORDER BY l.selected DESC, l.path LIMIT ? OFFSET ?",
+        " ORDER BY l.selected DESC, l.first_seen_at DESC, l.path LIMIT ? OFFSET ?",
         [*params, max(1, min(limit, 1000)), max(0, offset)],
     ).fetchall()
     items = []

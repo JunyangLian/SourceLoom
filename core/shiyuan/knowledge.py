@@ -63,10 +63,15 @@ class KnowledgeError(RuntimeError):
 
 def generated_enabled(settings: dict) -> bool:
     """与回答模型共用配置；本地摘录模式不生成衍生知识。"""
+    from . import model_settings
+
     provider = settings.get("provider")
     if provider == "openai":
-        return bool(settings.get("allow_cloud") and settings.get("api_key")
-                    and settings.get("model"))
+        if not settings.get("model"):
+            return False
+        if model_settings.is_local_url(settings.get("base_url")):
+            return True
+        return bool(settings.get("allow_cloud") and settings.get("api_key"))
     if provider == "ollama":
         return bool(settings.get("model"))
     return False
@@ -93,7 +98,9 @@ def _post_json(url: str, payload: dict, headers: dict, timeout: float) -> dict:
 
 
 def _content_of(settings: dict, data: dict) -> str:
-    if settings.get("provider") == "ollama":
+    from . import model_settings
+
+    if model_settings.uses_ollama_protocol(settings):
         try:
             return str(data["message"]["content"])
         except (KeyError, TypeError) as exc:
@@ -113,8 +120,12 @@ def _request(settings: dict, messages: list[dict], timeout: float, *,
     max_tokens 为空时沿用各组件的默认上限；
     extra_payload 是 OpenAI 兼容接口的附加请求字段（例如关闭深度思考），Ollama 不使用。
     """
-    if settings.get("provider") == "ollama":
+    from . import model_settings
+
+    if model_settings.uses_ollama_protocol(settings):
         base = (settings.get("base_url") or "http://127.0.0.1:11434").rstrip("/")
+        if "://" not in base:
+            base = f"http://{base}"
         options: dict = {"temperature": 0}
         if max_tokens:
             options["num_predict"] = max(64, int(max_tokens))
@@ -127,6 +138,9 @@ def _request(settings: dict, messages: list[dict], timeout: float, *,
         data = _post_json(f"{base}/api/chat", payload, {}, timeout)
     else:
         base = (settings.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+        if "://" not in base:
+            scheme = "http" if model_settings.is_local_url(base) else "https"
+            base = f"{scheme}://{base}"
         payload = {
             "model": settings["model"], "temperature": 0,
             "max_tokens": max_tokens or settings.get("max_tokens") or 2000,
@@ -136,8 +150,12 @@ def _request(settings: dict, messages: list[dict], timeout: float, *,
             payload["response_format"] = {"type": "json_object"}
         if extra_payload:
             payload.update(extra_payload)
-        data = _post_json(f"{base}/chat/completions", payload,
-                          {"Authorization": f"Bearer {settings['api_key']}"}, timeout)
+        headers = (
+            {"Authorization": f"Bearer {settings['api_key']}"}
+            if settings.get("api_key")
+            else {}
+        )
+        data = _post_json(f"{base}/chat/completions", payload, headers, timeout)
     return _content_of(settings, data)
 
 
@@ -163,11 +181,12 @@ def timeout() -> float:
 
 def _uses_remote_model(settings: dict) -> bool:
     """生成模型是否在远端：只有本机地址才算本地模型。"""
-    base = (settings.get("base_url") or "").lower()
+    from . import model_settings
+
+    base = (settings.get("base_url") or "").strip()
     if not base:
-        base = ("http://127.0.0.1:11434" if settings.get("provider") == "ollama"
-                else "https://api.openai.com/v1")
-    return not any(host in base for host in ("127.0.0.1", "localhost", "::1"))
+        return settings.get("provider") != "ollama"
+    return not model_settings.is_local_url(base)
 
 
 def scope_is_local_only(conn: sqlite3.Connection, scope_type: str,

@@ -28,8 +28,8 @@ MAX_PPTX_IMAGE_BYTES = 20 * 1024 * 1024
 PREFERRED_LANGUAGES = ("zh-hans", "zh", "en-us", "en")
 
 SETTINGS_KEY = "ocr"
-POLICIES = {"windows", "rapidocr"}
-# 精度优先：默认使用随包 PP-OCRv6；Windows OCR 仅显式选择或 RapidOCR 缺失时使用。
+POLICIES = {"rapidocr"}
+# 强制锁定随包分发的离线 PP-OCRv6 small，不再开放引擎切换选项。
 DEFAULT_SETTINGS = {"policy": "rapidocr"}
 ENGINE_LABELS = {
     "windows": "Windows OCR",
@@ -139,37 +139,25 @@ def engine_info(engine: str = "windows") -> dict:
 # ---------------------------------------------------------------- 策略设置
 
 def load_settings(conn: sqlite3.Connection) -> dict:
-    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (SETTINGS_KEY,)).fetchone()
-    settings = dict(DEFAULT_SETTINGS)
-    if row is not None:
-        try:
-            stored = json.loads(row["value"])
-        except (TypeError, ValueError):
-            stored = {}
-        if isinstance(stored, dict) and stored.get("policy") in POLICIES:
-            settings["policy"] = stored["policy"]
-    return settings
+    # 无论历史数据库是否曾保存过 windows 策略，统一强制使用内置 PP-OCRv6（rapidocr）。
+    return dict(DEFAULT_SETTINGS)
 
 
 def public_settings(conn: sqlite3.Connection) -> dict:
-    settings = load_settings(conn)
     return {
-        "policy": settings["policy"],
-        "engines": [engine_info("windows"), engine_info("rapidocr")],
+        "policy": "rapidocr",
+        "engines": [engine_info("rapidocr")],
     }
 
 
 def update_settings(conn: sqlite3.Connection, payload: dict) -> dict:
     policy = payload.get("policy")
     if policy is not None and policy not in POLICIES:
-        raise ValueError("未知的 OCR 策略")
-    settings = load_settings(conn)
-    if policy is not None:
-        settings["policy"] = policy
+        raise ValueError("OCR 引擎已固定使用内置 PP-OCRv6 small，不支持切换其他引擎")
     conn.execute(
         "INSERT INTO app_settings (key, value) VALUES (?, ?)"
         " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (SETTINGS_KEY, json.dumps(settings, ensure_ascii=False)),
+        (SETTINGS_KEY, json.dumps(DEFAULT_SETTINGS, ensure_ascii=False)),
     )
     conn.commit()
     return public_settings(conn)

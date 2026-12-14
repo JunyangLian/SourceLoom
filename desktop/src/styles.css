@@ -447,6 +447,7 @@ a:focus-visible {
 }
 
 .nav-icon {
+  position: relative;
   display: grid;
   place-items: center;
   width: 24px;
@@ -459,6 +460,30 @@ a:focus-visible {
   font-weight: 500;
 }
 
+.nav-icon-dot {
+  display: none;
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ash);
+  box-shadow: 0 0 0 1.5px var(--sidebar-bg);
+}
+
+.nav-icon-dot.ok {
+  background: var(--ok);
+}
+
+.nav-icon-dot.bad {
+  background: var(--ember);
+}
+
+.nav-item.active .nav-icon-dot {
+  box-shadow: 0 0 0 1.5px var(--teal);
+}
+
 .nav-item.active .nav-icon {
   background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
@@ -466,9 +491,37 @@ a:focus-visible {
 
 .nav-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.nav-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nav-version {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ash);
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-item.active .nav-version {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.nav-status-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .nav-label {
@@ -502,9 +555,12 @@ a:focus-visible {
 }
 
 .app.sidebar-collapsed .brand-text,
-.app.sidebar-collapsed .nav-text,
-.app.sidebar-collapsed .sidebar-foot > div {
+.app.sidebar-collapsed .nav-text {
   display: none;
+}
+
+.app.sidebar-collapsed .nav-icon-dot {
+  display: block;
 }
 
 .app.sidebar-collapsed .sidebar-toggle {
@@ -522,47 +578,34 @@ a:focus-visible {
   font-size: 12px;
 }
 
-.app.sidebar-collapsed .sidebar-foot {
-  justify-content: center;
-  padding: 8px 0;
-}
-
-.sidebar-foot {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: auto;
-  padding: 8px 10px;
+.nav-item-settings {
+  border-radius: 16px;
+  padding: 10px 12px;
 }
 
 .status-dot {
   width: 6px;
   height: 6px;
-  margin-top: 5px;
   border-radius: 50%;
   background: var(--ash);
   flex: none;
 }
 
 .status-dot.ok {
-  background: var(--teal);
+  background: var(--ok);
 }
 
 .status-dot.bad {
-  background: var(--red);
+  background: var(--ember);
 }
 
-.foot-line {
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--graphite);
+.nav-item.active .status-dot.ok {
+  background: #7cf29a;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.32);
 }
 
-.foot-sub {
-  margin-top: 2px;
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--graphite);
+.nav-item.active .status-dot.bad {
+  background: #ffb49e;
 }
 
 /* Visitors 是纯白画布，不用装饰晕染 —— 界面靠 hairline 边框和留白分层。 */
@@ -3249,6 +3292,10 @@ button:disabled {
 /* 新建知识库弹窗 */
 .create-modal {
   width: min(420px, 100%);
+}
+
+.llm-setup-modal {
+  width: min(460px, 100%);
 }
 
 .create-modal-body {
