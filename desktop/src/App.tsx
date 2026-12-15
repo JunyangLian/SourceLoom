@@ -7,16 +7,18 @@ import LibraryView from "./views/LibraryView";
 import InboxView from "./views/InboxView";
 import SpriteManagerView from "./views/SpriteManagerView";
 import SettingsView from "./views/SettingsView";
+import SmartSearchView from "./views/SmartSearchView";
 import SearchView from "./views/SearchView";
 import TranslationView from "./views/TranslationView";
 import Icon, { type IconName } from "./Icon";
 
-export type View = "search" | "library" | "inbox" | "translation" | "sprite" | "settings";
+export type View = "search" | "smart" | "library" | "inbox" | "translation" | "sprite" | "settings";
 
 const SIDEBAR_COLLAPSED_KEY = "shiyuan.sidebar.collapsed";
 
 const NAV: { key: View; label: string; hint: string; icon: IconName }[] = [
   { key: "search", label: "检索", hint: "全文 · 证据定位", icon: "search" },
+  { key: "smart", label: "智能检索", hint: "多条件 · 找原文", icon: "chat" },
   { key: "library", label: "知识库", hint: "放入 · 解析 · 打开", icon: "library" },
   { key: "inbox", label: "收件箱", hint: "待处理 · 入库", icon: "inbox" },
   { key: "sprite", label: "小精灵", hint: "显示 · 位置", icon: "spark" },
@@ -31,6 +33,7 @@ export default function App() {
     const requested = new URLSearchParams(window.location.search).get("view");
     return requested && VIEW_KEYS.has(requested) ? (requested as View) : "search";
   });
+  const [seed, setSeed] = useState<{ text: string; sourceId: string }>();
   const [visited, setVisited] = useState<Set<View>>(() => new Set([view]));
   const [online, setOnline] = useState<boolean | null>(null);
   const [version, setVersion] = useState("");
@@ -129,11 +132,14 @@ export default function App() {
   const coreStatusText =
     online === null ? "连接本地核心…" : online ? "本地核心已就绪" : "本地核心未启动";
   const statusTone = online ? "ok" : online === false ? "bad" : "";
-  const versionTag = `v${version || "0.8.1"}`;
+  const versionTag = `v${version || "0.9.0"}`;
 
   const pages: { key: View; node: ReactNode }[] = [
     { key: "search", node: <SearchView ready={online === true} active={view === "search"}
-        activity={activity} navigate={changeView} /> },
+        activity={activity} navigate={changeView} onSmart={(text, sourceId) => {
+          setSeed({ text, sourceId }); changeView("smart");
+        }} /> },
+    { key: "smart", node: <SmartSearchView active={view === "smart"} ready={online === true} seed={seed} onSettings={() => changeView("settings")} /> },
     { key: "library", node: <LibraryView ready={online === true} visible={view === "library"} /> },
     { key: "inbox", node: <InboxView ready={online === true} visible={view === "inbox"} /> },
     {
@@ -220,7 +226,7 @@ export default function App() {
         {pages
           .filter((page) => visited.has(page.key))
           .map((page) => (
-            <div key={page.key} className="page" hidden={view !== page.key}>
+            <div key={page.key} className={page.key === "smart" ? "page smart-page" : "page"} hidden={view !== page.key}>
               {page.node}
             </div>
           ))}

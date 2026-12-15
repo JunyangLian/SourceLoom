@@ -1,0 +1,155 @@
+{
+  "generated_at": "2026-12-15 15:39:08",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_3",
+  "mode": "rules",
+  "mode_note": null,
+  "routing": "rules",
+  "thinking": "default",
+  "split": "blind",
+  "model": "local-rules",
+  "cases_count": 3,
+  "overall": {
+    "turns": 3,
+    "query_turns": 3,
+    "condition_turn_acc": {
+      "num": 2,
+      "den": 3,
+      "value": 0.6667,
+      "display": "2/3 (66.7%)"
+    },
+    "full_precision": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "full_recall": {
+      "num": 2,
+      "den": 3,
+      "value": 0.6667,
+      "display": "2/3 (66.7%)"
+    },
+    "top5_coverage": {
+      "num": 2,
+      "den": 3,
+      "value": 0.6667,
+      "display": "2/3 (66.7%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 4,
+      "value": 0.0,
+      "display": "0/4 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 1,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 6,
+      "den": 8,
+      "value": 0.75,
+      "display": "6/8 (75.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 6,
+      "den": 8,
+      "value": 0.75,
+      "display": "6/8 (75.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 6,
+      "den": 6,
+      "value": 1.0,
+      "display": "6/6 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 0,
+    "call_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "model_succeeded_turns": 0,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": null,
+      "max_ms": null
+    },
+    "e2e_latency": {
+      "n": 3,
+      "p50_ms": 11.2,
+      "p95_ms": 20.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 7.1,
+      "max_ms": 20.8
+    },
+    "first_result_latency": {
+      "n": 3,
+      "p50_ms": 11.2,
+      "p95_ms": 20.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 7.1,
+      "max_ms": 20.8
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": null,
+    "model_p95_ms": null,
+    "e2e_p50_ms": 11.2,
+    "e2e_p95_ms": 20.8,
+    "est_input_tokens": 0,
+    "est_output_tokens": 0,
+    "api_prompt_tokens": 0,
+    "api_completion_tokens": 0,
+    "api_reasoning_tokens": 0,
+    "failure_stages": {
+      "local_parse": 1
+    }
+  },
+  "model_only_turns": null,
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "R10_colloquial_bilingual_esg_iv",
+      "turn": 0,
+      "category": "crosspage_method_and_colloquial",
+      "text": "之前看过一篇用工具变量法探讨ESG rating如何影响financing cost的英文论文",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('method', '', ('工具变量法',)), ('term', '', ('esg rating',)), ('term', '', ('financing cost',))]",
+        "extra=[('method', '', ('工具变量法探讨esg rating如何影响financing cost',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/esg_iv_en_2025.pdf"
+      ],
+      "actual_full": []
+    }
+  ]
+}

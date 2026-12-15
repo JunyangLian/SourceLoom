@@ -1,0 +1,248 @@
+{
+  "generated_at": "2026-12-15 12:31:03",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "rules",
+  "mode_note": null,
+  "routing": "rules",
+  "thinking": "default",
+  "split": "blind",
+  "model": "local-rules",
+  "cases_count": 16,
+  "overall": {
+    "turns": 18,
+    "query_turns": 17,
+    "condition_turn_acc": {
+      "num": 12,
+      "den": 18,
+      "value": 0.6667,
+      "display": "12/18 (66.7%)"
+    },
+    "full_precision": {
+      "num": 10,
+      "den": 10,
+      "value": 1.0,
+      "display": "10/10 (100.0%)"
+    },
+    "full_recall": {
+      "num": 10,
+      "den": 15,
+      "value": 0.6667,
+      "display": "10/15 (66.7%)"
+    },
+    "top5_coverage": {
+      "num": 12,
+      "den": 15,
+      "value": 0.8,
+      "display": "12/15 (80.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 4,
+      "value": 0.0,
+      "display": "0/4 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 31,
+      "value": 0.0,
+      "display": "0/31 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 17,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 15,
+      "den": 26,
+      "value": 0.5769,
+      "display": "15/26 (57.7%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 15,
+      "den": 26,
+      "value": 0.5769,
+      "display": "15/26 (57.7%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 17,
+      "den": 20,
+      "value": 0.85,
+      "display": "17/20 (85.0%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 0,
+    "call_rate": {
+      "num": 0,
+      "den": 18,
+      "value": 0.0,
+      "display": "0/18 (0.0%)"
+    },
+    "model_succeeded_turns": 0,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": null,
+      "max_ms": null
+    },
+    "e2e_latency": {
+      "n": 18,
+      "p50_ms": 7.6,
+      "p95_ms": 16.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.6,
+      "max_ms": 16.2
+    },
+    "first_result_latency": {
+      "n": 18,
+      "p50_ms": 7.6,
+      "p95_ms": 16.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.6,
+      "max_ms": 16.2
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": null,
+    "model_p95_ms": null,
+    "e2e_p50_ms": 7.6,
+    "e2e_p95_ms": 16.2,
+    "est_input_tokens": 0,
+    "est_output_tokens": 0,
+    "api_prompt_tokens": 0,
+    "api_completion_tokens": 0,
+    "api_reasoning_tokens": 0,
+    "failure_stages": {
+      "local_parse": 6
+    }
+  },
+  "model_only_turns": null,
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "B01_formal_north_west_contract",
+      "turn": 0,
+      "category": "office_identity",
+      "text": "找那份对比华北和西南供应商报价并含验收标准的正式采购合同",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('华北',)), ('term', '', ('西南',)), ('term', '', ('供应商报价',)), ('term', '', ('验收标准',))]",
+        "extra=[('term', '', ('对比华北',)), ('term', '', ('西南供应商报价并含验收标准',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "contracts/north_west_formal_contract_2025.docx"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "B02_north_west_eval_report",
+      "turn": 0,
+      "category": "office_identity",
+      "text": "找对比华北和西南供应商报价的评估报告",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('华北',)), ('term', '', ('西南',)), ('term', '', ('供应商报价',))]",
+        "extra=[('term', '', ('对比华北',)), ('term', '', ('西南供应商报价',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "contracts/north_west_pre_eval_report.docx"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "B03_computing_approval_not_draft",
+      "turn": 0,
+      "category": "office_identity",
+      "text": "找算力中心扩容的正式立项批复，排除草稿",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('算力中心扩容',)), ('term', '', ('正式立项批复',))]",
+        "extra=[('term', '', ('算力中心扩容的正式立项批复',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "office/computing_expansion_approval_2025.pdf"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "B05_attributive_rdd_paper",
+      "turn": 0,
+      "category": "method_and_negation",
+      "text": "帮我找评估延迟退休对劳动参与率影响的断点回归中文论文",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('延迟退休',)), ('term', '', ('劳动参与率',)), ('method', '', ('断点回归',))]",
+        "extra=[('term', '', ('评估延迟退休对劳动参',)), ('term', '', ('率影响的断点回归',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/rdd_retirement_age_2025.pdf"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "B07_policy_effect_not_method",
+      "turn": 0,
+      "category": "method_and_negation",
+      "text": "帮我找分析新能源补贴政策效应的中文文件，不要固定效应",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('新能源补贴',)), ('term', '', ('政策效应',))]",
+        "extra=[('term', '', ('新能源补贴政策效应',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/policy_effect_subsidy_2025.md"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "B14_split_north_west_delivery_no_full",
+      "turn": 0,
+      "category": "no_full_near_miss",
+      "text": "找同时包含华北、西南和供应商报价的交付确认单",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('供应商报价',)), ('term', '', ('交付确认单',))]",
+        "extra=[('term', '', ('供应商报价的交付确认单',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [],
+      "actual_full": []
+    }
+  ]
+}

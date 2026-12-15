@@ -9,7 +9,7 @@
 ![Core](https://img.shields.io/badge/core-Python%203.10%2B-3776AB)
 ![Local-first](https://img.shields.io/badge/local--first-offline%20ready-2ea44f)
 
-[官网下载](https://yangzz.online/SourceLoom/) · [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) · [v0.8.1 新特性](#v081-更新亮点) · [快速开始](#快速开始) · [桌面小精灵](#桌面小精灵) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
+[官网下载](https://yangzz.online/SourceLoom/) · [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) · [v0.9.0 新特性](#v090-更新亮点) · [快速开始](#快速开始) · [桌面小精灵](#桌面小精灵) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
 
 **[简体中文](#zh) | [English](#en)**
 
@@ -31,6 +31,14 @@
 - **默认不联网**，解析、索引、检索都在本机完成，模型增强需要你自己开启。
 
 它不是网盘、笔记软件或聊天机器人，也不做 Markdown 编辑器、团队协作与多租户服务。
+
+## v0.9.0 更新亮点
+
+- **智能检索与定位重构（Smart Search）**：新增独立「智能检索」工作流与多轮迭代优化，支持文件/版本精准定位、复合主题检索、中英文方法与概念词表统一，以及中文分词与连接词防误切。
+- **文档身份与版本防误报**：自动区分正式文件、草稿、模板、评审稿与表单，避免「最新/最终版」查询被模板或空白表单误判；新增日期年份对齐、版本标签比较与候选证据卡片。
+- **按需大模型路由与低延迟体验**：生产默认采用按需路由（高置信本地检索直出，复杂或低置信查询才调用外部模型）；前端支持本地阶段与模型增强阶段实时反馈、随时取消、超时回退及网络异常友好降级。
+- **提取基座与证据核验加固**：加固 PDF/OCR 文本提取与多片段检索基座，新增任务上下文包（Task Context / Task Memory）、确定性事实核验与多轮盲测及真实语料评测套件。
+- **打包与离线完整性修复**：PyInstaller 打包显式纳入 `jieba` 词典数据，确保冻结版 `shiyuan-core.exe` 开箱即具备完整离线中文分词能力。
 
 ## v0.8.1 更新亮点
 
@@ -361,6 +369,7 @@ npm run tauri build
 
 SourceLoom 正沿着**「个人知识库 → 个人上下文引擎 → 个人认知引擎 → 个人 Agent 基础设施」**演进（完整设计与验收体系见 [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md)）：
 
+- **已完成（v0.9.0 检索与认知基座升级）**：在 v0.8.1 基座加固之上完成智能检索（Smart Search）重构、正式文档身份识别、按需大模型路由、PDF/OCR 提取与证据核验加固，并引入任务上下文包与任务记忆预览。
 - **已完成（v0.8.1 基座加固）**：版本化数据库迁移框架、全链路隐私门禁与云端自动脱敏、提示词注入边界防护、持久化任务队列、模型调用账本、应用内双源无损更新。
 - **P0 任务上下文包**：项目范围、硬约束与最小必要证据上下文包（`get_task_context`）。
 - **P1 可审议知识**：按需主张抽取、来源谱系与冲突分析，区分证据支持、时效性、创新性与任务适用性。
@@ -409,6 +418,14 @@ It does not ask you to organise your files first, and it does not rewrite them i
 - **Nothing leaves the machine by default**. Parsing, indexing and search run locally, and model assistance is opt-in.
 
 It is not a file-sync service, a note-taking app or a chatbot. It does not aim to be a Markdown editor, a team workspace or a multi-tenant service.
+
+## What's new in v0.9.0
+
+- **Smart Search overhaul**: Introduces the dedicated Smart Search workflow with file/version targeting, multi-topic compound search, unified bilingual method/concept lexicons, and Chinese word segmentation hardened against conjunction over-splitting.
+- **Document identity & version anti-spoofing**: Distinguishes formal documents, drafts, templates, review copies, and forms so "latest/final" queries are never misled by templates or blank forms; adds date/year alignment, version tag ranking, and candidate evidence cards.
+- **On-demand LLM routing & low-latency UX**: Defaults to on-demand routing in production (high-confidence local retrieval returns directly; external LLM runs only when needed), with live phase feedback, user cancellation, timeout fallback, and graceful network-error degradation.
+- **Hardened extraction & evidence verification**: Strengthens PDF/OCR text extraction and multi-chunk retrieval, adds Task Context Packs / Task Memory, deterministic fact checks, and multi-round blind & real-corpus evaluation suites.
+- **Packaging & offline completeness**: Bundles `jieba` dictionary data inside PyInstaller builds so the frozen `shiyuan-core.exe` ships with full offline Chinese segmentation out of the box.
 
 ## What's new in v0.8.1
 
@@ -740,6 +757,7 @@ A perfect score on synthetic data shows that the recall pipeline behaves as desi
 
 SourceLoom is evolving along **Personal Knowledge Base → Personal Context Engine → Personal Cognitive Engine → Personal Agent Infrastructure** (see [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md)):
 
+- **Shipped (v0.9.0 search & cognitive foundation)**: Builds on v0.8.1 with the Smart Search workflow, document identity/version disambiguation, on-demand LLM routing, hardened PDF/OCR extraction, deterministic fact checks, and initial Task Context / Task Memory support.
 - **Shipped (v0.8.1 foundation hardening)**: versioned database migrations, end-to-end privacy gate and automatic cloud redaction, prompt-injection boundaries, persistent PostgreSQL job queue, usage ledger, and lossless dual-source in-app updates.
 - **P0 Task Context Pack**: project scope, hard constraints, and minimal evidence context packs (`get_task_context`).
 - **P1 Deliberative Knowledge**: on-demand claim extraction, provenance lineage, and conflict analysis separating support, freshness, novelty, and task applicability.

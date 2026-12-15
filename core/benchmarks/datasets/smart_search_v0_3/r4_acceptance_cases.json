@@ -1,0 +1,81 @@
+[
+  {
+    "id": "R06_inword_conjunction_carbon_neutral_notice",
+    "split": "blind",
+    "category": "chinese_segmentation_and_compound",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找包含与会人员和会议预算的碳中和通知",
+        "expected_conditions": [
+          {"kind": "term", "terms": ["与会人员"]},
+          {"kind": "term", "terms": ["会议预算"]},
+          {"kind": "term", "terms": ["碳中和"]},
+          {"kind": "term", "terms": ["通知"]}
+        ],
+        "expected_full_ids": ["office/carbon_neutral_meeting_notice.md"],
+        "forbidden_ids": ["office/carbon_peak_agenda_draft.md"],
+        "evidence": [
+          {"file": "office/carbon_neutral_meeting_notice.md", "kind": "term", "terms": ["与会人员"], "quote": "与会人员"},
+          {"file": "office/carbon_neutral_meeting_notice.md", "kind": "term", "terms": ["会议预算"], "quote": "会议预算"},
+          {"file": "office/carbon_neutral_meeting_notice.md", "kind": "term", "terms": ["碳中和"], "quote": "碳中和"}
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R07_r4_revised_avoid_method",
+    "split": "blind",
+    "category": "r4_acceptance_avoid_method",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "帮我找分析绿色信贷减排效应的中文论文，不要倾向得分匹配",
+        "expected_conditions": [
+          {"kind": "language", "terms": ["中文"]},
+          {"kind": "paper"},
+          {"kind": "term", "terms": ["绿色信贷"]},
+          {"kind": "term", "terms": ["减排效应"]},
+          {"kind": "avoid_method", "terms": ["倾向得分匹配"]}
+        ],
+        "expected_full_ids": ["papers/green_credit_emission_2025.md"],
+        "forbidden_ids": ["papers/green_credit_psm_2025.md"],
+        "evidence": [
+          {"file": "papers/green_credit_emission_2025.md", "kind": "term", "terms": ["绿色信贷"], "quote": "绿色信贷"},
+          {"file": "papers/green_credit_emission_2025.md", "kind": "term", "terms": ["减排效应"], "quote": "减排效应"},
+          {"file": "papers/green_credit_emission_2025.md", "kind": "avoid_method", "terms": ["倾向得分匹配"], "quote": "未使用倾向得分匹配"}
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R10_colloquial_bilingual_esg_iv",
+    "split": "blind",
+    "category": "crosspage_method_and_colloquial",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "之前看过一篇用工具变量法探讨ESG rating如何影响financing cost的英文论文",
+        "expected_conditions": [
+          {"kind": "language", "terms": ["英文"]},
+          {"kind": "paper"},
+          {"kind": "method", "terms": ["工具变量法"]},
+          {"kind": "term", "terms": ["ESG rating"]},
+          {"kind": "term", "terms": ["financing cost"]}
+        ],
+        "expected_full_ids": ["papers/esg_iv_en_2025.pdf"],
+        "forbidden_ids": ["papers/esg_iv_zh_2025.md", "papers/esg_no_iv_en_2025.pdf"],
+        "evidence": [
+          {"file": "papers/esg_iv_en_2025.pdf", "kind": "term", "terms": ["ESG rating"], "page": 1, "quote": "ESG rating"},
+          {"file": "papers/esg_iv_en_2025.pdf", "kind": "method", "terms": ["工具变量法"], "page": 2, "quote": "instrumental variable"}
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  }
+]

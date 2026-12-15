@@ -1,0 +1,1023 @@
+[
+  {
+    "id": "R01_formal_tech_plan_supersedes_draft",
+    "split": "blind",
+    "category": "office_identity",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找核心网关改造的正式技术方案",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "核心网关改造"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式技术方案"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "plans/gateway_formal_plan_2025.md"
+        ],
+        "forbidden_ids": [
+          "plans/gateway_plan_draft.md",
+          "plans/gateway_plan_opinion.md",
+          "plans/gateway_plan_template.md",
+          "plans/gateway_review_minutes.md"
+        ],
+        "evidence": [
+          {
+            "file": "plans/gateway_formal_plan_2025.md",
+            "kind": "term",
+            "terms": [
+              "核心网关改造"
+            ],
+            "quote": "核心网关改造"
+          },
+          {
+            "file": "plans/gateway_formal_plan_2025.md",
+            "kind": "term",
+            "terms": [
+              "正式技术方案"
+            ],
+            "quote": "正式技术方案"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R02_formal_approval_status_line_only",
+    "split": "blind",
+    "category": "office_identity",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找冷链物流的正式立项批复",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "冷链物流"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式立项批复"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/cold_chain_approval_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "office/cold_chain_doc_pending.md",
+          "office/cold_chain_eval_report.docx"
+        ],
+        "evidence": [
+          {
+            "file": "office/cold_chain_approval_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "冷链物流"
+            ],
+            "page": 1,
+            "quote": "冷链物流"
+          },
+          {
+            "file": "office/cold_chain_approval_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "正式立项批复"
+            ],
+            "page": 1,
+            "quote": "正式立项批复"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R03_find_contract_template_only",
+    "split": "blind",
+    "category": "office_identity",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找设备维保的合同模板",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "设备维保"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "合同模板"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/maintenance_contract_template.md"
+        ],
+        "forbidden_ids": [
+          "contracts/maintenance_formal_contract_2025.docx"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/maintenance_contract_template.md",
+            "kind": "term",
+            "terms": [
+              "合同模板"
+            ],
+            "quote": "合同模板"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R04_minutes_citing_contract",
+    "split": "blind",
+    "category": "office_identity",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找引用采购合同的评审会议纪要",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "评审会议纪要"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/procurement_review_minutes.md"
+        ],
+        "forbidden_ids": [
+          "contracts/maintenance_formal_contract_2025.docx"
+        ],
+        "evidence": [
+          {
+            "file": "office/procurement_review_minutes.md",
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ],
+            "quote": "采购合同"
+          },
+          {
+            "file": "office/procurement_review_minutes.md",
+            "kind": "term",
+            "terms": [
+              "评审会议纪要"
+            ],
+            "quote": "评审会议纪要"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R05_inword_conjunction_labor_employment",
+    "split": "blind",
+    "category": "chinese_segmentation_and_compound",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找研究劳动参与率和就业率的中文论文",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "劳动参与率"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "就业率"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/labor_employment_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/labor_participation_only_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/labor_employment_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "劳动参与率"
+            ],
+            "page": 1,
+            "quote": "劳动参与率"
+          },
+          {
+            "file": "papers/labor_employment_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "就业率"
+            ],
+            "page": 2,
+            "quote": "就业率"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R06_inword_conjunction_carbon_neutral_notice",
+    "split": "blind",
+    "category": "chinese_segmentation_and_compound",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找包含与会人员和会议预算的碳中和通知",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "与会人员"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "会议预算"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳中和"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "通知"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/carbon_neutral_meeting_notice.md"
+        ],
+        "forbidden_ids": [
+          "office/carbon_peak_agenda_draft.md"
+        ],
+        "evidence": [
+          {
+            "file": "office/carbon_neutral_meeting_notice.md",
+            "kind": "term",
+            "terms": [
+              "与会人员"
+            ],
+            "quote": "与会人员"
+          },
+          {
+            "file": "office/carbon_neutral_meeting_notice.md",
+            "kind": "term",
+            "terms": [
+              "会议预算"
+            ],
+            "quote": "会议预算"
+          },
+          {
+            "file": "office/carbon_neutral_meeting_notice.md",
+            "kind": "term",
+            "terms": [
+              "碳中和"
+            ],
+            "quote": "碳中和"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R07_compound_policy_green_credit_emission",
+    "split": "blind",
+    "category": "chinese_segmentation_and_compound",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "帮我找分析绿色信贷减排效应的中文论文，不要倾向得分匹配",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "绿色信贷"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "减排效应"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "倾向得分匹配"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/green_credit_emission_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/green_credit_psm_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/green_credit_emission_2025.md",
+            "kind": "term",
+            "terms": [
+              "绿色信贷"
+            ],
+            "quote": "绿色信贷"
+          },
+          {
+            "file": "papers/green_credit_emission_2025.md",
+            "kind": "term",
+            "terms": [
+              "减排效应"
+            ],
+            "quote": "减排效应"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R08_quote_and_proper_noun_guard",
+    "split": "blind",
+    "category": "chinese_segmentation_and_compound",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找研究“数字素养与就业质量”和全要素生产率的论文",
+        "expected_conditions": [
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字素养与就业质量"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "全要素生产率"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_literacy_tfp_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/digital_literacy_split_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/digital_literacy_tfp_2025.md",
+            "kind": "term",
+            "terms": [
+              "数字素养与就业质量"
+            ],
+            "quote": "数字素养与就业质量"
+          },
+          {
+            "file": "papers/digital_literacy_tfp_2025.md",
+            "kind": "term",
+            "terms": [
+              "全要素生产率"
+            ],
+            "quote": "全要素生产率"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R09_attributive_psm_crosspage",
+    "split": "blind",
+    "category": "crosspage_method_and_colloquial",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "帮我找评估医保扩面对居民消费影响的倾向得分匹配中文论文",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "医保扩面"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "居民消费"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "倾向得分匹配"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/medical_insurance_psm_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/medical_insurance_unused_psm_2025.md",
+          "papers/psm_limitation_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/medical_insurance_psm_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "医保扩面"
+            ],
+            "page": 1,
+            "quote": "医保扩面"
+          },
+          {
+            "file": "papers/medical_insurance_psm_2025.pdf",
+            "kind": "method",
+            "terms": [
+              "倾向得分匹配"
+            ],
+            "page": 2,
+            "quote": "倾向得分匹配"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R10_colloquial_bilingual_esg_iv",
+    "split": "blind",
+    "category": "crosspage_method_and_colloquial",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "之前看过一篇用工具变量法探讨ESG rating如何影响financing cost的英文论文",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "英文"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "工具变量法"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "ESG rating"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "financing cost"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/esg_iv_en_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/esg_iv_zh_2025.md",
+          "papers/esg_no_iv_en_2025.pdf"
+        ],
+        "evidence": [
+          {
+            "file": "papers/esg_iv_en_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "ESG rating"
+            ],
+            "page": 1,
+            "quote": "ESG rating"
+          },
+          {
+            "file": "papers/esg_iv_en_2025.pdf",
+            "kind": "method",
+            "terms": [
+              "工具变量法"
+            ],
+            "page": 2,
+            "quote": "instrumental variable"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R11_colloquial_regions_formal_agreement",
+    "split": "blind",
+    "category": "crosspage_method_and_colloquial",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找那份比较长三角和珠三角物流报价并含违约条款的正式服务协议",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "长三角"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "珠三角"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "物流报价"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "违约条款"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式服务协议"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/yangtze_pearl_formal_service_2025.docx"
+        ],
+        "forbidden_ids": [
+          "contracts/yangtze_pearl_service_draft.md",
+          "contracts/yangtze_pearl_eval_report.docx"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/yangtze_pearl_formal_service_2025.docx",
+            "kind": "term",
+            "terms": [
+              "正式服务协议"
+            ],
+            "quote": "正式服务协议"
+          },
+          {
+            "file": "contracts/yangtze_pearl_formal_service_2025.docx",
+            "kind": "term",
+            "terms": [
+              "长三角"
+            ],
+            "quote": "长三角"
+          },
+          {
+            "file": "contracts/yangtze_pearl_formal_service_2025.docx",
+            "kind": "term",
+            "terms": [
+              "物流报价"
+            ],
+            "quote": "物流报价"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R12_method_scope_and_preference_ranking",
+    "split": "blind",
+    "category": "crosspage_method_and_colloquial",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找采用事件研究法并且包含并购溢价的中文论文，最好有稳健性检验",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "事件研究法"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "并购溢价"
+            ]
+          },
+          {
+            "kind": "prefer",
+            "terms": [
+              "稳健性检验"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/ma_event_study_robust_2025.md",
+          "papers/ma_event_study_basic_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/ma_event_ref_only_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/ma_event_study_robust_2025.md",
+            "kind": "method",
+            "terms": [
+              "事件研究法"
+            ],
+            "quote": "事件研究法"
+          },
+          {
+            "file": "papers/ma_event_study_robust_2025.md",
+            "kind": "term",
+            "terms": [
+              "并购溢价"
+            ],
+            "quote": "并购溢价"
+          },
+          {
+            "file": "papers/ma_event_study_basic_2025.md",
+            "kind": "method",
+            "terms": [
+              "事件研究法"
+            ],
+            "quote": "事件研究法"
+          }
+        ],
+        "ranking_pairs": [
+          [
+            "papers/ma_event_study_robust_2025.md",
+            "papers/ma_event_study_basic_2025.md"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R13_followup_formal_plan_add_resume_remove",
+    "split": "blind",
+    "category": "followup_and_no_full_near_miss",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找核心网关改造的正式技术方案",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "核心网关改造"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式技术方案"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "plans/gateway_formal_plan_2025.md"
+        ],
+        "forbidden_ids": [
+          "plans/gateway_plan_draft.md",
+          "plans/gateway_plan_opinion.md",
+          "plans/gateway_plan_template.md",
+          "plans/gateway_review_minutes.md"
+        ],
+        "evidence": [
+          {
+            "file": "plans/gateway_formal_plan_2025.md",
+            "kind": "term",
+            "terms": [
+              "正式技术方案"
+            ],
+            "quote": "正式技术方案"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "query",
+        "text": "必须包含灰度切流",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "核心网关改造"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式技术方案"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "灰度切流"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "plans/gateway_formal_plan_2025.md"
+        ],
+        "forbidden_ids": [
+          "plans/gateway_plan_draft.md",
+          "plans/gateway_plan_opinion.md",
+          "plans/gateway_plan_template.md",
+          "plans/gateway_review_minutes.md"
+        ],
+        "evidence": [
+          {
+            "file": "plans/gateway_formal_plan_2025.md",
+            "kind": "term",
+            "terms": [
+              "灰度切流"
+            ],
+            "quote": "灰度切流"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "resume",
+        "text": "resume",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "核心网关改造"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式技术方案"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "灰度切流"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "plans/gateway_formal_plan_2025.md"
+        ],
+        "forbidden_ids": [
+          "plans/gateway_plan_draft.md",
+          "plans/gateway_plan_opinion.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      },
+      {
+        "action": "remove",
+        "remove_kind": "term",
+        "remove_term": "灰度切流",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "核心网关改造"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式技术方案"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "plans/gateway_formal_plan_2025.md"
+        ],
+        "forbidden_ids": [
+          "plans/gateway_plan_draft.md",
+          "plans/gateway_plan_opinion.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R14_no_formal_agreement_only_draft_opinion",
+    "split": "blind",
+    "category": "followup_and_no_full_near_miss",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找包含生物医药冷链和质保条款的正式服务协议",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "生物医药冷链"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "质保条款"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式服务协议"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "contracts/biomed_cold_chain_draft.md",
+          "contracts/biomed_cold_chain_opinion.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R15_split_republic_political_participation_no_full",
+    "split": "blind",
+    "category": "followup_and_no_full_near_miss",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找同时包含共和制度与政治参与的中文文件",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "共和制度"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "政治参与"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "papers/republic_institution_only_2025.md",
+          "papers/political_participation_only_2025.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "R16_method_discussion_and_year_mismatch_no_full",
+    "split": "blind",
+    "category": "followup_and_no_full_near_miss",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找2024年以后发表，使用合成控制法的绿色信贷论文",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2025,
+            "end": null
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "合成控制法"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "绿色信贷"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "papers/green_credit_synth_2023.md",
+          "papers/green_credit_synth_limit_2025.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  }
+]

@@ -400,12 +400,12 @@ async function openLibraryDetail() {
 }
 
 describe("页面整合", () => {
-  it("一级导航按检索、知识库、收件箱、小精灵、设置排序", async () => {
+  it("一级导航按检索、智能检索、知识库、收件箱、小精灵、设置排序", async () => {
     const { container } = await renderApp();
     const labels = [...container.querySelectorAll(".nav .nav-label")].map(
       (element) => element.textContent,
     );
-    expect(labels).toEqual(["检索", "知识库", "收件箱", "小精灵", "设置"]);
+    expect(labels).toEqual(["检索", "智能检索", "知识库", "收件箱", "小精灵", "设置"]);
   });
 
   it("知识库可以列出多个知识库并打开文件预览", async () => {
@@ -1509,6 +1509,7 @@ describe("页面整合", () => {
     fireEvent.change(screen.getByPlaceholderText("搜索文件名、正文或语义…"), {
       target: { value: "实验结论是什么" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
     fireEvent.click(screen.getByRole("button", { name: "智能回答" }));
 
     const dialog = await screen.findByRole("dialog", { name: "配置大模型" });

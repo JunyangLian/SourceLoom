@@ -6,7 +6,13 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = []
 binaries = []
-hiddenimports = ['shiyuan.api', 'shiyuan.mcp_server', 'rapidocr.inference_engine.onnxruntime', 'rapidocr.inference_engine.onnxruntime.main', 'rapidocr.inference_engine.onnxruntime.provider_config']
+hiddenimports = [
+    'shiyuan.api', 'shiyuan.mcp_server', 'shiyuan.smart_intent',
+    'shiyuan.smart_search', 'shiyuan.smart_model', 'jieba',
+    'rapidocr.inference_engine.onnxruntime', 'rapidocr.inference_engine.onnxruntime.main',
+    'rapidocr.inference_engine.onnxruntime.provider_config',
+]
+datas += collect_data_files('jieba')
 datas += collect_data_files('rapidocr')
 datas += collect_data_files('onnxruntime')
 binaries += collect_dynamic_libs('onnxruntime')

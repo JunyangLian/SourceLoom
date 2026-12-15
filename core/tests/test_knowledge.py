@@ -197,7 +197,7 @@ def test_entities_and_relations_parsed_and_unique(conn, tmp_path, monkeypatch):
     entities = conn.execute(
         "SELECT name FROM knowledge_entities WHERE family_id = ? ORDER BY name",
         (asset_id,)).fetchall()
-    assert [row["name"] for row in entities] == ["样本量", "试剂 A"]
+    assert sorted(row["name"] for row in entities) == sorted(["样本量", "试剂 A"])
     relation = conn.execute(
         "SELECT * FROM knowledge_relations WHERE family_id = ?", (asset_id,)).fetchone()
     assert relation is not None
@@ -206,6 +206,7 @@ def test_entities_and_relations_parsed_and_unique(conn, tmp_path, monkeypatch):
     # 重复生成会先清后写，唯一键不冲突。
     knowledge.enqueue(conn, "entities", "document", asset_id)
     assert knowledge.run_round(conn)["generated"] == 1
+    assert conn.execute("SELECT COUNT(*) FROM knowledge_entities").fetchone()[0] == 2
     assert conn.execute("SELECT COUNT(*) FROM knowledge_relations").fetchone()[0] == 1
 
 

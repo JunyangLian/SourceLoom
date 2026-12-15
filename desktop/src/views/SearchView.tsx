@@ -17,6 +17,7 @@ import { openFile } from "../tauri";
 import Icon from "../Icon";
 import DocumentPreviewModal, { type PreviewTarget } from "./DocumentPreviewModal";
 import Toast from "./Toast";
+import TaskContextPanel from "./TaskContextPanel";
 
 const SEARCH_LIMIT = 50;
 
@@ -165,6 +166,12 @@ function AgentRoundView({
               {answer.note ?? "未配置可用模型，以下为按检索结果整理的内容。"}
             </div>
           )}
+          {!!answer.verification_warnings?.length && (
+            <div className="alert warn" role="status">
+              <strong>请核对原文</strong>
+              {answer.verification_warnings.map((item) => <div key={item.detail}>{item.detail}</div>)}
+            </div>
+          )}
           {answer.answer.map(([title, body], section) => (
             <section key={section} className="agent-answer-section">
               {title && <h3>{title}</h3>}
@@ -292,12 +299,15 @@ function AgentRoundView({
 }
 
 
-export default function SearchView({ ready = true, active = true, activity, navigate }: {
+export default function SearchView({ ready = true, active = true, activity, navigate, onSmart }: {
+  onSmart?: (text: string, sourceId: string) => void;
   ready?: boolean;
   active?: boolean;
   activity?: Activity;
   navigate?: (view: "inbox" | "library" | "translation" | "sprite" | "settings") => void;
 }) {
+  const [moreTools, setMoreTools] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState("");
@@ -351,6 +361,7 @@ export default function SearchView({ ready = true, active = true, activity, navi
     setLoading(false);
     setLoadingMore(false);
     setLibraryId(id);
+    setContextOpen(false);
     setShowWeak(false);
     setError(null);
   }, []);
@@ -718,15 +729,9 @@ export default function SearchView({ ready = true, active = true, activity, navi
             <button className="primary" type="submit" disabled={loading || !query.trim()}>
               {loading ? "检索中…" : "检索"}
             </button>
-            <button
-              className="ghost"
-              type="button"
-              disabled={agentRunning || !query.trim()}
-              onClick={() => void requestAgent(query, true)}
-              title="拆解问题并跨文件检索，生成带引用的回答"
-            >
-              {agentRunning ? "回答中…" : "智能回答"}
-            </button>
+            {onSmart && <button type="button" className="ghost" onClick={() => onSmart(query, libraryId)}>
+              多条件检索
+            </button>}
           </div>
 
           <div className="search-filters">
@@ -745,8 +750,26 @@ export default function SearchView({ ready = true, active = true, activity, navi
                 ))}
               </select>
             </label>
+            <button type="button" className="ghost small" aria-expanded={moreTools}
+              onClick={() => { setMoreTools(!moreTools); setContextOpen(false); }}>
+              {moreTools ? "收起工具" : "更多工具"}
+            </button>
+            {moreTools && <>
+            <button type="button" className="ghost small" disabled={agentRunning || !query.trim()}
+              onClick={() => void requestAgent(query, true)}>
+              {agentRunning ? "回答中…" : "智能回答"}
+            </button>
+            <button type="button" className="ghost small" aria-expanded={contextOpen}
+              onClick={() => setContextOpen((open) => !open)}>
+              {contextOpen ? "收起任务资料" : "整理任务资料"}
+            </button>
+            </>}
           </div>
         </form>
+        {contextOpen && (
+          <TaskContextPanel key={libraryId} libraryId={libraryId}
+            initialGoal={query} onPreview={setPreviewTarget} />
+        )}
       </section>
 
       {active && !result && !agentOpen && history.length > 0 && (
@@ -759,7 +782,7 @@ export default function SearchView({ ready = true, active = true, activity, navi
           <button className="ghost small" onClick={() => setHistory([])}>清空</button>
         </div>
       )}
-      {ready && active && !result && !agentOpen && !libraryId && navigate && activity && (
+      {ready && active && !contextOpen && !result && !agentOpen && !libraryId && navigate && activity && (
         <section className="home-activity" aria-label="资料概览">
           {activity.pending > 0 && (
             <button className="home-action" onClick={() => navigate("inbox")}>

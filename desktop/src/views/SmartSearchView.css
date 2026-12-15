@@ -1,0 +1,76 @@
+.page.smart-page { max-width: none; padding: 0; height: 100%; }
+.smart-search {
+  height: 100%; display: grid; grid-template-columns: clamp(172px, 18vw, 232px) minmax(0, 1fr);
+  font-size: 14px; color: #192a40;
+}
+.smart-search.folded { grid-template-columns: minmax(0, 1fr); }
+.smart-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 24px 12px; border-right: 1px solid #e8edf4; background: #fcfdff; }
+.smart-new, .smart-top, .smart-file header, .smart-bottom form div, .smart-bottom button,
+.smart-intro button, .smart-tags, .smart-tags button { display: flex; align-items: center; gap: 8px; }
+.smart-new { justify-content: center; border: 1px solid #d1e4f9; background: #edf6ff; color: #155eaa; border-radius: 12px; padding: 12px; font-weight: 600; }
+.smart-side input, .smart-top select { min-width: 0; padding: 9px 11px; border: 1px solid #e3eaf3; border-radius: 10px; background: white; font-size: 13px; }
+.smart-side h3 { margin: 9px 9px 0; color: #6a7d93; font-size: 12px; }
+.smart-history { flex: 1; overflow-y: auto; }
+.smart-history > div { display: flex; border-radius: 10px; margin-bottom: 3px; }
+.smart-history > div:hover, .smart-intro button:hover, .smart-passage:hover { background: #f2f7fd; }
+.smart-history .chosen { background: #e8f2ff; color: #115d9e; }
+.smart-history button, .smart-passage { color: inherit; border: 0; background: transparent; text-align: left; border-radius: 8px; }
+.smart-history button:first-child { flex: 1; min-width: 0; padding: 10px; }
+.smart-history button:last-child { padding: 6px 9px; color: #72849b; font-size: 16px; }
+.smart-history strong, .smart-file strong, .smart-file footer { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smart-history strong { font-weight: 500; font-size: 13px; }
+.smart-history span { display: block; margin-top: 5px; font-size: 11px; color: #718196; }
+.smart-confirm { font-size: 13px; line-height: 1.6; }
+.smart-confirm > div { display: flex; gap: 5px; margin-top: 8px; }
+.smart-main { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+.smart-top { padding: 18px 22px; border-bottom: 1px solid #edf0f4; }
+.smart-top select { background: #fff var(--select-chevron) no-repeat right 10px center; padding: 0 28px 0 12px; height: 34px; }
+.smart-top h1 { margin: 0; font-size: 19px; white-space: nowrap; }
+.smart-top select { margin-left: auto; max-width: 42%; }
+.smart-results { padding: 24px 28px; overflow-y: auto; scrollbar-gutter: stable; overflow-wrap: anywhere; }
+.smart-results > *, .smart-bottom > * { max-width: 840px; margin-inline: auto; }
+.smart-intro { max-width: 550px; margin-top: clamp(10px, 8vh, 120px); }
+.smart-star { background: #eaf4ff; color: #1c75c7; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 15px; }
+.smart-intro h2 { margin: 18px 0 8px; font-size: 25px; }
+.smart-intro p { color: #63728a; margin: 0 0 25px; line-height: 1.6; }
+.smart-intro button { justify-content: space-between; width: 100%; padding: 14px; background: white; border-radius: 12px; border: 1px solid #e3eaf3; color: #2f526f; text-align: left; margin: 10px 0; font-size: 13px; line-height: 1.6; }
+.smart-intro button span { flex: 1; }
+.smart-intro svg { flex-shrink: 0; color: #3482ce; }
+.smart-question { margin-top: 0; margin-bottom: 12px; line-height: 1.55; font-size: 19px; }
+.smart-tags { flex-wrap: wrap; margin-block: 14px; }
+.smart-tags button { color: #175b9e; background: #eaf4ff; border: none; padding: 6px 10px; border-radius: 12px; font-size: 12px; overflow-wrap: anywhere; }
+.smart-tags button:disabled { opacity: 1; }
+.smart-tags button.smart-prefer { background: #ecf7f2; color: #226748; }
+.smart-model { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.smart-bottom form button { flex-shrink: 0; }
+.smart-tags span { font-size: 15px; }
+.smart-muted, .smart-file footer, .smart-bottom form span { color: #64748b; font-size: 12px; line-height: 1.7; }
+.smart-turns { color: #46647d; font-size: 13px; line-height: 1.65; }
+.smart-search summary { cursor: pointer; }
+.smart-level > summary { color: #216a56; font-weight: 600; padding: 9px 0; }
+.smart-level.partial > summary, .smart-unknown { color: #945813; }
+.smart-level.related > summary { color: #64748b; }
+.smart-file { padding: 14px 16px; border-radius: 14px; margin: 4px 0 12px; border: 1px solid #dce6f2; }
+.smart-file strong { flex: 1; min-width: 0; font-size: 15px; }
+.smart-ext { font-size: 11px; font-weight: 600; color: #1666b3; background: #edf5ff; border-radius: 6px; padding: 4px 6px; }
+.smart-unknown { background: #fff7e9; padding: 7px 10px; border-radius: 8px; font-size: 12px; margin: 9px 0; }
+.smart-fallback-note { color: #945813; background: #fff7e9; padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.6; }
+.smart-stage { color: #165b9e; font-size: 13px; }
+.smart-actions { display: flex; align-items: center; gap: 6px; }
+.smart-passage { display: block; width: 100%; margin-top: 5px; padding: 8px; }
+.smart-passage > span { font-size: 12px; color: #2066a6; }
+.smart-passage small { margin-left: 10px; color: #697c92; font-size: 12px; }
+.smart-passage p, .smart-preview p { margin: 5px 0 0; font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
+.smart-passage mark { color: #143f71; background: #d9ecff; border-radius: 3px; }
+.smart-file footer { margin-top: 7px; }
+.smart-preview { padding: 12px; color: #163b61; background: #eaf4ff; border-radius: 10px; margin-bottom: 12px; }
+.smart-bottom { padding: 14px 30px 24px; background: white; }
+.smart-bottom p { margin-block: 0 10px; color: #925017; font-size: 13px; }
+.smart-bottom form { padding: 14px; border: 1px solid #c9d9eb; border-radius: 18px; box-shadow: 0 5px 18px #244f7d0c; }
+.smart-bottom form:focus-within { border-color: #67a7e3; box-shadow: 0 0 0 3px #eaf4ff; }
+.smart-bottom textarea { font: inherit; width: 100%; padding: 0; line-height: 1.65; border: none; box-shadow: none; outline: none; resize: none; }
+.smart-bottom form div { justify-content: space-between; margin-top: 5px; }
+@media (max-width: 1050px) {
+  .smart-results, .smart-bottom, .smart-top { padding-inline: 16px; }
+  .smart-file { padding: 12px; }
+}

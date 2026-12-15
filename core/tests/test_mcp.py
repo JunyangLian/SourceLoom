@@ -96,7 +96,7 @@ def test_tools_list_exposes_readonly_tools(server):
         "get_related_documents", "get_source_status", "list_sections", "get_section",
         "list_topics", "get_topic", "search_entities", "get_entity",
         "query_table", "intersect_tables", "collect_evidence",
-        "get_knowledge_pack",
+        "get_knowledge_pack", "get_task_context",
     }
     assert tools["search_knowledge"]["annotations"]["readOnlyHint"] is True
     assert "query" in tools["search_knowledge"]["inputSchema"]["required"]

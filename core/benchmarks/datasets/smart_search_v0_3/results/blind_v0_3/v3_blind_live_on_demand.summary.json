@@ -1,0 +1,310 @@
+{
+  "generated_at": "2026-12-15 14:05:38",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_3",
+  "mode": "live",
+  "mode_note": null,
+  "routing": "on_demand",
+  "thinking": "default",
+  "split": "blind",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 16,
+  "overall": {
+    "turns": 19,
+    "query_turns": 17,
+    "condition_turn_acc": {
+      "num": 18,
+      "den": 19,
+      "value": 0.9474,
+      "display": "18/19 (94.7%)"
+    },
+    "full_precision": {
+      "num": 14,
+      "den": 14,
+      "value": 1.0,
+      "display": "14/14 (100.0%)"
+    },
+    "full_recall": {
+      "num": 14,
+      "den": 17,
+      "value": 0.8235,
+      "display": "14/17 (82.4%)"
+    },
+    "top5_coverage": {
+      "num": 16,
+      "den": 17,
+      "value": 0.9412,
+      "display": "16/17 (94.1%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 37,
+      "value": 0.0,
+      "display": "0/37 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 34,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 21,
+      "den": 28,
+      "value": 0.75,
+      "display": "21/28 (75.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 21,
+      "den": 28,
+      "value": 0.75,
+      "display": "21/28 (75.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 23,
+      "den": 26,
+      "value": 0.8846,
+      "display": "23/26 (88.5%)"
+    },
+    "ranking_acc": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 5,
+    "call_rate": {
+      "num": 5,
+      "den": 19,
+      "value": 0.2632,
+      "display": "5/19 (26.3%)"
+    },
+    "model_succeeded_turns": 4,
+    "fallback_turns": 1,
+    "fallback_rate": {
+      "num": 1,
+      "den": 5,
+      "value": 0.2,
+      "display": "1/5 (20.0%)"
+    },
+    "fallback_reasons": {
+      "模型返回的条件未通过校验，已用本地解析": 1
+    },
+    "model_latency": {
+      "n": 5,
+      "p50_ms": 6420.3,
+      "p95_ms": 7944.9,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5214.3,
+      "max_ms": 7944.9
+    },
+    "e2e_latency": {
+      "n": 19,
+      "p50_ms": 8.3,
+      "p95_ms": 7956.6,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5.5,
+      "max_ms": 7956.6
+    },
+    "first_result_latency": {
+      "n": 19,
+      "p50_ms": 8.3,
+      "p95_ms": 7956.6,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5.5,
+      "max_ms": 7956.6
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 6420.3,
+    "model_p95_ms": 7944.9,
+    "e2e_p50_ms": 8.3,
+    "e2e_p95_ms": 7956.6,
+    "est_input_tokens": 1638,
+    "est_output_tokens": 293,
+    "api_prompt_tokens": 2379,
+    "api_completion_tokens": 2080,
+    "api_reasoning_tokens": 1825,
+    "failure_stages": {
+      "validation_fallback": 1,
+      "content_verify": 2
+    }
+  },
+  "model_only_turns": {
+    "turns": 4,
+    "query_turns": 4,
+    "condition_turn_acc": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "full_precision": {
+      "num": 3,
+      "den": 3,
+      "value": 1.0,
+      "display": "3/3 (100.0%)"
+    },
+    "full_recall": {
+      "num": 3,
+      "den": 4,
+      "value": 0.75,
+      "display": "3/4 (75.0%)"
+    },
+    "top5_coverage": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 7,
+      "value": 0.0,
+      "display": "0/7 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 7,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 6,
+      "den": 8,
+      "value": 0.75,
+      "display": "6/8 (75.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 6,
+      "den": 8,
+      "value": 0.75,
+      "display": "6/8 (75.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 7,
+      "den": 8,
+      "value": 0.875,
+      "display": "7/8 (87.5%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 4,
+    "call_rate": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "model_succeeded_turns": 4,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 4,
+      "value": 0.0,
+      "display": "0/4 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 4,
+      "p50_ms": 6342.4,
+      "p95_ms": 7498.5,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5214.3,
+      "max_ms": 7498.5
+    },
+    "e2e_latency": {
+      "n": 4,
+      "p50_ms": 6363.0,
+      "p95_ms": 7524.5,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5227.9,
+      "max_ms": 7524.5
+    },
+    "first_result_latency": {
+      "n": 4,
+      "p50_ms": 6363.0,
+      "p95_ms": 7524.5,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5227.9,
+      "max_ms": 7524.5
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 6342.4,
+    "model_p95_ms": 7498.5,
+    "e2e_p50_ms": 6363.0,
+    "e2e_p95_ms": 7524.5,
+    "est_input_tokens": 1307,
+    "est_output_tokens": 293,
+    "api_prompt_tokens": 1899,
+    "api_completion_tokens": 1440,
+    "api_reasoning_tokens": 1185,
+    "failure_stages": {
+      "content_verify": 1
+    }
+  },
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "R06_inword_conjunction_carbon_neutral_notice",
+      "turn": 0,
+      "category": "chinese_segmentation_and_compound",
+      "text": "找包含与会人员和会议预算的碳中和通知",
+      "earliest_failure": "validation_fallback",
+      "interpretation": "模型返回的条件未通过校验，已用本地解析",
+      "validation_code": "empty_response",
+      "validation_detail": "模型返回空正文",
+      "cond_diffs": [
+        "missing=[('term', '', ('会议预算',)), ('term', '', ('碳中和',)), ('term', '', ('通知',))]",
+        "extra=[('term', '', ('会议预算的碳中和通知',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "office/carbon_neutral_meeting_notice.md"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "R07_compound_policy_green_credit_emission",
+      "turn": 0,
+      "category": "chinese_segmentation_and_compound",
+      "text": "帮我找分析绿色信贷减排效应的中文论文，不要倾向得分匹配",
+      "earliest_failure": "content_verify",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/green_credit_emission_2025.md"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "R10_colloquial_bilingual_esg_iv",
+      "turn": 0,
+      "category": "crosspage_method_and_colloquial",
+      "text": "之前看过一篇用工具变量法探讨ESG rating如何影响financing cost的英文论文",
+      "earliest_failure": "content_verify",
+      "interpretation": "模型解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/esg_iv_en_2025.pdf"
+      ],
+      "actual_full": []
+    }
+  ]
+}

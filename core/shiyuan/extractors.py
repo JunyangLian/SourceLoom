@@ -31,13 +31,14 @@ PDF_MIN_PAGE_CHARS = 8
 
 TEXT_EXTS = {
     "txt", "md", "markdown", "csv", "tsv", "log", "json", "yaml", "yml",
-    "toml", "ini", "cfg", "conf", "xml", "html", "htm", "css", "js", "jsx",
+    "toml", "ini", "cfg", "conf", "xml", "css", "js", "jsx",
     "ts", "tsx", "py", "ipynb", "java", "c", "h", "cpp", "hpp", "cs", "go",
     "rs", "rb", "php", "sh", "bat", "ps1", "sql", "r", "m", "tex", "bib", "pl",
     # 盘点策略里声明为标准解析的纯文本/源码类型，必须与解析器能力一致，
     # 否则会显示「可解析」却永远解析失败。
     "rst", "cmd", "jsp", "kt", "kts", "scala", "lua", "svelte", "vue",
 }
+HTML_EXTS = {"html", "htm"}
 PDF_EXTS = {"pdf"}
 DOCX_EXTS = {"docx"}
 PPTX_EXTS = {"pptx"}
@@ -56,7 +57,7 @@ VIDEO_EXTS = {"mp4", "m4v", "mov", "wmv", "avi", "mkv", "webm", "flv"}
 MEDIA_EXTS = AUDIO_EXTS | VIDEO_EXTS
 
 SUPPORTED_EXTS = (
-    TEXT_EXTS | PDF_EXTS | DOCX_EXTS | PPTX_EXTS | SHEET_EXTS
+    TEXT_EXTS | HTML_EXTS | PDF_EXTS | DOCX_EXTS | PPTX_EXTS | SHEET_EXTS
     | set(LEGACY_EXTS) | ARCHIVE_EXTS | EMAIL_EXTS | CAD_EXTS | MEDIA_EXTS
 )
 
@@ -302,14 +303,177 @@ def _extract_pdf_tables(page, text_elements: list | None = None) -> list[tuple[t
     return results
 
 
-def _extract_pdf_page_elements(page) -> list[tuple[float, float, float, float, str]]:
-    """提取单页非水印文本块与表格块：自动过滤斜向水印文本，保留坐标供 XY-Cut 排序。"""
+def _classify_rgb_color(rgb: tuple[float, float, float] | list[float] | None) -> str:
+    """将 0..1 的 RGB 颜色映射为简洁中文颜色名；黑/白等常规正文色返回空串。"""
+    if not rgb or len(rgb) < 3:
+        return ""
+    r, g, b = float(rgb[0]), float(rgb[1]), float(rgb[2])
+    if max(r, g, b) > 1.0:
+        r, g, b = r / 255.0, g / 255.0, b / 255.0
+    mx, mn = max(r, g, b), min(r, g, b)
+    sat = mx - mn
+    if sat < 0.12:
+        if 0.35 <= mx <= 0.88:
+            return "灰色"
+        return ""
+    if r >= 0.75 and g >= 0.65 and b <= 0.35:
+        return "黄色"
+    if r >= 0.75 and 0.30 <= g < 0.65 and b <= 0.30:
+        return "橙色"
+    if r >= 0.65 and r - max(g, b) >= 0.28:
+        return "红色"
+    if g >= 0.45 and g - max(r, b) >= 0.22:
+        return "绿色"
+    if b >= 0.55 and b - max(r, g) >= 0.22:
+        return "蓝色"
+    if r >= 0.45 and b >= 0.45 and g <= 0.35:
+        return "紫色"
+    return ""
+
+
+_PDF_ANNOT_LABELS = {
+    0: "批注",        # Text
+    2: "批注",        # FreeText
+    8: "高亮",        # Highlight
+    9: "下划线",      # Underline
+    10: "波浪线",     # Squiggly
+    11: "删除线",     # StrikeOut
+}
+
+
+def _extract_pdf_annotations(page, page_dict: dict | None = None) -> tuple[list[str], list[tuple[str, str]]]:
+    """提取 PDF 标准批注（高亮/删除线/下划线/文本批注）与候选稀有彩色重点文本。
+
+    返回 (标准 PDF 批注列表, [(彩色标签, 文本), ...])；后者在文档级按“跨页稀有度”过滤，
+    避免把整篇文档的绿色标题/绿色引用编号误当成重点标注。
+    """
+    notes: list[str] = []
+    accent_notes: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    # 1. 标准 PDF 批注（Zotero / Acrobat / Edge / WPS 高亮、删除线、下划线、便签）
+    annots_fn = getattr(page, "annots", None)
+    if callable(annots_fn):
+        try:
+            annots = list(annots_fn() or [])
+        except Exception:
+            annots = []
+        for annot in annots:
+            try:
+                atype = annot.type[0] if isinstance(annot.type, (tuple, list)) else int(annot.type)
+            except Exception:
+                continue
+            kind_label = _PDF_ANNOT_LABELS.get(atype)
+            if not kind_label:
+                continue
+            color_name = ""
+            try:
+                colors = annot.colors or {}
+                rgb = colors.get("stroke") or colors.get("fill")
+                if atype in (8, 9, 10):
+                    color_name = _classify_rgb_color(rgb)
+            except Exception:
+                color_name = ""
+            tag = f"{color_name}{kind_label}" if color_name else kind_label
+            clipped = ""
+            try:
+                if atype in (8, 9, 10, 11) and annot.rect:
+                    clipped = " ".join((page.get_textbox(annot.rect) or "").replace("\x00", "").split())
+            except Exception:
+                clipped = ""
+            comment = ""
+            try:
+                info = annot.info or {}
+                comment = " ".join(str(info.get("content") or "").replace("\x00", "").split())
+            except Exception:
+                comment = ""
+            body = clipped
+            if comment and comment != clipped:
+                body = f"{clipped}（批注：{comment}）" if clipped else comment
+            if not body:
+                continue
+            key = (tag, body[:80])
+            if key in seen:
+                continue
+            seen.add(key)
+            notes.append(f"- [{tag}] {body[:400]}")
+
+    # 2. 稀有局部高亮彩色正文（如绿色/紫红色重点标注）：仅当整页主体为黑灰文本(>=78%)且该色占比 <= 22%
+    if page_dict:
+        total_chars = 0
+        neutral_chars = 0
+        accent_runs: dict[str, list[str]] = {}
+        accent_chars: dict[str, int] = {}
+        for block in page_dict.get("blocks") or []:
+            if block.get("type") != 0:
+                continue
+            for line in block.get("lines") or []:
+                direction = line.get("dir") or (1.0, 0.0)
+                if abs(float(direction[0])) > 0.15 and abs(float(direction[1])) > 0.15:
+                    continue
+                for span in line.get("spans") or []:
+                    txt = (span.get("text") or "").replace("\x00", "").strip()
+                    if not txt:
+                        continue
+                    n = len(txt)
+                    total_chars += n
+                    col = int(span.get("color") or 0)
+                    r = ((col >> 16) & 255) / 255.0
+                    g = ((col >> 8) & 255) / 255.0
+                    b = (col & 255) / 255.0
+                    if max(r, g, b) - min(r, g, b) < 0.12:
+                        neutral_chars += n
+                        continue
+                    cname = _classify_rgb_color((r, g, b))
+                    if cname in ("绿色", "紫色"):
+                        is_bold = bool(int(span.get("flags") or 0) & 16) or "bold" in str(span.get("font") or "").lower()
+                        label = f"加粗{cname}字体" if is_bold else f"{cname}字体"
+                        accent_runs.setdefault(label, []).append(txt)
+                        accent_chars[label] = accent_chars.get(label, 0) + n
+        if total_chars >= 40 and neutral_chars / total_chars >= 0.78:
+            for label, parts in accent_runs.items():
+                if accent_chars.get(label, 0) / total_chars > 0.22:
+                    continue
+                joined = " ".join(parts).strip()
+                if len(joined) < 10:
+                    continue
+                key = (label, joined[:80])
+                if key in seen:
+                    continue
+                seen.add(key)
+                accent_notes.append((label, f"- [{label}] {joined[:400]}"))
+
+    return notes, accent_notes
+
+
+_PDF_LIGATURE_TABLE = str.maketrans({
+    "\ufb00": "ff",
+    "\ufb01": "fi",
+    "\ufb02": "fl",
+    "\ufb03": "ffi",
+    "\ufb04": "ffl",
+    "\ufb05": "st",
+    "\ufb06": "st",
+})
+_PDF_SOFT_HYPHEN_WRAP = re.compile(r"([A-Za-z]{2,})-\n([a-z]{2,})")
+
+
+def _normalize_pdf_text(text: str) -> str:
+    """规范化 PDF 文本：拆分连字（ﬁ/ﬂ/ﬀ 等）并合并英文行尾软连字符断词（organ-\\nising）。"""
+    cleaned = (text or "").replace("\x00", "").translate(_PDF_LIGATURE_TABLE)
+    return _PDF_SOFT_HYPHEN_WRAP.sub(r"\1\2", cleaned)
+
+
+def _extract_pdf_page_elements(page) -> tuple[list[tuple[float, float, float, float, str]], list[str], list[tuple[str, str]]]:
+    """提取单页非水印文本块、表格块与 PDF 标注：自动过滤斜向水印与边缘竖向印记，保留坐标供 XY-Cut 排序。"""
     text_elements: list[tuple[float, float, float, float, str]] = []
+    page_w = float(getattr(page.rect, "width", 0.0) or 1.0)
     try:
         page_dict = page.get_text("dict")
     except Exception:
-        raw_text = (page.get_text("text") or "").replace("\x00", "")
-        return [(0.0, 0.0, 1.0, 1.0, raw_text)] if raw_text.strip() else []
+        raw_text = _normalize_pdf_text(page.get_text("text") or "")
+        notes, accents = _extract_pdf_annotations(page, None)
+        return ([(0.0, 0.0, 1.0, 1.0, raw_text)] if raw_text.strip() else []), notes, accents
 
     for block in page_dict.get("blocks") or []:
         if block.get("type") != 0:
@@ -323,6 +487,13 @@ def _extract_pdf_page_elements(page) -> list[tuple[float, float, float, float, s
             # 过滤斜向旋转水印（如 15°–75° 铺满页面的「内部资料 请勿外传」「严格保密」）
             if abs(dx) > 0.15 and abs(dy) > 0.15:
                 continue
+            lb = line.get("bbox")
+            # 过滤页面最左/最右边缘的 90° 旋转竖排印记（如 arXiv 左侧边距戳 `arXiv:1803.00010v2`），
+            # 否则它会纵贯整页高度、阻断双栏论文标题/摘要下方的水平 XY-Cut 切分导致双栏乱序。
+            if abs(dy) > 0.85 and lb and len(lb) == 4:
+                bx0, bx1 = float(lb[0]), float(lb[2])
+                if (bx1 - bx0) <= page_w * 0.08 and (bx1 <= page_w * 0.08 or bx0 >= page_w * 0.92):
+                    continue
             line_text = "".join(
                 (span.get("text") or "").replace("\x00", "")
                 for span in (line.get("spans") or [])
@@ -330,7 +501,6 @@ def _extract_pdf_page_elements(page) -> list[tuple[float, float, float, float, s
             if not line_text:
                 continue
             block_lines.append(line_text)
-            lb = line.get("bbox")
             if lb and len(lb) == 4:
                 lx0 = min(lx0, float(lb[0]))
                 ly0 = min(ly0, float(lb[1]))
@@ -341,12 +511,14 @@ def _extract_pdf_page_elements(page) -> list[tuple[float, float, float, float, s
         if lx0 == float("inf"):
             bb = block.get("bbox") or (0.0, 0.0, 1.0, 1.0)
             lx0, ly0, lx1, ly1 = float(bb[0]), float(bb[1]), float(bb[2]), float(bb[3])
-        text_elements.append((lx0, ly0, lx1, ly1, "\n".join(block_lines)))
+        text_elements.append((lx0, ly0, lx1, ly1, _normalize_pdf_text("\n".join(block_lines))))
+
+    page_notes, page_accents = _extract_pdf_annotations(page, page_dict)
 
     # 结合表格检测：仅当表格保留字数 >= 被覆盖原始文本块的 65% 时才替换，防止漏字
     tables = _extract_pdf_tables(page, text_elements)
     if not tables:
-        return text_elements
+        return text_elements, page_notes, page_accents
 
     accepted_tables: list[tuple[float, float, float, float, str]] = []
     covered_indices: set[int] = set()
@@ -367,7 +539,7 @@ def _extract_pdf_page_elements(page) -> list[tuple[float, float, float, float, s
 
     merged = [el for idx, el in enumerate(text_elements) if idx not in covered_indices]
     merged.extend(accepted_tables)
-    return merged
+    return merged, page_notes, page_accents
 
 
 def _read_pdf_pypdf(path: Path) -> list[Section]:
@@ -399,17 +571,27 @@ def _read_pdf(path: Path) -> list[Section]:
     try:
         if document.needs_pass:
             raise ExtractError("PDF 已加密，无法提取文本层")
-        raw_pages: list[tuple[int, float, list[tuple[float, float, float, float, str]]]] = []
+        raw_pages: list[tuple[int, float, list[tuple[float, float, float, float, str]], list[str], list[tuple[str, str]]]] = []
+        accent_page_counts: dict[str, int] = {}
         for index, page in enumerate(document, start=1):
             page_h = float(page.rect.height or 1.0)
-            elements = _extract_pdf_page_elements(page)
-            raw_pages.append((index, page_h, elements))
+            elements, page_notes, page_accents = _extract_pdf_page_elements(page)
+            for label in {lbl for lbl, _ in page_accents}:
+                accent_page_counts[label] = accent_page_counts.get(label, 0) + 1
+            raw_pages.append((index, page_h, elements, page_notes, page_accents))
+
+        # 多页 PDF：若某彩色字体出现在 >= 35% 页面，说明是模板主题配色而非局部重点标注
+        total_pdf_pages = len(raw_pages)
+        rare_accent_labels = {
+            lbl for lbl, cnt in accent_page_counts.items()
+            if total_pdf_pages < 4 or (cnt / total_pdf_pages) <= 0.35
+        }
 
         # 多页 PDF（>=5 页）：过滤在页眉/页脚边缘高频重复的固定页眉/水印残片
         repeated_margins: set[str] = set()
-        if len(raw_pages) >= 5:
+        if total_pdf_pages >= 5:
             margin_page_hits: dict[str, int] = {}
-            for _, page_h, elements in raw_pages:
+            for _, page_h, elements, _, _ in raw_pages:
                 seen_on_page: set[str] = set()
                 for x0, y0, x1, y1, txt in elements:
                     norm = re.sub(r"\s+", " ", txt).strip()
@@ -421,11 +603,11 @@ def _read_pdf(path: Path) -> list[Section]:
                         seen_on_page.add(key)
                 for key in seen_on_page:
                     margin_page_hits[key] = margin_page_hits.get(key, 0) + 1
-            threshold = max(3, int(len(raw_pages) * 0.6))
+            threshold = max(3, int(total_pdf_pages * 0.6))
             repeated_margins = {k for k, cnt in margin_page_hits.items() if cnt >= threshold}
 
         sections = []
-        for index, page_h, elements in raw_pages:
+        for index, page_h, elements, page_notes, page_accents in raw_pages:
             if repeated_margins:
                 filtered = []
                 for el in elements:
@@ -439,6 +621,11 @@ def _read_pdf(path: Path) -> list[Section]:
                 elements = filtered
             ordered = _xy_cut_elements(elements)
             text = "\n\n".join(el[4] for el in ordered if el[4].strip())
+            combined_notes = list(page_notes) + [
+                line for lbl, line in page_accents if lbl in rare_accent_labels
+            ]
+            if text and _usable_pdf_text(text) and combined_notes:
+                text = text + "\n\n【PDF 标注】\n" + "\n".join(combined_notes)
             sections.append(Section(text=text if _usable_pdf_text(text) else "", page=index))
         return sections
     except ExtractError:
@@ -1404,6 +1591,153 @@ def pdf_page_count(path: str | Path) -> int:
         return 0
 
 
+class _StructuredHTMLParser(HTMLParser):
+    """将 HTML 文档清洗为结构化 Markdown：剔除 script/style/svg，还原标题、列表与 Markdown 表格。"""
+
+    _SKIP_TAGS = {"script", "style", "noscript", "template", "svg"}
+    _BLOCK_TAGS = {"p", "div", "section", "article", "header", "footer", "main", "aside", "blockquote", "pre", "hr"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._in_title = False
+        self._title_parts: list[str] = []
+        self._heading_level = 0
+        self._heading_parts: list[str] = []
+        self._in_table = 0
+        self._table_rows: list[list[str]] = []
+        self._cur_row: list[str] | None = None
+        self._cur_cell: list[str] | None = None
+        self._buf: list[str] = []
+        self._blocks: list[str] = []
+
+    def _flush_buf(self) -> None:
+        text = " ".join("".join(self._buf).split()).strip()
+        self._buf.clear()
+        if text:
+            self._blocks.append(text)
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        t = tag.lower()
+        if t in self._SKIP_TAGS:
+            self._skip_depth += 1
+            return
+        if self._skip_depth > 0:
+            return
+        if t == "title":
+            self._in_title = True
+            return
+        if t == "table":
+            self._flush_buf()
+            self._in_table += 1
+            if self._in_table == 1:
+                self._table_rows = []
+            return
+        if self._in_table == 1:
+            if t == "tr":
+                self._cur_row = []
+            elif t in ("td", "th"):
+                self._cur_cell = []
+            elif t == "br" and self._cur_cell is not None:
+                self._cur_cell.append(" ")
+            return
+        if t in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self._flush_buf()
+            self._heading_level = int(t[1])
+            self._heading_parts = []
+        elif t == "li":
+            self._flush_buf()
+            self._buf.append("- ")
+        elif t == "br":
+            self._buf.append("\n")
+        elif t in self._BLOCK_TAGS:
+            self._flush_buf()
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in self._SKIP_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if self._skip_depth > 0:
+            return
+        if t == "title":
+            self._in_title = False
+            return
+        if t == "table" and self._in_table > 0:
+            if self._in_table == 1:
+                if self._cur_cell is not None and self._cur_row is not None:
+                    self._cur_row.append(" ".join("".join(self._cur_cell).split()))
+                    self._cur_cell = None
+                if self._cur_row:
+                    self._table_rows.append(self._cur_row)
+                    self._cur_row = None
+                md_lines = _md_table(self._table_rows)
+                if md_lines:
+                    self._blocks.append("\n".join(md_lines))
+                self._table_rows = []
+            self._in_table -= 1
+            return
+        if self._in_table == 1:
+            if t in ("td", "th") and self._cur_cell is not None and self._cur_row is not None:
+                self._cur_row.append(" ".join("".join(self._cur_cell).split()))
+                self._cur_cell = None
+            elif t == "tr" and self._cur_row is not None:
+                if any(c.strip() for c in self._cur_row):
+                    self._table_rows.append(self._cur_row)
+                self._cur_row = None
+            return
+        if t in ("h1", "h2", "h3", "h4", "h5", "h6") and self._heading_level:
+            htext = " ".join("".join(self._heading_parts).split()).strip()
+            if htext:
+                self._blocks.append(f"{'#' * self._heading_level} {htext}")
+            self._heading_level = 0
+            self._heading_parts = []
+        elif t in self._BLOCK_TAGS or t == "li":
+            self._flush_buf()
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0:
+            return
+        if self._in_title:
+            self._title_parts.append(data)
+            return
+        if self._in_table == 1:
+            if self._cur_cell is not None:
+                self._cur_cell.append(data)
+            return
+        if self._heading_level:
+            self._heading_parts.append(data)
+            return
+        self._buf.append(data)
+
+    def to_markdown(self) -> str:
+        self._flush_buf()
+        blocks = list(self._blocks)
+        title = " ".join("".join(self._title_parts).split()).strip()
+        if title:
+            first_plain = blocks[0].lstrip("#").strip().lower() if blocks else ""
+            if title.lower() not in first_plain:
+                blocks.insert(0, f"# {title}")
+        return "\n\n".join(blocks)
+
+
+def _read_html(path: Path) -> list[Section]:
+    """解析 HTML/HTM：去除脚本与样式噪声，保留标题层级、列表与 Markdown 表格。"""
+    raw = _read_text(path)
+    if not raw or not raw[0].text.strip():
+        return []
+    parser = _StructuredHTMLParser()
+    try:
+        parser.feed(raw[0].text)
+        parser.close()
+        md = parser.to_markdown()
+    except Exception:
+        md = re.sub(r"<[^>]+>", " ", raw[0].text)
+        md = " ".join(md.split())
+    return [Section(text=md)] if md.strip() else []
+
+
 def extract(path: str | Path, ext: str) -> list[Section]:
     """返回按页 / 工作表切分的文本；空文本表示"无文本层"而非"无内容"。"""
     target = Path(path)
@@ -1422,6 +1756,8 @@ def extract(path: str | Path, ext: str) -> list[Section]:
 
     if suffix in TEXT_EXTS:
         sections = _read_text(target)
+    elif suffix in HTML_EXTS:
+        sections = _read_html(target)
     elif suffix in PDF_EXTS:
         sections = _read_pdf(target)
     elif suffix in DOCX_EXTS:

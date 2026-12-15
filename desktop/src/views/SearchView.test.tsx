@@ -3,6 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   libraries: vi.fn(),
+  projects: vi.fn(),
+  taskContext: vi.fn(),
+  savedTasks: vi.fn(),
+  saveTask: vi.fn(),
+  resumeTask: vi.fn(),
+  recordDecision: vi.fn(),
+  deleteTask: vi.fn(),
   freshness: vi.fn(),
   search: vi.fn(),
   agentQuery: vi.fn(),
@@ -99,6 +106,12 @@ const ANSWER_EVENTS: AgentEvent[] = [
 
 beforeEach(() => {
   mocks.libraries.mockResolvedValue({ items: [] });
+  mocks.projects.mockResolvedValue({ items: [] });
+  mocks.savedTasks.mockResolvedValue({ items: [] });
+  mocks.saveTask.mockReset();
+  mocks.resumeTask.mockReset();
+  mocks.recordDecision.mockReset();
+  mocks.deleteTask.mockReset();
   mocks.freshness.mockResolvedValue(FRESHNESS);
   mocks.search.mockResolvedValue(SEARCH_RESULT);
   mocks.agentQuery.mockReset();
@@ -109,6 +122,7 @@ beforeEach(() => {
 async function ask() {
   render(<SearchView />);
   fireEvent.change(screen.getByLabelText("检索词"), { target: { value: "A 的成本" } });
+  fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
   fireEvent.click(screen.getByRole("button", { name: "智能回答" }));
 }
 
@@ -234,3 +248,100 @@ describe("智能回答", () => {
   });
 });
 
+
+describe("任务资料", () => {
+  it("沿用知识库，按项目收集证据，变更范围后清空旧资料", async () => {
+    mocks.libraries.mockResolvedValue({ items: [{ library_id: "lib", name: "资料库", file_count: 1 }] });
+    mocks.projects.mockResolvedValue({ items: [{ project_id: "p1", kind: "standard", name: "实验组" }] });
+    mocks.taskContext.mockResolvedValue({
+      goal: "检索实验", hard_constraints: ["成本"], meta: { notice: "仅供核对" },
+      missing_evidence: [{ topic: "成本", reason: "no_match" }],
+      evidence: [{ name: "实验报告.md", n: 1, chunk_id: "c1", asset_id: "a1",
+        snippet: "试验样本共 32 组", topics: ["检索实验"], pending_update: true }],
+    });
+    render(<SearchView />);
+    await screen.findByText(/资料库（1 个文件）/);
+    fireEvent.change(screen.getByLabelText("知识库"), { target: { value: "lib" } });
+    fireEvent.change(screen.getByLabelText("检索词"), { target: { value: "检索实验" } });
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    fireEvent.click(screen.getByText("整理任务资料"));
+    fireEvent.change(await screen.findByLabelText(/限定项目/), { target: { value: "p1" } });
+    fireEvent.change(screen.getByLabelText(/待核对的关键词/), { target: { value: "成本" } });
+    fireEvent.click(screen.getByText("收集证据"));
+    expect(await screen.findByText(/试验样本共 32 组/)).toBeTruthy();
+    expect(screen.getByText(/未找到可用片段 · 成本/)).toBeTruthy();
+    expect(mocks.taskContext).toHaveBeenCalledWith({
+      goal: "检索实验", hard_constraints: ["成本"], project_id: "p1", source_id: "lib",
+    });
+    fireEvent.change(screen.getByLabelText("知识库"), { target: { value: "" } });
+    expect(screen.queryByText(/试验样本共 32 组/)).toBeNull();
+  });
+});
+
+describe("继续本地任务", () => {
+  const task = { task_id: "task_demo", goal: "复盘实验", hard_constraints: [], mcp_enabled: false,
+    revision: 1, project_id: null, source_id: null, max_chars: 4000 };
+  const context = { ...task, meta: { notice: "仅供核对" }, missing_evidence: [],
+    coverage: [{ topic: task.goal, documents: 1, references: [1] }],
+    evidence: [{ n: 1, name: "试验.md", topics: [task.goal], location_id: "l", asset_id: "a",
+      version_id: "v", chunk_id: "c", snippet: "实验样本不足" }] };
+  const decision = { goal: task.goal, decision_id: "d", decision: "暂缓训练", rationale: "样本不足",
+    next_step: "重新采样", created_at: "2026-12-14", evidence_refs: [
+      { name: "试验.md", version_id: "v", chunk_id: "c", location_id: "l", state: "changed" },
+    ] };
+  it("保存、记录决定，再次打开时显示证据变化", async () => {
+    mocks.saveTask.mockResolvedValue(task);
+    mocks.resumeTask.mockResolvedValueOnce({ task, context, decisions: [] })
+      .mockResolvedValue({ task: { ...task, revision: 2 }, context, decisions: [decision] });
+    mocks.recordDecision.mockResolvedValue({ ...task, revision: 2 });
+    const view = render(<SearchView />);
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "整理任务资料" }));
+    fireEvent.change(screen.getByLabelText("任务目标"), { target: { value: task.goal } });
+    const save = screen.getByText("保存任务") as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await screen.findByText("实验样本不足");
+    expect(mocks.saveTask).toHaveBeenCalledWith(expect.objectContaining({ mcp_enabled: false }), undefined);
+    fireEvent.click(screen.getByText("记录这次决定"));
+    fireEvent.change(screen.getByLabelText("决定"), { target: { value: decision.decision } });
+    fireEvent.change(screen.getByLabelText("理由"), { target: { value: decision.rationale } });
+    fireEvent.click(screen.getByLabelText(/试验.md.*实验样本不足/));
+    fireEvent.click(screen.getByText("保存决定"));
+    await screen.findByText("已记录决定及依据。");
+    expect(mocks.recordDecision).toHaveBeenCalledWith(task.task_id, expect.objectContaining({
+      references: [{ location_id: "l", version_id: "v", chunk_id: "c" }], revision: 1,
+    }));
+    view.unmount();
+    mocks.savedTasks.mockResolvedValue({ items: [task] });
+    render(<SearchView />);
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "整理任务资料" }));
+    await screen.findByRole("option", { name: task.goal });
+    fireEvent.change(screen.getByLabelText("已保存任务"), { target: { value: task.task_id } });
+    expect(await screen.findByText(/版本或文件已变/)).toBeTruthy();
+    expect((screen.getByLabelText(/复制时附带/) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/重新采样/)).toBeTruthy();
+  });
+
+  it("共享和删除都需显式确认", async () => {
+    mocks.savedTasks.mockResolvedValue({ items: [task] });
+    mocks.resumeTask.mockResolvedValue({ task, context, decisions: [] });
+    mocks.saveTask.mockResolvedValue({ ...task, revision: 2, mcp_enabled: true });
+    mocks.deleteTask.mockResolvedValue({ deleted: true });
+    render(<SearchView />);
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    fireEvent.click(screen.getByRole("button", { name: "整理任务资料" }));
+    await screen.findByRole("option", { name: task.goal });
+    fireEvent.change(screen.getByLabelText("已保存任务"), { target: { value: task.task_id } });
+    fireEvent.click(await screen.findByText("共享给 MCP"));
+    expect(mocks.saveTask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("确认共享"));
+    expect(await screen.findByText("复制 MCP 参数")).toBeTruthy();
+    fireEvent.click(screen.getByText("删除任务"));
+    expect(mocks.deleteTask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("确认删除任务"));
+    expect(await screen.findByText(/已删除任务及决策记录/)).toBeTruthy();
+    expect(screen.queryByText("复制 MCP 参数")).toBeNull();
+  });
+});

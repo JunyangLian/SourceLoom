@@ -1,0 +1,295 @@
+{
+  "generated_at": "2026-12-15 15:39:49",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "live",
+  "mode_note": null,
+  "routing": "on_demand",
+  "thinking": "default",
+  "split": "blind",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 16,
+  "overall": {
+    "turns": 18,
+    "query_turns": 17,
+    "condition_turn_acc": {
+      "num": 16,
+      "den": 18,
+      "value": 0.8889,
+      "display": "16/18 (88.9%)"
+    },
+    "full_precision": {
+      "num": 13,
+      "den": 13,
+      "value": 1.0,
+      "display": "13/13 (100.0%)"
+    },
+    "full_recall": {
+      "num": 13,
+      "den": 15,
+      "value": 0.8667,
+      "display": "13/15 (86.7%)"
+    },
+    "top5_coverage": {
+      "num": 14,
+      "den": 15,
+      "value": 0.9333,
+      "display": "14/15 (93.3%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 4,
+      "value": 0.0,
+      "display": "0/4 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 31,
+      "value": 0.0,
+      "display": "0/31 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 21,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 22,
+      "den": 26,
+      "value": 0.8462,
+      "display": "22/26 (84.6%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 22,
+      "den": 26,
+      "value": 0.8462,
+      "display": "22/26 (84.6%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 24,
+      "den": 24,
+      "value": 1.0,
+      "display": "24/24 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 6,
+    "call_rate": {
+      "num": 6,
+      "den": 18,
+      "value": 0.3333,
+      "display": "6/18 (33.3%)"
+    },
+    "model_succeeded_turns": 5,
+    "fallback_turns": 1,
+    "fallback_rate": {
+      "num": 1,
+      "den": 6,
+      "value": 0.1667,
+      "display": "1/6 (16.7%)"
+    },
+    "fallback_reasons": {
+      "模型返回的条件未通过校验，已用本地解析": 1
+    },
+    "model_latency": {
+      "n": 6,
+      "p50_ms": 2526.4,
+      "p95_ms": 4507.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2039.4,
+      "max_ms": 4507.2
+    },
+    "e2e_latency": {
+      "n": 18,
+      "p50_ms": 9.5,
+      "p95_ms": 4521.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.4,
+      "max_ms": 4521.4
+    },
+    "first_result_latency": {
+      "n": 18,
+      "p50_ms": 9.5,
+      "p95_ms": 4521.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.4,
+      "max_ms": 4521.4
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 2526.4,
+    "model_p95_ms": 4507.2,
+    "e2e_p50_ms": 9.5,
+    "e2e_p95_ms": 4521.4,
+    "est_input_tokens": 2036,
+    "est_output_tokens": 457,
+    "api_prompt_tokens": 2942,
+    "api_completion_tokens": 2066,
+    "api_reasoning_tokens": 1687,
+    "failure_stages": {
+      "validation_fallback": 1,
+      "model_parse": 1
+    }
+  },
+  "model_only_turns": {
+    "turns": 5,
+    "query_turns": 5,
+    "condition_turn_acc": {
+      "num": 5,
+      "den": 5,
+      "value": 1.0,
+      "display": "5/5 (100.0%)"
+    },
+    "full_precision": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "full_recall": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 1,
+      "value": 0.0,
+      "display": "0/1 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 10,
+      "value": 0.0,
+      "display": "0/10 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 8,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 9,
+      "den": 9,
+      "value": 1.0,
+      "display": "9/9 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 9,
+      "den": 9,
+      "value": 1.0,
+      "display": "9/9 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 9,
+      "den": 9,
+      "value": 1.0,
+      "display": "9/9 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 5,
+    "call_rate": {
+      "num": 5,
+      "den": 5,
+      "value": 1.0,
+      "display": "5/5 (100.0%)"
+    },
+    "model_succeeded_turns": 5,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 5,
+      "value": 0.0,
+      "display": "0/5 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 5,
+      "p50_ms": 2464.5,
+      "p95_ms": 3267.0,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2039.4,
+      "max_ms": 3267.0
+    },
+    "e2e_latency": {
+      "n": 5,
+      "p50_ms": 2478.5,
+      "p95_ms": 3300.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2055.6,
+      "max_ms": 3300.1
+    },
+    "first_result_latency": {
+      "n": 5,
+      "p50_ms": 2478.5,
+      "p95_ms": 3300.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2055.6,
+      "max_ms": 3300.1
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 2464.5,
+    "model_p95_ms": 3267.0,
+    "e2e_p50_ms": 2478.5,
+    "e2e_p95_ms": 3300.1,
+    "est_input_tokens": 1718,
+    "est_output_tokens": 457,
+    "api_prompt_tokens": 2475,
+    "api_completion_tokens": 1426,
+    "api_reasoning_tokens": 1047,
+    "failure_stages": {}
+  },
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "B05_attributive_rdd_paper",
+      "turn": 0,
+      "category": "method_and_negation",
+      "text": "帮我找评估延迟退休对劳动参与率影响的断点回归中文论文",
+      "earliest_failure": "validation_fallback",
+      "interpretation": "模型返回的条件未通过校验，已用本地解析",
+      "validation_code": "empty_response",
+      "validation_detail": "模型返回空正文",
+      "cond_diffs": [
+        "missing=[('term', '', ('延迟退休',)), ('term', '', ('劳动参与率',)), ('method', '', ('断点回归',))]",
+        "extra=[('term', '', ('评估延迟退休对劳动参与率影响的断点回归',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/rdd_retirement_age_2025.pdf"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "B07_policy_effect_not_method",
+      "turn": 0,
+      "category": "method_and_negation",
+      "text": "帮我找分析新能源补贴政策效应的中文文件，不要固定效应",
+      "earliest_failure": "model_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('exclude', '', ('固定效应',))]",
+        "extra=[('avoid_method', '', ('固定效应',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/policy_effect_subsidy_2025.md"
+      ],
+      "actual_full": []
+    }
+  ]
+}

@@ -19,8 +19,8 @@ from . import sections as section_index
 
 # 解析器与切块策略的版本签名；改动提取逻辑或分块参数时必须同步升级。
 PARSER_SIGNATURE = (
-    "l1.v6:pdf=pymupdf+tables+xycut+watermark+garble+fallback,docx=python-docx+header+comment,"
-    "pptx=python-pptx,xlsx=openpyxl+formula,office=libreoffice,"
+    "l1.v8:pdf=pymupdf+tables+xycut+watermark+garble+annots+ligature+fallback,html=structured+tables,"
+    "docx=python-docx+header+comment,pptx=python-pptx,xlsx=openpyxl+formula,office=libreoffice,"
     "archive=zip/7z/rar,email=eml/msg,cad=dxf/dwg,av=metadata,"
     "table=markdown+header-carry,chunk=800/100"
 )

@@ -1,0 +1,274 @@
+{
+  "generated_at": "2026-12-15 12:28:10",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "live",
+  "mode_note": null,
+  "routing": "current",
+  "thinking": "default",
+  "split": "holdout",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 12,
+  "overall": {
+    "turns": 16,
+    "query_turns": 14,
+    "condition_turn_acc": {
+      "num": 15,
+      "den": 16,
+      "value": 0.9375,
+      "display": "15/16 (93.8%)"
+    },
+    "full_precision": {
+      "num": 54,
+      "den": 54,
+      "value": 1.0,
+      "display": "54/54 (100.0%)"
+    },
+    "full_recall": {
+      "num": 54,
+      "den": 54,
+      "value": 1.0,
+      "display": "54/54 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 46,
+      "den": 54,
+      "value": 0.8519,
+      "display": "46/54 (85.2%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 23,
+      "value": 0.0,
+      "display": "0/23 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 4,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 18,
+      "den": 18,
+      "value": 1.0,
+      "display": "18/18 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 18,
+      "den": 18,
+      "value": 1.0,
+      "display": "18/18 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 18,
+      "den": 18,
+      "value": 1.0,
+      "display": "18/18 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 12,
+    "call_rate": {
+      "num": 12,
+      "den": 16,
+      "value": 0.75,
+      "display": "12/16 (75.0%)"
+    },
+    "model_succeeded_turns": 9,
+    "fallback_turns": 3,
+    "fallback_rate": {
+      "num": 3,
+      "den": 12,
+      "value": 0.25,
+      "display": "3/12 (25.0%)"
+    },
+    "fallback_reasons": {
+      "模型调用失败，已用本地解析": 3
+    },
+    "model_latency": {
+      "n": 12,
+      "p50_ms": 3509.1,
+      "p95_ms": 13568.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 221.4,
+      "max_ms": 13568.1
+    },
+    "e2e_latency": {
+      "n": 16,
+      "p50_ms": 3149.7,
+      "p95_ms": 13588.6,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 10.0,
+      "max_ms": 13588.6
+    },
+    "first_result_latency": {
+      "n": 16,
+      "p50_ms": 3149.7,
+      "p95_ms": 13588.6,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 10.0,
+      "max_ms": 13588.6
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 3509.1,
+    "model_p95_ms": 13568.1,
+    "e2e_p50_ms": 3149.7,
+    "e2e_p95_ms": 13588.6,
+    "est_input_tokens": 3625,
+    "est_output_tokens": 595,
+    "api_prompt_tokens": 3932,
+    "api_completion_tokens": 1264,
+    "api_reasoning_tokens": 748,
+    "failure_stages": {
+      "model_parse": 1
+    }
+  },
+  "model_only_turns": {
+    "turns": 9,
+    "query_turns": 9,
+    "condition_turn_acc": {
+      "num": 8,
+      "den": 9,
+      "value": 0.8889,
+      "display": "8/9 (88.9%)"
+    },
+    "full_precision": {
+      "num": 20,
+      "den": 20,
+      "value": 1.0,
+      "display": "20/20 (100.0%)"
+    },
+    "full_recall": {
+      "num": 20,
+      "den": 20,
+      "value": 1.0,
+      "display": "20/20 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 15,
+      "den": 20,
+      "value": 0.75,
+      "display": "15/20 (75.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 10,
+      "value": 0.0,
+      "display": "0/10 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 4,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 14,
+      "den": 14,
+      "value": 1.0,
+      "display": "14/14 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 14,
+      "den": 14,
+      "value": 1.0,
+      "display": "14/14 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 14,
+      "den": 14,
+      "value": 1.0,
+      "display": "14/14 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 9,
+    "call_rate": {
+      "num": 9,
+      "den": 9,
+      "value": 1.0,
+      "display": "9/9 (100.0%)"
+    },
+    "model_succeeded_turns": 9,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 9,
+      "value": 0.0,
+      "display": "0/9 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 9,
+      "p50_ms": 3570.4,
+      "p95_ms": 5469.3,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2495.5,
+      "max_ms": 5469.3
+    },
+    "e2e_latency": {
+      "n": 9,
+      "p50_ms": 3585.6,
+      "p95_ms": 5482.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2511.0,
+      "max_ms": 5482.1
+    },
+    "first_result_latency": {
+      "n": 9,
+      "p50_ms": 3585.6,
+      "p95_ms": 5482.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2511.0,
+      "max_ms": 5482.1
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 3570.4,
+    "model_p95_ms": 5469.3,
+    "e2e_p50_ms": 3585.6,
+    "e2e_p95_ms": 5482.1,
+    "est_input_tokens": 2753,
+    "est_output_tokens": 595,
+    "api_prompt_tokens": 3932,
+    "api_completion_tokens": 1264,
+    "api_reasoning_tokens": 748,
+    "failure_stages": {
+      "model_parse": 1
+    }
+  },
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "C19_colloquial_supplier_contract",
+      "turn": 0,
+      "category": "colloquial_and_bilingual",
+      "text": "找那份对比华东和华南供应商报价并含验收标准的正式采购合同",
+      "earliest_failure": "model_parse",
+      "interpretation": "模型解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "extra=[('term', '', ('对比',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [],
+      "actual_full": []
+    }
+  ]
+}

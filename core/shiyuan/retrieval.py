@@ -7,6 +7,7 @@ search 与 answer 共用这一层，保证"搜索"和"问答依据"看到的是�
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -254,6 +255,8 @@ class ChunkHit:
     phrase_hits: int = 0
     # 命中的查询标识符个数（JL1/hap1/Chr41），用于区分同主题的不同样本。
     identifier_hits: int = 0
+    # 候选集内的概念逆文档频率（IDF）加权和：压低跨全库高频品牌/项目前缀词，突出稀有实词。
+    idf_score: float = 0.0
 
     @property
     def ocr(self) -> bool:
@@ -507,6 +510,42 @@ def _path_only_bonus(match: PathMatch | None, path_only: bool) -> int:
     return bonus
 
 
+_QUOTED_CJK = re.compile(r"[「『“《〈]([^」』”》〉]{2,24})[」』”》〉]")
+_CJK_SPAN = re.compile(r"[\u4e00-\u9fff]{2,}")
+_BIGRAM_STOP = {
+    "什么", "哪些", "多少", "几个", "如何", "怎么", "为什么", "是否", "能否",
+    "关于", "以及", "可以", "应该", "需要", "进行", "通过", "使用", "根据",
+    "文中", "其中", "这个", "那个", "这些", "那些", "一个", "两个", "共有",
+    "属于", "出现", "提到", "讨论", "对应", "标注", "内容", "部分", "信息",
+    "问题", "特征", "名称", "页码", "没有", "不是", "的是", "中的", "里的",
+}
+
+
+def _cjk_bigram_fallback_units(text: str, limit: int = 6) -> list[str]:
+    """FTS 零命中时抽取高信息量 CJK 二元组，优先引号内短语，用于容忍 OCR 单字误识。"""
+    bigrams: list[str] = []
+    seen: set[str] = set()
+
+    def _collect(segment: str) -> None:
+        for span in _CJK_SPAN.findall(segment or ""):
+            for i in range(len(span) - 1):
+                bg = span[i:i + 2]
+                if bg in seen or bg in _BIGRAM_STOP:
+                    continue
+                seen.add(bg)
+                bigrams.append(bg)
+                if len(bigrams) >= limit:
+                    return
+
+    # 优先从引号/书名号短语中提取二元组（如「皆工於詩不免亡國」）
+    for match in _QUOTED_CJK.finditer(text or ""):
+        _collect(match.group(1))
+        if len(bigrams) >= limit:
+            return bigrams
+    _collect(text or "")
+    return bigrams
+
+
 def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = None,
                 source_id: str | None = None, ext: str | None = None,
                 limit: int = CANDIDATE_LIMIT,
@@ -605,6 +644,25 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             rows = list(merged.values())
     profiling.add_ms(profile, "short_term_fallback_ms", fallback_started)
 
+    cjk_bigram_units: list[str] = []
+    if not rows:
+        # 仅在 FTS 与短词兜底完全零命中时触发：针对古籍/扫描件 OCR 偶发单字错别字，
+        # 按高信息量 CJK 二元组宽松召回，再按二元组重合数打分过滤。
+        cjk_bigram_units = _cjk_bigram_fallback_units(text, limit=6)
+        if cjk_bigram_units:
+            bg_started = profiling.now()
+            bg_clauses = " OR ".join("strpos(c.text, ?) > 0" for _ in cjk_bigram_units)
+            bg_sql = (
+                f"{scope_prefix}{_SELECT}{_JOINS_NO_FTS} WHERE "
+                + " AND ".join(where + [f"({bg_clauses})"])
+                + f" LIMIT {max(limit, LIKE_FALLBACK_LIMIT)}"
+            )
+            rows = conn.execute(
+                bg_sql,
+                [*scope_params, *params, *cjk_bigram_units],
+            ).fetchall()
+            profiling.add_ms(profile, "cjk_bigram_fallback_ms", bg_started)
+
     target_chunk = (trace or {}).get("target")
     if trace is not None:
         trace["rows"] = len(rows)
@@ -649,6 +707,26 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
         conn, analysis, source_id=source_id, ext=ext,
         allowed_assets=allowed_assets, excluded_assets=excluded_assets)
 
+    # 计算候选文档集合内的轻量级 IDF：多文件共享同一项目/公司前缀（如 Aventro/Motors）时，
+    # 稀有区分词（recirculation/monsoon/dashboard）获得更高权重，防止泛词压过真正答案。
+    concept_idf: list[float] = [1.0] * len(maximal)
+    if rows and maximal:
+        distinct_assets = {row["asset_id"] for row in rows}
+        n_docs = len(distinct_assets)
+        if n_docs >= 4:
+            concept_assets: list[set[str]] = [set() for _ in maximal]
+            for row in rows:
+                low = (row["text"] or "").lower()
+                aid = row["asset_id"]
+                for idx_c, concept in enumerate(maximal):
+                    if aid in concept_assets[idx_c]:
+                        continue
+                    if any(_term_in(low, variant) for variant in concept["variants"]):
+                        concept_assets[idx_c].add(aid)
+            for idx_c, aset in enumerate(concept_assets):
+                df = len(aset)
+                concept_idf[idx_c] = min(3.2, 1.0 + math.log((n_docs + 1.0) / (df + 1.0)))
+
     hits: list[ChunkHit] = []
     for row in rows:
         text_value = row["text"] or ""
@@ -664,23 +742,33 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             or (path_match.name_matched and path_match.specific)
         ))
         lowered = text_value.lower()
-        matched_terms = [
-            concept for concept in maximal
+        matched_pairs = [
+            (idx_c, concept) for idx_c, concept in enumerate(maximal)
             if any(_term_in(lowered, variant) for variant in concept["variants"])
         ]
+        matched_terms = [concept for _, concept in matched_pairs]
         maximal_hit = len(matched_terms)
         # 纯数字短语（「2022」）不能当作主题证据：它只说明年份出现过，
         # 无答案问题（问 2022 年某赛事成绩单）会被任意含 2022 的表格误判为强命中。
         phrase_hits = sum(
             1 for concept in matched_terms
             if concept.get("phrase") and not is_numeric_term(concept["term"]))
-        # 语义单元按词长加权：命中「样本采集自」这样的 5 字短语远强于命中
-        # 单个 2 字词，正文证据才有能力与路径命中（≤300）竞争。
-        maximal_weight = sum(10 + 10 * (len(concept["term"]) - 2)
-                             for concept in matched_terms)
+        # 语义单元按词长 × IDF 加权：稀有长词/短语远强于跨目录高频品牌/通用词。
+        maximal_weight = int(round(sum(
+            (10 + 10 * (len(concept["term"]) - 2)) * concept_idf[idx_c]
+            for idx_c, concept in matched_pairs
+        )))
+        idf_score = sum(concept_idf[idx_c] for idx_c, _ in matched_pairs)
         if not path_ok and maximal_hit < 1:
+            if cjk_bigram_units:
+                bg_hits = sum(1 for bg in cjk_bigram_units if bg in text_value)
+                bg_required = 2 if len(cjk_bigram_units) >= 3 else 1
+                if bg_hits < bg_required:
+                    continue
+                concepts = max(concepts, bg_hits)
+                matched = max(matched, bg_hits)
             # 只有 gram 命中时：说明类问题允许命中一个词，其余问题要求至少两个。
-            if analysis.get("howto"):
+            elif analysis.get("howto"):
                 if concepts < 1:
                     if trace is not None and row["chunk_id"] == target_chunk:
                         trace["filtered"] = "howto_concepts"
@@ -712,6 +800,7 @@ def find_chunks(conn: sqlite3.Connection, text: str, *, analysis: dict | None = 
             maximal_weight=maximal_weight,
             phrase_hits=phrase_hits,
             identifier_hits=hit_identifier_hits(text_value, row["path"], identifiers),
+            idf_score=idf_score,
         ))
 
     if trace is not None:

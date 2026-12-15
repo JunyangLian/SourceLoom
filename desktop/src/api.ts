@@ -315,7 +315,106 @@ export interface AgentEvidence {
   sub: number;
 }
 
+export interface SmartSession {
+  session_id: string;
+  source_id: string | null;
+  title: string;
+  revision: number;
+  updated_at: string;
+}
+export interface SmartCondition {
+  kind: "format" | "exclude_format" | "year" | "language" | "term" | "method" | "paper" | "exclude" | "avoid_method" | "prefer";
+  hints?: string[];
+  label: string;
+}
+export interface SmartHit {
+  location_id: string;
+  asset_id: string;
+  version_id: string;
+  name: string;
+  path: string;
+  ext: string;
+  level: "full" | "partial" | "related";
+  missing: number[];
+  clipped: boolean;
+  status_conflicts?: { index: number; reason: string; match: string; snippet: string }[];
+  evidence: { hint?: boolean; conflict?: boolean; conflict_reason?: string; index: number; chunk_id: string;
+    snippet: string; match: string; offset: number; page: number | null; sheet: string | null }[];
+}
+export interface SmartSearchTiming {
+  parse_ms: number;
+  verify_ms: number;
+  persist_ms: number;
+  server_total_ms: number;
+  used_model?: boolean;
+  fallback_code?: string | null;
+}
+export interface SmartResult extends Omit<SmartSession, "title"> {
+  turns: { text: string; conditions: SmartCondition[]; interpretation?: string }[];
+  items: SmartHit[];
+  checked: number;
+  limited: boolean;
+  chunk_limit: number;
+  timing?: SmartSearchTiming;
+}
+
+export interface TaskInput {
+  goal: string;
+  hard_constraints: string[];
+  source_id?: string;
+  project_id?: string;
+  max_chars?: number;
+}
+export interface SavedTask {
+  task_id: string;
+  goal: string;
+  hard_constraints: string[];
+  project_id: string | null;
+  source_id: string | null;
+  mcp_enabled: boolean;
+  max_chars: number;
+  revision: number;
+  updated_at: string;
+}
+export type TaskRef = { location_id: string; version_id: string; chunk_id: string };
+export interface DecisionInput {
+  decision: string;
+  rationale: string;
+  next_step: string;
+  references: TaskRef[];
+  revision: number;
+}
+export interface TaskDecision {
+  decision_id: string;
+  goal: string;
+  decision: string;
+  rationale: string;
+  next_step: string;
+  created_at: string;
+  evidence_refs: (TaskRef & {
+    name: string; page: number | null; sheet: string | null;
+    state: "current" | "pending" | "changed" | "unavailable";
+  })[];
+}
+export interface TaskContext {
+  coverage?: { topic: string; references: number[]; documents: number }[];
+  goal: string;
+  hard_constraints: string[];
+  scope: { project_id: string | null; source_id: string | null };
+  evidence: {
+    n: number; location_id: string; asset_id: string; version_id: string;
+    chunk_id: string; name: string; ext: string; path: string;
+    page: number | null; sheet: string | null; snippet: string;
+    topics: string[]; pending_update: boolean;
+  }[];
+  missing_evidence: { topic: string; reason: "budget" | "no_match" }[];
+  stale_warnings: string[];
+  budget: { used_chars: number; max_chars: number };
+  meta: { notice: string; retry_query?: string | null };
+}
+
 export interface AgentAnswerEvent {
+  verification_warnings?: { kind: string; detail: string }[];
   type: "answer";
   mode: "model" | "fallback";
   /** 降级时的说明；模型正常作答时为 null。 */
@@ -1281,11 +1380,16 @@ async function fetchWithTimeout(
   init: RequestInit,
   path: string,
 ): Promise<Response> {
-  const signal = init.signal ?? AbortSignal.timeout(timeoutFor(path));
+  const timeoutSig = AbortSignal.timeout(timeoutFor(path));
+  const anyFn = (AbortSignal as { any?: (signals: AbortSignal[]) => AbortSignal }).any;
+  const signal = init.signal ? (typeof anyFn === "function" ? anyFn([init.signal, timeoutSig]) : init.signal) : timeoutSig;
   try {
     return await fetch(url, { ...init, signal });
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
+    if (init.signal?.aborted) {
+      throw err;
+    }
+    if (err instanceof DOMException && (err.name === "AbortError" || err.name === "TimeoutError")) {
       throw new Error("请求超时，请稍后再试");
     }
     throw err;
@@ -1456,6 +1560,34 @@ export const api = {
     return request<SearchResponse>(`/api/search?${params.toString()}`);
   },
   // 代理式检索：输入问题，按 SSE 事件逐步回调；signal 用于「停止」。
+  smartSessions: () => request<{items: SmartSession[]}>("/api/smart-search"),
+  smartSearch: (
+    input: { text?: string; remove?: number; session_id?: string; revision?: number; source_id?: string },
+    signal?: AbortSignal,
+  ) => request<SmartResult>("/api/smart-search", { method: "POST", body: JSON.stringify(input), signal }),
+  resumeSearch: (id: string, signal?: AbortSignal) =>
+    request<SmartResult>("/api/smart-search/" + encodeURIComponent(id), signal ? { signal } : undefined),
+  deleteSearch: (item: SmartSession) =>
+    request<{deleted: boolean}>("/api/smart-search/" + encodeURIComponent(item.session_id) +
+      "?revision=" + item.revision, { method: "DELETE" }),
+  savedTasks: (sourceId: string) =>
+    request<{items: SavedTask[]}>("/api/cognitive/tasks" +
+      (sourceId ? "?source_id=" + encodeURIComponent(sourceId) : "")),
+  saveTask: (input: TaskInput & { mcp_enabled: boolean }, current?: SavedTask) =>
+    current ? request<SavedTask>("/api/cognitive/tasks/" + encodeURIComponent(current.task_id), {
+      method: "PUT", body: JSON.stringify({ ...input, revision: current.revision }),
+    }) : request<SavedTask>("/api/cognitive/tasks", { method: "POST", body: JSON.stringify(input) }),
+  resumeTask: (id: string) =>
+    request<{task: SavedTask; context: TaskContext | null; scope_issue?: string; decisions: TaskDecision[]}>(
+      "/api/cognitive/tasks/" + encodeURIComponent(id)),
+  deleteTask: (task: SavedTask) =>
+    request<{deleted: boolean}>("/api/cognitive/tasks/" + encodeURIComponent(task.task_id) +
+      "?revision=" + task.revision, { method: "DELETE" }),
+  recordDecision: (id: string, data: DecisionInput) =>
+    request<SavedTask>("/api/cognitive/tasks/" + encodeURIComponent(id) + "/decisions",
+      { method: "POST", body: JSON.stringify(data) }),
+  taskContext: (input: TaskInput) =>
+    request<TaskContext>("/api/cognitive/context", { method: "POST", body: JSON.stringify(input) }),
   agentQuery: (
     input: {
       question: string;

@@ -1,0 +1,3252 @@
+[
+  {
+    "id": "C01_multipage_pdf",
+    "split": "dev",
+    "category": "cross_and_multipage",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找2023年以后发表的，同时研究碳排放和数字经济，并且使用双重差分法的论文",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2024,
+            "end": null
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "双重差分法"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/eco_old_2021.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "year",
+            "page": 1,
+            "quote": "2024"
+          },
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ],
+            "page": 1,
+            "quote": "碳排放"
+          },
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ],
+            "page": 2,
+            "quote": "数字经济"
+          },
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "method",
+            "terms": [
+              "双重差分法"
+            ],
+            "page": 3,
+            "quote": "双重差分法"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C02_xlsx_multisheet",
+    "split": "dev",
+    "category": "cross_and_multipage",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找同时包含采购合同、项目预算和验收标准的xlsx文件",
+        "expected_conditions": [
+          {
+            "kind": "format",
+            "terms": [
+              "xlsx"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/formal_procurement_2025.docx"
+        ],
+        "evidence": [
+          {
+            "file": "office/q3_procurement_ledger.xlsx",
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ],
+            "sheet": "采购台账",
+            "quote": "采购合同"
+          },
+          {
+            "file": "office/q3_procurement_ledger.xlsx",
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ],
+            "sheet": "预算执行",
+            "quote": "项目预算"
+          },
+          {
+            "file": "office/q3_procurement_ledger.xlsx",
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ],
+            "sheet": "验收标准",
+            "quote": "验收标准"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C03_large_pool_180plus",
+    "split": "dev",
+    "category": "cross_and_multipage",
+    "pool_scale": "large_180",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找包含采购合同和验收标准，且有签字的文件，不要草稿和模板",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "签字"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "模板"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ],
+            "quote": "采购合同"
+          },
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ],
+            "quote": "验收标准"
+          },
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "签字"
+            ],
+            "quote": "签字"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C04_multipage_en_pdf",
+    "split": "holdout",
+    "category": "cross_and_multipage",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找2025年发表的，研究green finance和pollution reduction，并且使用difference-in-differences的英文PDF论文",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2025,
+            "end": 2025
+          },
+          {
+            "kind": "language",
+            "terms": [
+              "英文"
+            ]
+          },
+          {
+            "kind": "format",
+            "terms": [
+              "pdf"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "green finance"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "pollution reduction"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "difference-in-differences"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/green_finance_en_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/green_finance_cn_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/green_finance_en_2025.pdf",
+            "kind": "year",
+            "page": 1,
+            "quote": "2025"
+          },
+          {
+            "file": "papers/green_finance_en_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "green finance"
+            ],
+            "page": 1,
+            "quote": "green finance"
+          },
+          {
+            "file": "papers/green_finance_en_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "pollution reduction"
+            ],
+            "page": 1,
+            "quote": "pollution reduction"
+          },
+          {
+            "file": "papers/green_finance_en_2025.pdf",
+            "kind": "method",
+            "terms": [
+              "difference-in-differences"
+            ],
+            "page": 2,
+            "quote": "difference-in-differences"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C05_docx_table_cross_section",
+    "split": "holdout",
+    "category": "cross_and_multipage",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找同时涉及采购合同、华东、华南和供应商报价的docx文件",
+        "expected_conditions": [
+          {
+            "kind": "format",
+            "terms": [
+              "docx"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "华东"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "华南"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "供应商报价"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/supplier_eval_east_south.docx"
+        ],
+        "forbidden_ids": [
+          "office/supplier_east_south_web.html"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/supplier_eval_east_south.docx",
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ],
+            "quote": "采购合同"
+          },
+          {
+            "file": "contracts/supplier_eval_east_south.docx",
+            "kind": "term",
+            "terms": [
+              "华东"
+            ],
+            "quote": "华东"
+          },
+          {
+            "file": "contracts/supplier_eval_east_south.docx",
+            "kind": "term",
+            "terms": [
+              "供应商报价"
+            ],
+            "quote": "供应商报价"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C06_neg_scope_two_items",
+    "split": "dev",
+    "category": "negation_and_or",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找采购合同，不要草稿和模板",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "模板"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md",
+          "office/supplier_east_south_web.html",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ],
+            "quote": "采购合同"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C07_neg_no_spillover",
+    "split": "dev",
+    "category": "negation_and_or",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找采购合同，不要草稿，必须包含验收标准",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_contract_template.md",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/procurement_template.md",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/north_west_contract_draft.md"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ],
+            "quote": "验收标准"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C08_or_plus_exclude",
+    "split": "dev",
+    "category": "negation_and_or",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "预算或合同，排除草稿，排除模板",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "预算",
+              "合同"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "模板"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "budgets/budget_en_2025.md",
+          "budgets/budget_en_2025.pdf",
+          "budgets/project_budget_zh.md",
+          "budgets/project_budget_zh.pdf",
+          "contracts/budget_signed_memo.md",
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx",
+          "rd/rd_innovation_budget.md"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "预算",
+              "合同"
+            ],
+            "quote": "合同"
+          },
+          {
+            "file": "budgets/project_budget_zh.pdf",
+            "kind": "term",
+            "terms": [
+              "预算",
+              "合同"
+            ],
+            "page": 1,
+            "quote": "预算"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C09_avoid_method_did",
+    "split": "holdout",
+    "category": "negation_and_or",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找数字经济的论文，排除使用DID的",
+        "expected_conditions": [
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "avoid_method",
+            "terms": [
+              "DID"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_old_2021.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/eco_negated_did_2025.md",
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ],
+            "quote": "数字经济"
+          },
+          {
+            "file": "papers/eco_negated_did_2025.md",
+            "kind": "avoid_method",
+            "terms": [
+              "DID"
+            ],
+            "quote": "未使用DID"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C10_exclude_pdf_format",
+    "split": "holdout",
+    "category": "negation_and_or",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找关于碳排放和数字经济的论文，不要PDF",
+        "expected_conditions": [
+          {
+            "kind": "exclude_format",
+            "terms": [
+              "pdf"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/eco_negated_did_2025.md",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_old_2021.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_review_2024.md"
+        ],
+        "forbidden_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_single_pref_2024.pdf"
+        ],
+        "evidence": [
+          {
+            "file": "papers/eco_no_pref_2024.md",
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ],
+            "quote": "碳排放"
+          },
+          {
+            "file": "papers/eco_no_pref_2024.md",
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ],
+            "quote": "数字经济"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C11_two_prefs_scope",
+    "split": "dev",
+    "category": "preference",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找数字经济，最好包含地级市数据和稳健性检验，不要综述",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "prefer",
+            "terms": [
+              "地级市数据"
+            ]
+          },
+          {
+            "kind": "prefer",
+            "terms": [
+              "稳健性检验"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_single_pref_2024.pdf",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_old_2021.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md",
+          "papers/synth_ref_only_2025.md",
+          "papers/synth_negated_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/eco_review_2024.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ],
+            "page": 2,
+            "quote": "数字经济"
+          },
+          {
+            "file": "papers/eco_no_pref_2024.md",
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ],
+            "quote": "数字经济"
+          }
+        ],
+        "ranking_pairs": [
+          [
+            "papers/digital_economy_2024.pdf",
+            "papers/eco_single_pref_2024.pdf"
+          ],
+          [
+            "papers/eco_single_pref_2024.pdf",
+            "papers/eco_no_pref_2024.md"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "C12_prefer_en_pdf",
+    "split": "dev",
+    "category": "preference",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找项目预算，最好是英文PDF",
+        "expected_conditions": [
+          {
+            "kind": "prefer",
+            "mode": "language",
+            "terms": [
+              "英文"
+            ]
+          },
+          {
+            "kind": "prefer",
+            "mode": "format",
+            "terms": [
+              "pdf"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "budgets/budget_en_2025.pdf",
+          "budgets/budget_en_2025.md",
+          "budgets/project_budget_zh.pdf",
+          "budgets/project_budget_zh.md",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [],
+        "evidence": [
+          {
+            "file": "budgets/budget_en_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ],
+            "page": 1,
+            "quote": "Project Budget"
+          },
+          {
+            "file": "budgets/project_budget_zh.pdf",
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ],
+            "page": 1,
+            "quote": "项目预算"
+          }
+        ],
+        "ranking_pairs": [
+          [
+            "budgets/budget_en_2025.pdf",
+            "budgets/budget_en_2025.md"
+          ],
+          [
+            "budgets/budget_en_2025.pdf",
+            "budgets/project_budget_zh.md"
+          ],
+          [
+            "budgets/project_budget_zh.pdf",
+            "budgets/project_budget_zh.md"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "C13_prefer_no_spillover_hard",
+    "split": "dev",
+    "category": "preference",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "最好包含预算，但必须有签字，不要草稿和模板",
+        "expected_conditions": [
+          {
+            "kind": "prefer",
+            "terms": [
+              "预算"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "签字"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "模板"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/budget_signed_memo.md",
+          "contracts/execution_signed_only.md",
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/supplier_eval_east_south.docx",
+          "office/computing_expansion_approval_2025.pdf",
+          "office/cross_border_policy_memo.md",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/budget_signed_memo.md",
+            "kind": "term",
+            "terms": [
+              "签字"
+            ],
+            "quote": "签字"
+          },
+          {
+            "file": "contracts/execution_signed_only.md",
+            "kind": "term",
+            "terms": [
+              "签字"
+            ],
+            "quote": "签字"
+          }
+        ],
+        "ranking_pairs": [
+          [
+            "contracts/budget_signed_memo.md",
+            "contracts/execution_signed_only.md"
+          ],
+          [
+            "office/q3_procurement_ledger.xlsx",
+            "contracts/formal_procurement_2025.docx"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "C14_prefer_method_did",
+    "split": "holdout",
+    "category": "preference",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找数字经济和碳排放，优先使用DID，不要综述",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "prefer",
+            "mode": "method",
+            "terms": [
+              "DID"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_old_2021.md",
+          "papers/eco_negated_did_2025.md",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_single_pref_2024.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/eco_review_2024.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "prefer",
+            "terms": [
+              "DID"
+            ],
+            "page": 3,
+            "quote": "双重差分法"
+          }
+        ],
+        "ranking_pairs": [
+          [
+            "papers/digital_economy_2024.pdf",
+            "papers/eco_ref_only_2025.md"
+          ],
+          [
+            "papers/eco_old_2021.md",
+            "papers/eco_negated_did_2025.md"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "C15_hard_only_en_pdf",
+    "split": "holdout",
+    "category": "preference",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找项目预算，只要英文PDF",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "英文"
+            ]
+          },
+          {
+            "kind": "format",
+            "terms": [
+              "pdf"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "budgets/budget_en_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "budgets/budget_en_2025.md",
+          "budgets/project_budget_zh.md"
+        ],
+        "evidence": [
+          {
+            "file": "budgets/budget_en_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ],
+            "page": 1,
+            "quote": "Project Budget"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C16_colloquial_digital_carbon",
+    "split": "dev",
+    "category": "colloquial_and_bilingual",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找2023年以后发表的，聊聊数字经济如何影响碳排放的论文，排除综述",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2024,
+            "end": null
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_single_pref_2024.pdf",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/eco_review_2024.md",
+          "papers/eco_old_2021.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ],
+            "page": 2,
+            "quote": "数字经济"
+          },
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ],
+            "page": 1,
+            "quote": "碳排放"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C17_colloquial_green_finance_en",
+    "split": "dev",
+    "category": "colloquial_and_bilingual",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "之前看过一篇用双重差分法分析green finance对pollution reduction影响的英文论文",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "英文"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "双重差分法"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "green finance"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "pollution reduction"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/green_finance_en_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/green_finance_cn_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/green_finance_en_2025.pdf",
+            "kind": "method",
+            "terms": [
+              "双重差分法"
+            ],
+            "page": 2,
+            "quote": "difference-in-differences"
+          },
+          {
+            "file": "papers/green_finance_en_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "green finance"
+            ],
+            "page": 1,
+            "quote": "green finance"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C18_quoted_phrase_preserved",
+    "split": "dev",
+    "category": "colloquial_and_bilingual",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找“研发与创新”和预算核对的文件",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "研发与创新"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "预算核对"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "rd/rd_innovation_budget.md"
+        ],
+        "forbidden_ids": [
+          "rd/rd_split_control.md"
+        ],
+        "evidence": [
+          {
+            "file": "rd/rd_innovation_budget.md",
+            "kind": "term",
+            "terms": [
+              "研发与创新"
+            ],
+            "quote": "研发与创新"
+          },
+          {
+            "file": "rd/rd_innovation_budget.md",
+            "kind": "term",
+            "terms": [
+              "预算核对"
+            ],
+            "quote": "预算核对"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C19_colloquial_supplier_contract",
+    "split": "holdout",
+    "category": "colloquial_and_bilingual",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找那份对比华东和华南供应商报价并含验收标准的正式采购合同",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "华东"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "华南"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "供应商报价"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式采购合同"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "contracts/supplier_eval_east_south.docx",
+          "office/supplier_east_south_web.html",
+          "contracts/formal_procurement_2025.docx"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C20_colloquial_fe_productivity",
+    "split": "holdout",
+    "category": "colloquial_and_bilingual",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "帮我找评估数字化转型对企业生产率影响的固定效应中文研究",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字化转型"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "企业生产率"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "固定效应"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_productivity_fe_2024.md"
+        ],
+        "forbidden_ids": [
+          "papers/green_finance_en_2025.pdf"
+        ],
+        "evidence": [
+          {
+            "file": "papers/digital_productivity_fe_2024.md",
+            "kind": "term",
+            "terms": [
+              "数字化转型"
+            ],
+            "quote": "数字化转型"
+          },
+          {
+            "file": "papers/digital_productivity_fe_2024.md",
+            "kind": "term",
+            "terms": [
+              "企业生产率"
+            ],
+            "quote": "企业生产率"
+          },
+          {
+            "file": "papers/digital_productivity_fe_2024.md",
+            "kind": "method",
+            "terms": [
+              "固定效应"
+            ],
+            "quote": "固定效应"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C21_followup_exclude_and_resume",
+    "split": "dev",
+    "category": "followup_and_resume",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找采购合同",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [],
+        "evidence": [
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ],
+            "quote": "采购合同"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "query",
+        "text": "不要草稿和模板",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "模板"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ],
+            "quote": "采购合同"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "resume",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "模板"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C22_followup_method_and_remove",
+    "split": "dev",
+    "category": "followup_and_resume",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找2023年以后发表的数字经济和碳排放论文，排除综述",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2024,
+            "end": null
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_single_pref_2024.pdf",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/eco_review_2024.md",
+          "papers/eco_old_2021.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ],
+            "page": 2,
+            "quote": "数字经济"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "query",
+        "text": "只保留使用双重差分法的",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2024,
+            "end": null
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "双重差分法"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/digital_economy_2024.pdf",
+            "kind": "method",
+            "terms": [
+              "双重差分法"
+            ],
+            "page": 3,
+            "quote": "双重差分法"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "remove",
+        "remove_kind": "method",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2024,
+            "end": null
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_single_pref_2024.pdf",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/eco_review_2024.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C23_followup_soft_to_hard",
+    "split": "dev",
+    "category": "followup_and_resume",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找项目预算",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "budgets/budget_en_2025.pdf",
+          "budgets/budget_en_2025.md",
+          "budgets/project_budget_zh.pdf",
+          "budgets/project_budget_zh.md",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [],
+        "evidence": [
+          {
+            "file": "budgets/project_budget_zh.pdf",
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ],
+            "page": 1,
+            "quote": "项目预算"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "query",
+        "text": "最好是英文PDF",
+        "expected_conditions": [
+          {
+            "kind": "prefer",
+            "mode": "language",
+            "terms": [
+              "英文"
+            ]
+          },
+          {
+            "kind": "prefer",
+            "mode": "format",
+            "terms": [
+              "pdf"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "budgets/budget_en_2025.pdf",
+          "budgets/budget_en_2025.md",
+          "budgets/project_budget_zh.pdf",
+          "budgets/project_budget_zh.md",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [],
+        "evidence": [],
+        "ranking_pairs": [
+          [
+            "budgets/budget_en_2025.pdf",
+            "budgets/project_budget_zh.md"
+          ]
+        ]
+      },
+      {
+        "action": "query",
+        "text": "只要英文PDF",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "英文"
+            ]
+          },
+          {
+            "kind": "format",
+            "terms": [
+              "pdf"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "项目预算"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "budgets/budget_en_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "budgets/budget_en_2025.md",
+          "budgets/project_budget_zh.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C24_followup_recent_years_resume",
+    "split": "holdout",
+    "category": "followup_and_resume",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找数字经济和碳排放的论文，不要综述",
+        "expected_conditions": [
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_single_pref_2024.pdf",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_old_2021.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/eco_review_2024.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/eco_old_2021.md",
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ],
+            "quote": "数字经济"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "query",
+        "text": "只保留2023年以后的",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2024,
+            "end": null
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_single_pref_2024.pdf",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/eco_old_2021.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      },
+      {
+        "action": "resume",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2024,
+            "end": null
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳排放"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "综述"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/digital_economy_2024.pdf",
+          "papers/eco_single_pref_2024.pdf",
+          "papers/eco_no_pref_2024.md",
+          "papers/eco_ref_only_2025.md",
+          "papers/eco_negated_did_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/eco_old_2021.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C25_followup_add_exclude_and_remove",
+    "split": "holdout",
+    "category": "followup_and_resume",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找采购合同，必须包含验收标准",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [],
+        "evidence": [
+          {
+            "file": "contracts/formal_procurement_2025.docx",
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ],
+            "quote": "验收标准"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "query",
+        "text": "排除草稿，排除模板",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "模板"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/procurement_template.md",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      },
+      {
+        "action": "remove",
+        "remove_kind": "exclude",
+        "remove_term": "模板",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/formal_procurement_2025.docx",
+          "contracts/north_west_contract_template.md",
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/procurement_template.md",
+          "contracts/supplier_eval_east_south.docx",
+          "office/q3_procurement_ledger.xlsx"
+        ],
+        "forbidden_ids": [
+          "contracts/procurement_draft.md",
+          "contracts/north_west_contract_draft.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C26_split_two_files_no_full",
+    "split": "dev",
+    "category": "no_full_match",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找同时研究人工智能和氢能冶炼的文件",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "人工智能"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "氢能冶炼"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "papers/ai_split_only.md",
+          "papers/hydrogen_split_only.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C27_ref_and_negated_method_no_full",
+    "split": "dev",
+    "category": "no_full_match",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找2024年以后发表，使用合成控制法的数字经济文件",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2025,
+            "end": null
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "合成控制法"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "papers/synth_ref_only_2025.md",
+          "papers/synth_negated_2025.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C28_year_mismatch_no_full",
+    "split": "dev",
+    "category": "no_full_match",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找2025年发表的数字经济和稳健性检验论文",
+        "expected_conditions": [
+          {
+            "kind": "year",
+            "start": 2025,
+            "end": 2025
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "数字经济"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "稳健性检验"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "papers/digital_economy_2024.pdf"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C29_absent_method_combo_no_full",
+    "split": "holdout",
+    "category": "no_full_match",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找使用量子退火算法的采购合同",
+        "expected_conditions": [
+          {
+            "kind": "method",
+            "terms": [
+              "量子退火算法"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "采购合同"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "contracts/formal_procurement_2025.docx"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "C30_absent_blockchain_audit_no_full",
+    "split": "holdout",
+    "category": "no_full_match",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找采用随机森林并且包含区块链审计的财务报告",
+        "expected_conditions": [
+          {
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "区块链审计"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "财务报告"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B01_formal_north_west_contract",
+    "split": "blind",
+    "category": "office_identity",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找那份对比华北和西南供应商报价并含验收标准的正式采购合同",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "华北"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "西南"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "供应商报价"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "验收标准"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式采购合同"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/north_west_formal_contract_2025.docx"
+        ],
+        "forbidden_ids": [
+          "contracts/north_west_pre_eval_report.docx",
+          "contracts/north_west_contract_draft.md",
+          "contracts/north_west_contract_template.md"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/north_west_formal_contract_2025.docx",
+            "kind": "term",
+            "terms": [
+              "正式采购合同"
+            ],
+            "quote": "正式采购合同"
+          },
+          {
+            "file": "contracts/north_west_formal_contract_2025.docx",
+            "kind": "term",
+            "terms": [
+              "华北"
+            ],
+            "quote": "华北"
+          },
+          {
+            "file": "contracts/north_west_formal_contract_2025.docx",
+            "kind": "term",
+            "terms": [
+              "供应商报价"
+            ],
+            "quote": "供应商报价"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B02_north_west_eval_report",
+    "split": "blind",
+    "category": "office_identity",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找对比华北和西南供应商报价的评估报告",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "华北"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "西南"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "供应商报价"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "评估报告"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "contracts/north_west_pre_eval_report.docx"
+        ],
+        "forbidden_ids": [
+          "contracts/north_west_formal_contract_2025.docx",
+          "contracts/north_west_contract_draft.md"
+        ],
+        "evidence": [
+          {
+            "file": "contracts/north_west_pre_eval_report.docx",
+            "kind": "term",
+            "terms": [
+              "评估报告"
+            ],
+            "quote": "评估报告"
+          },
+          {
+            "file": "contracts/north_west_pre_eval_report.docx",
+            "kind": "term",
+            "terms": [
+              "西南"
+            ],
+            "quote": "西南"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B03_computing_approval_not_draft",
+    "split": "blind",
+    "category": "office_identity",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找算力中心扩容的正式立项批复，排除草稿",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "算力中心扩容"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式立项批复"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/computing_expansion_approval_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "office/computing_expansion_draft_memo.md",
+          "office/computing_expansion_meeting_notes.md"
+        ],
+        "evidence": [
+          {
+            "file": "office/computing_expansion_approval_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "正式立项批复"
+            ],
+            "page": 1,
+            "quote": "正式立项批复"
+          },
+          {
+            "file": "office/computing_expansion_approval_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "算力中心扩容"
+            ],
+            "page": 1,
+            "quote": "算力中心扩容"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B04_computing_meeting_notes",
+    "split": "blind",
+    "category": "office_identity",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找算力中心扩容的评审会议纪要，不要草稿",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "算力中心扩容"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "评审会议纪要"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/computing_expansion_meeting_notes.md"
+        ],
+        "forbidden_ids": [
+          "office/computing_expansion_draft_memo.md",
+          "office/computing_expansion_approval_2025.pdf"
+        ],
+        "evidence": [
+          {
+            "file": "office/computing_expansion_meeting_notes.md",
+            "kind": "term",
+            "terms": [
+              "评审会议纪要"
+            ],
+            "quote": "评审会议纪要"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B05_attributive_rdd_paper",
+    "split": "blind",
+    "category": "method_and_negation",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "帮我找评估延迟退休对劳动参与率影响的断点回归中文论文",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "延迟退休"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "劳动参与率"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "断点回归"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/rdd_retirement_age_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/rdd_limitation_note_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/rdd_retirement_age_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "延迟退休"
+            ],
+            "page": 1,
+            "quote": "延迟退休"
+          },
+          {
+            "file": "papers/rdd_retirement_age_2025.pdf",
+            "kind": "method",
+            "terms": [
+              "断点回归"
+            ],
+            "page": 2,
+            "quote": "断点回归"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B06_method_limitation_term",
+    "split": "blind",
+    "category": "method_and_negation",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找讨论断点回归的局限的文献",
+        "expected_conditions": [
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "断点回归的局限"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/rdd_limitation_note_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/rdd_retirement_age_2025.pdf"
+        ],
+        "evidence": [
+          {
+            "file": "papers/rdd_limitation_note_2025.md",
+            "kind": "term",
+            "terms": [
+              "断点回归的局限"
+            ],
+            "quote": "断点回归的局限"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B07_policy_effect_not_method",
+    "split": "blind",
+    "category": "method_and_negation",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "帮我找分析新能源补贴政策效应的中文文件，不要固定效应",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "新能源补贴"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "政策效应"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "固定效应"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/policy_effect_subsidy_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/fe_limitation_discussion_2025.md",
+          "papers/digital_productivity_fe_2024.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/policy_effect_subsidy_2025.md",
+            "kind": "term",
+            "terms": [
+              "新能源补贴"
+            ],
+            "quote": "新能源补贴"
+          },
+          {
+            "file": "papers/policy_effect_subsidy_2025.md",
+            "kind": "term",
+            "terms": [
+              "政策效应"
+            ],
+            "quote": "政策效应"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B08_avoid_method_iv",
+    "split": "blind",
+    "category": "method_and_negation",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找供应链融资的中文文件，排除使用工具变量法的",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "中文"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "供应链融资"
+            ]
+          },
+          {
+            "kind": "avoid_method",
+            "terms": [
+              "工具变量法"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/iv_ref_only_2025.md",
+          "papers/iv_unused_zh_2025.md"
+        ],
+        "forbidden_ids": [
+          "papers/iv_unused_en_2025.pdf"
+        ],
+        "evidence": [
+          {
+            "file": "papers/iv_ref_only_2025.md",
+            "kind": "term",
+            "terms": [
+              "供应链融资"
+            ],
+            "quote": "供应链融资"
+          },
+          {
+            "file": "papers/iv_unused_zh_2025.md",
+            "kind": "avoid_method",
+            "terms": [
+              "工具变量法"
+            ],
+            "quote": "工具变量法"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B09_method_then_contains_term_pos",
+    "split": "blind",
+    "category": "conjunction_and_scope",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找采用随机森林并且包含区块链审计的信用评级报告",
+        "expected_conditions": [
+          {
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "区块链审计"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "信用评级报告"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/credit_rating_rf_blockchain_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "office/credit_rating_rf_unused_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "office/credit_rating_rf_blockchain_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "信用评级报告"
+            ],
+            "page": 1,
+            "quote": "信用评级报告"
+          },
+          {
+            "file": "office/credit_rating_rf_blockchain_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "区块链审计"
+            ],
+            "page": 1,
+            "quote": "区块链审计"
+          },
+          {
+            "file": "office/credit_rating_rf_blockchain_2025.pdf",
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ],
+            "page": 2,
+            "quote": "随机森林"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B10_method_and_method_collab",
+    "split": "blind",
+    "category": "conjunction_and_scope",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找使用双重差分法并且采用固定效应模型的智能制造论文",
+        "expected_conditions": [
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "双重差分法"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "固定效应模型"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "智能制造"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "papers/smart_mfg_did_fe_2025.pdf"
+        ],
+        "forbidden_ids": [
+          "papers/digital_productivity_fe_2024.md",
+          "papers/eco_ref_only_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "papers/smart_mfg_did_fe_2025.pdf",
+            "kind": "term",
+            "terms": [
+              "智能制造"
+            ],
+            "page": 1,
+            "quote": "智能制造"
+          },
+          {
+            "file": "papers/smart_mfg_did_fe_2025.pdf",
+            "kind": "method",
+            "terms": [
+              "双重差分法"
+            ],
+            "page": 2,
+            "quote": "双重差分法"
+          },
+          {
+            "file": "papers/smart_mfg_did_fe_2025.pdf",
+            "kind": "method",
+            "terms": [
+              "固定效应模型"
+            ],
+            "page": 2,
+            "quote": "固定效应模型"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B11_method_contains_two_terms",
+    "split": "blind",
+    "category": "conjunction_and_scope",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找使用随机森林且包含区块链审计和内控评估的报告",
+        "expected_conditions": [
+          {
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "区块链审计"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "内控评估"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "报告"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/supply_chain_audit_zh_2025.md"
+        ],
+        "forbidden_ids": [
+          "office/cross_validation_only_report.md",
+          "office/credit_rating_rf_unused_2025.md"
+        ],
+        "evidence": [
+          {
+            "file": "office/supply_chain_audit_zh_2025.md",
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ],
+            "quote": "随机森林"
+          },
+          {
+            "file": "office/supply_chain_audit_zh_2025.md",
+            "kind": "term",
+            "terms": [
+              "区块链审计"
+            ],
+            "quote": "区块链审计"
+          },
+          {
+            "file": "office/supply_chain_audit_zh_2025.md",
+            "kind": "term",
+            "terms": [
+              "内控评估"
+            ],
+            "quote": "内控评估"
+          }
+        ],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B12_followup_two_methods_and_year",
+    "split": "blind",
+    "category": "conjunction_and_scope",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找使用随机森林并且采用交叉验证的报告",
+        "expected_conditions": [
+          {
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "交叉验证"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "报告"
+            ]
+          }
+        ],
+        "expected_full_ids": [
+          "office/default_pred_rf_cv_2025.md"
+        ],
+        "forbidden_ids": [
+          "office/cross_validation_only_report.md"
+        ],
+        "evidence": [
+          {
+            "file": "office/default_pred_rf_cv_2025.md",
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ],
+            "quote": "随机森林"
+          },
+          {
+            "file": "office/default_pred_rf_cv_2025.md",
+            "kind": "method",
+            "terms": [
+              "交叉验证"
+            ],
+            "quote": "交叉验证"
+          }
+        ],
+        "ranking_pairs": []
+      },
+      {
+        "action": "query",
+        "text": "只要2025年发表的",
+        "expected_conditions": [
+          {
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "交叉验证"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "报告"
+            ]
+          },
+          {
+            "kind": "year",
+            "start": 2025,
+            "end": 2025
+          }
+        ],
+        "expected_full_ids": [
+          "office/default_pred_rf_cv_2025.md"
+        ],
+        "forbidden_ids": [
+          "office/cross_validation_only_report.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      },
+      {
+        "action": "resume",
+        "expected_conditions": [
+          {
+            "kind": "method",
+            "terms": [
+              "随机森林"
+            ]
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "交叉验证"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "报告"
+            ]
+          },
+          {
+            "kind": "year",
+            "start": 2025,
+            "end": 2025
+          }
+        ],
+        "expected_full_ids": [
+          "office/default_pred_rf_cv_2025.md"
+        ],
+        "forbidden_ids": [
+          "office/cross_validation_only_report.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B13_no_formal_contract_near_miss",
+    "split": "blind",
+    "category": "no_full_near_miss",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找包含跨境外包服务和SLA验收标准的正式合同，不要草稿",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "跨境外包服务"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "SLA验收标准"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "正式合同"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "terms": [
+              "草稿"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "contracts/cross_border_service_draft.md",
+          "office/cross_border_policy_memo.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B14_split_north_west_delivery_no_full",
+    "split": "blind",
+    "category": "no_full_near_miss",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找同时包含华北、西南和供应商报价的交付确认单",
+        "expected_conditions": [
+          {
+            "kind": "term",
+            "terms": [
+              "华北"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "西南"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "供应商报价"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "交付确认单"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "contracts/north_split_only.md",
+          "contracts/west_split_only.md",
+          "contracts/north_west_formal_contract_2025.docx"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B15_negated_iv_method_no_full",
+    "split": "blind",
+    "category": "no_full_near_miss",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找使用工具变量法的供应链融资论文",
+        "expected_conditions": [
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "method",
+            "terms": [
+              "工具变量法"
+            ]
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "供应链融资"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "papers/iv_ref_only_2025.md",
+          "papers/iv_unused_zh_2025.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  },
+  {
+    "id": "B16_dual_carbon_en_pdf_mismatch_no_full",
+    "split": "blind",
+    "category": "no_full_near_miss",
+    "pool_scale": "base",
+    "turns": [
+      {
+        "action": "query",
+        "text": "找“碳达峰与碳中和”的英文PDF论文",
+        "expected_conditions": [
+          {
+            "kind": "language",
+            "terms": [
+              "英文"
+            ]
+          },
+          {
+            "kind": "format",
+            "terms": [
+              "pdf"
+            ]
+          },
+          {
+            "kind": "paper"
+          },
+          {
+            "kind": "term",
+            "terms": [
+              "碳达峰与碳中和"
+            ]
+          }
+        ],
+        "expected_full_ids": [],
+        "forbidden_ids": [
+          "papers/dual_carbon_zh_2025.pdf",
+          "papers/dual_carbon_en_2025.md"
+        ],
+        "evidence": [],
+        "ranking_pairs": []
+      }
+    ]
+  }
+]

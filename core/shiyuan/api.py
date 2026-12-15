@@ -27,7 +27,7 @@ from . import (__version__, agent, app_updater, config, db, duplicates, embeddin
                job_queue, knowledge, knowledge_governance, knowledge_pack, libraries,
                maintenance, model_settings, ocr, origins, preview, privacy_gate, projects, query,
                redaction, scanner, search, secrets_store, sprite, storage, store,
-               translation, updates, upgrade, usage_ledger, versioning, watcher)
+               smart_search, task_context, task_memory, translation, updates, upgrade, usage_ledger, versioning, watcher)
 from .config import db_path
 
 
@@ -584,6 +584,76 @@ def run_search(request: Request, q: str = "", limit: int = 50, offset: int = 0,
     result["scope"] = {"requested": requested, "used": requested,
                        "expanded": False, "project_id": project_id}
     return result
+
+
+@app.post("/api/cognitive/context")
+def get_task_context(payload: task_context.TaskRequest, conn=Depends(get_conn)) -> dict:
+    # Desktop token only. External clients use the scoped read-only MCP tool.
+    try:
+        return task_context.build(conn, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/smart-search")
+def list_search_sessions(conn=Depends(get_conn)):
+    return smart_search.sessions(conn)
+
+
+@app.post("/api/smart-search")
+def smart_search_turn(payload: smart_search.Turn, conn=Depends(get_conn)):
+    return _task_call(smart_search.run, conn, payload)
+
+
+@app.get("/api/smart-search/{session_id}")
+def resume_search(session_id: str, conn=Depends(get_conn)):
+    return _task_call(smart_search.resume, conn, session_id)
+
+
+@app.delete("/api/smart-search/{session_id}")
+def remove_search(session_id: str, revision: int = Query(ge=1), conn=Depends(get_conn)):
+    return _task_call(smart_search.delete, conn, session_id, revision)
+
+
+def _task_call(operation, *args):
+    try:
+        return operation(*args)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="记录不存在或已删除") from exc
+    except (task_memory.Changed, smart_search.Conflict) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/cognitive/tasks")
+def saved_tasks(source_id: str | None = Query(None, min_length=1), conn=Depends(get_conn)):
+    return task_memory.list_saved(conn, source_id)
+
+
+@app.post("/api/cognitive/tasks", status_code=201)
+def save_task(payload: task_memory.SaveRequest, conn=Depends(get_conn)):
+    return _task_call(task_memory.save, conn, payload)
+
+
+@app.get("/api/cognitive/tasks/{task_id}")
+def resume_task(task_id: str, conn=Depends(get_conn)):
+    return _task_call(task_memory.resume, conn, task_id)
+
+
+@app.put("/api/cognitive/tasks/{task_id}")
+def update_task(task_id: str, payload: task_memory.UpdateRequest, conn=Depends(get_conn)):
+    return _task_call(task_memory.save, conn, payload, task_id)
+
+
+@app.delete("/api/cognitive/tasks/{task_id}")
+def delete_task(task_id: str, revision: int = Query(ge=1), conn=Depends(get_conn)):
+    return _task_call(task_memory.delete, conn, task_id, revision)
+
+
+@app.post("/api/cognitive/tasks/{task_id}/decisions", status_code=201)
+def record_task_decision(task_id: str, payload: task_memory.DecisionRequest, conn=Depends(get_conn)):
+    return _task_call(task_memory.append_decision, conn, task_id, payload)
 
 
 class AgentTurn(BaseModel):

@@ -1,0 +1,299 @@
+{
+  "generated_at": "2026-12-15 14:20:24",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "mock",
+  "mode_note": "mock 仅用于协议传输与原子回退校验，不能作为真实模型效果依据",
+  "routing": "on_demand",
+  "thinking": "default",
+  "split": "holdout",
+  "model": "mock-transport",
+  "cases_count": 12,
+  "overall": {
+    "turns": 16,
+    "query_turns": 14,
+    "condition_turn_acc": {
+      "num": 15,
+      "den": 16,
+      "value": 0.9375,
+      "display": "15/16 (93.8%)"
+    },
+    "full_precision": {
+      "num": 54,
+      "den": 54,
+      "value": 1.0,
+      "display": "54/54 (100.0%)"
+    },
+    "full_recall": {
+      "num": 54,
+      "den": 54,
+      "value": 1.0,
+      "display": "54/54 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 46,
+      "den": 54,
+      "value": 0.8519,
+      "display": "46/54 (85.2%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 23,
+      "value": 0.0,
+      "display": "0/23 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 4,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 18,
+      "den": 18,
+      "value": 1.0,
+      "display": "18/18 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 18,
+      "den": 18,
+      "value": 1.0,
+      "display": "18/18 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 18,
+      "den": 18,
+      "value": 1.0,
+      "display": "18/18 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 2,
+    "call_rate": {
+      "num": 2,
+      "den": 16,
+      "value": 0.125,
+      "display": "2/16 (12.5%)"
+    },
+    "model_succeeded_turns": 2,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 2,
+      "value": 0.0,
+      "display": "0/2 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 2,
+      "p50_ms": 0.1,
+      "p95_ms": 0.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 0.0,
+      "max_ms": 0.2
+    },
+    "e2e_latency": {
+      "n": 16,
+      "p50_ms": 8.8,
+      "p95_ms": 15.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.4,
+      "max_ms": 15.8
+    },
+    "first_result_latency": {
+      "n": 16,
+      "p50_ms": 8.8,
+      "p95_ms": 15.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.4,
+      "max_ms": 15.8
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 0.1,
+    "model_p95_ms": 0.2,
+    "e2e_p50_ms": 8.8,
+    "e2e_p95_ms": 15.8,
+    "est_input_tokens": 669,
+    "est_output_tokens": 118,
+    "api_prompt_tokens": 0,
+    "api_completion_tokens": 0,
+    "api_reasoning_tokens": 0,
+    "failure_stages": {
+      "model_parse": 1
+    }
+  },
+  "model_only_turns": {
+    "turns": 2,
+    "query_turns": 2,
+    "condition_turn_acc": {
+      "num": 1,
+      "den": 2,
+      "value": 0.5,
+      "display": "1/2 (50.0%)"
+    },
+    "full_precision": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "full_recall": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 1,
+      "value": 0.0,
+      "display": "0/1 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 4,
+      "value": 0.0,
+      "display": "0/4 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 3,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 3,
+      "den": 3,
+      "value": 1.0,
+      "display": "3/3 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 3,
+      "den": 3,
+      "value": 1.0,
+      "display": "3/3 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 3,
+      "den": 3,
+      "value": 1.0,
+      "display": "3/3 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 2,
+    "call_rate": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "model_succeeded_turns": 2,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 2,
+      "value": 0.0,
+      "display": "0/2 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 2,
+      "p50_ms": 0.1,
+      "p95_ms": 0.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 0.0,
+      "max_ms": 0.2
+    },
+    "e2e_latency": {
+      "n": 2,
+      "p50_ms": 15.0,
+      "p95_ms": 15.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 14.2,
+      "max_ms": 15.8
+    },
+    "first_result_latency": {
+      "n": 2,
+      "p50_ms": 15.0,
+      "p95_ms": 15.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 14.2,
+      "max_ms": 15.8
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 0.1,
+    "model_p95_ms": 0.2,
+    "e2e_p50_ms": 15.0,
+    "e2e_p95_ms": 15.8,
+    "est_input_tokens": 669,
+    "est_output_tokens": 118,
+    "api_prompt_tokens": 0,
+    "api_completion_tokens": 0,
+    "api_reasoning_tokens": 0,
+    "failure_stages": {
+      "model_parse": 1
+    }
+  },
+  "mock_probes": [
+    {
+      "probe": "invalid_json",
+      "ok": true,
+      "interpretation": "模型返回的条件未通过校验，已用本地解析"
+    },
+    {
+      "probe": "missing_index",
+      "ok": true,
+      "interpretation": "模型返回的条件未通过校验，已用本地解析"
+    },
+    {
+      "probe": "fabricated_keyword",
+      "ok": true,
+      "interpretation": "模型返回的条件未通过校验，已用本地解析"
+    },
+    {
+      "probe": "timeout_error",
+      "ok": true,
+      "interpretation": "模型调用失败，已用本地解析"
+    },
+    {
+      "probe": "budget_exhausted",
+      "ok": true,
+      "interpretation": "今日调用已达上限，已用本地解析"
+    }
+  ],
+  "failures": [
+    {
+      "id": "C19_colloquial_supplier_contract",
+      "turn": 0,
+      "category": "colloquial_and_bilingual",
+      "text": "找那份对比华东和华南供应商报价并含验收标准的正式采购合同",
+      "earliest_failure": "model_parse",
+      "interpretation": "模型解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('华南',)), ('term', '', ('供应商报价',)), ('term', '', ('验收标准',))]",
+        "extra=[('term', '', ('华南供应商报价并含验收标准',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [],
+      "actual_full": []
+    }
+  ]
+}

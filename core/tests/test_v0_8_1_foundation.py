@@ -267,6 +267,7 @@ def test_agent_cloud_redaction_and_local_restore(tmp_path: Path, monkeypatch):
 
 def test_app_updater_semver_and_builtin_dual_sources(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("SHIYUAN_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(app_updater, "__version__", "0.8.1")
     assert app_updater.is_newer("0.8.2", "0.8.1") is True
     assert app_updater.is_newer("0.8.1", "0.8.1") is False
     assert app_updater.is_newer("0.8.1-beta.1", "0.8.1") is False

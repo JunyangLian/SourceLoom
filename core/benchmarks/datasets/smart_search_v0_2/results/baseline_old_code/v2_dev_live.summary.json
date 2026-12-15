@@ -1,0 +1,253 @@
+{
+  "generated_at": "2026-12-15 12:15:46",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "live",
+  "mode_note": null,
+  "routing": "current",
+  "thinking": "default",
+  "split": "dev",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 18,
+  "overall": {
+    "turns": 24,
+    "query_turns": 22,
+    "condition_turn_acc": {
+      "num": 24,
+      "den": 24,
+      "value": 1.0,
+      "display": "24/24 (100.0%)"
+    },
+    "full_precision": {
+      "num": 98,
+      "den": 98,
+      "value": 1.0,
+      "display": "98/98 (100.0%)"
+    },
+    "full_recall": {
+      "num": 98,
+      "den": 98,
+      "value": 1.0,
+      "display": "98/98 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 80,
+      "den": 98,
+      "value": 0.8163,
+      "display": "80/98 (81.6%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 46,
+      "value": 0.0,
+      "display": "0/46 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 9,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 31,
+      "den": 31,
+      "value": 1.0,
+      "display": "31/31 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 31,
+      "den": 31,
+      "value": 1.0,
+      "display": "31/31 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 31,
+      "den": 31,
+      "value": 1.0,
+      "display": "31/31 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 8,
+      "den": 8,
+      "value": 1.0,
+      "display": "8/8 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 18,
+    "call_rate": {
+      "num": 18,
+      "den": 24,
+      "value": 0.75,
+      "display": "18/24 (75.0%)"
+    },
+    "model_succeeded_turns": 14,
+    "fallback_turns": 4,
+    "fallback_rate": {
+      "num": 4,
+      "den": 18,
+      "value": 0.2222,
+      "display": "4/18 (22.2%)"
+    },
+    "fallback_reasons": {
+      "模型调用失败，已用本地解析": 4
+    },
+    "model_latency": {
+      "n": 18,
+      "p50_ms": 3144.2,
+      "p95_ms": 8859.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 197.2,
+      "max_ms": 8859.2
+    },
+    "e2e_latency": {
+      "n": 24,
+      "p50_ms": 2715.8,
+      "p95_ms": 7331.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5.2,
+      "max_ms": 8915.3
+    },
+    "first_result_latency": {
+      "n": 24,
+      "p50_ms": 2715.8,
+      "p95_ms": 7331.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5.2,
+      "max_ms": 8915.3
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 3144.2,
+    "model_p95_ms": 8859.2,
+    "e2e_p50_ms": 2715.8,
+    "e2e_p95_ms": 7331.4,
+    "est_input_tokens": 3807,
+    "est_output_tokens": 860,
+    "api_prompt_tokens": 4377,
+    "api_completion_tokens": 1978,
+    "api_reasoning_tokens": 1256,
+    "failure_stages": {}
+  },
+  "model_only_turns": {
+    "turns": 14,
+    "query_turns": 14,
+    "condition_turn_acc": {
+      "num": 14,
+      "den": 14,
+      "value": 1.0,
+      "display": "14/14 (100.0%)"
+    },
+    "full_precision": {
+      "num": 46,
+      "den": 46,
+      "value": 1.0,
+      "display": "46/46 (100.0%)"
+    },
+    "full_recall": {
+      "num": 46,
+      "den": 46,
+      "value": 1.0,
+      "display": "46/46 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 38,
+      "den": 46,
+      "value": 0.8261,
+      "display": "38/46 (82.6%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 23,
+      "value": 0.0,
+      "display": "0/23 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 9,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 23,
+      "den": 23,
+      "value": 1.0,
+      "display": "23/23 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 23,
+      "den": 23,
+      "value": 1.0,
+      "display": "23/23 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 23,
+      "den": 23,
+      "value": 1.0,
+      "display": "23/23 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 7,
+      "den": 7,
+      "value": 1.0,
+      "display": "7/7 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 14,
+    "call_rate": {
+      "num": 14,
+      "den": 14,
+      "value": 1.0,
+      "display": "14/14 (100.0%)"
+    },
+    "model_succeeded_turns": 14,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 14,
+      "value": 0.0,
+      "display": "0/14 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 14,
+      "p50_ms": 3144.2,
+      "p95_ms": 7309.7,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2293.2,
+      "max_ms": 7309.7
+    },
+    "e2e_latency": {
+      "n": 14,
+      "p50_ms": 3185.2,
+      "p95_ms": 7331.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2315.0,
+      "max_ms": 7331.4
+    },
+    "first_result_latency": {
+      "n": 14,
+      "p50_ms": 3185.2,
+      "p95_ms": 7331.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2315.0,
+      "max_ms": 7331.4
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 3144.2,
+    "model_p95_ms": 7309.7,
+    "e2e_p50_ms": 3185.2,
+    "e2e_p95_ms": 7331.4,
+    "est_input_tokens": 3002,
+    "est_output_tokens": 860,
+    "api_prompt_tokens": 4377,
+    "api_completion_tokens": 1978,
+    "api_reasoning_tokens": 1256,
+    "failure_stages": {}
+  },
+  "mock_probes": null,
+  "failures": []
+}

@@ -17,14 +17,14 @@ import time
 from typing import Iterator
 
 from . import (indexer, intelligence, knowledge, knowledge_pack, model_settings,
-               privacy_gate, projects, prompt_guard, search, usage_ledger)
+               fact_checks, privacy_gate, projects, prompt_guard, search, usage_ledger)
 
 MAX_SUB_QUESTIONS = 4
 MAX_SEARCHES_PER_SUB = 2
 MAX_READS = 8
 READ_CHARS = 4000
 MAX_EVIDENCE_CHARS = 30_000
-MAX_MODEL_CALLS = 6
+MAX_MODEL_CALLS = 7
 # 推理型模型会把思维链也算进 max_tokens，低于这个值容易把 JSON 截断。
 MODEL_MAX_TOKENS = 4000
 DEFAULT_TIMEOUT = 120.0
@@ -34,6 +34,7 @@ MIN_HITS_PER_SUB = 3
 PLAN_SYSTEM = (
     "你是资料检索规划助手。把用户的问题拆成 2–4 个可以独立检索的子问题，"
     "每个子问题给 1–2 个适合全文检索的关键词短语（不要写整句、不要标点）。"
+    "如果原问题包含引号或书名号里的精确短语/专有名词，请优先保留作为检索词。"
     "如果用户的问题是在追问（含「那…呢」「这个」「它」等指代），"
     "先结合此前问答把指代补全，再拆成可以独立检索的子问题。"
     "问题本身简单、只需要查一个主题时，把 simple 设为 true 并只给一个子问题。\n"
@@ -81,6 +82,144 @@ NO_EVIDENCE_NOTE = "没有检索到可用的原文证据，以下为检索概况
 
 _CITE = re.compile(r"\[(\d{1,3})\]")
 _PAGE_MARK = "—— 第 {page} 页 ——"
+_QUOTED_PHRASE = re.compile(
+    r"[「『“\"〈]([^」』”\"〉]{2,40})[」』”\"〉]"
+)
+_GAP_HINT = re.compile(
+    r"(知识库中未找到|未找到.{0,12}(数据|内容|证据|答案|信息|记录|标注|段落|页码)|没有找到|无法确定|无法判断|无法统计|不能确定|未出现第二个)"
+)
+_EN_FOCUS_STOP = {
+    "what", "which", "where", "when", "were", "that", "this", "with", "from",
+    "into", "have", "does", "about", "many", "much", "how", "according", "part",
+    "including", "separate", "complete", "completed", "purchase", "purchased",
+    "annual", "overview", "their", "there", "these", "those", "between", "after",
+    "before", "during", "under", "through", "should", "would", "could",
+}
+
+
+def _extract_focus_terms(text: str) -> list[str]:
+    """从问题中提取用于定位长文档窗口的高信息量线索词（引号短语、英文实体词、关键中文词）。"""
+    terms: list[str] = []
+    seen: set[str] = set()
+
+    def _add(term: str) -> None:
+        clean = (term or "").strip()
+        key = clean.lower()
+        if len(clean) < 2 or key in seen:
+            return
+        seen.add(key)
+        terms.append(clean)
+
+    for match in _QUOTED_PHRASE.finditer(text or ""):
+        _add(match.group(1))
+    # 英文多词专名（如 Green Harvest Farm / InnovateTech Solutions）
+    for match in re.finditer(r"\b[A-Z][A-Za-z0-9\-]{2,}(?:\s+[A-Z][A-Za-z0-9\-]{2,}){1,3}\b", text or ""):
+        _add(match.group(0))
+    # 英文内容词（长度 >= 4 且非常见停用词）
+    for match in re.finditer(r"\b[A-Za-z][A-Za-z0-9\-]{3,}\b", text or ""):
+        word = match.group(0)
+        if word.lower() not in _EN_FOCUS_STOP:
+            _add(word)
+    # 中文特殊标注词（高亮/删除线/绿色字体等）
+    for kw in ("黄色高亮", "红色高亮", "灰色高亮", "高亮", "删除线", "下划线", "绿色字体", "紫色字体", "PDF 标注"):
+        if kw in (text or ""):
+            _add(kw)
+    return terms[:12]
+
+
+def _fallback_queries(question: str, tried: set[str]) -> list[str]:
+    """当计划检索词零命中时，从原问题提取引号短语与原句作为补充检索词。"""
+    extras: list[str] = []
+    for match in _QUOTED_PHRASE.finditer(question or ""):
+        phrase = match.group(1).strip()
+        if len(phrase) >= 2 and phrase not in tried and phrase not in extras:
+            extras.append(phrase)
+    cleaned = (question or "").strip()
+    if cleaned and cleaned not in tried and cleaned not in extras:
+        extras.append(cleaned)
+    return extras[:2]
+
+
+def _find_focus_offset(full: str, focus_terms: list[str],
+                       covered: list[tuple[int, int]] | None = None) -> int:
+    """在全文中查找未被 covered 覆盖且命中线索词最密集的位置，找不到返回 -1。"""
+    if not full or not focus_terms:
+        return -1
+    lowered = full.lower()
+    covered = covered or []
+
+    def _is_covered(pos: int) -> bool:
+        return any(s <= pos < e for s, e in covered)
+
+    # 优先匹配高权重线索词（引号短语 / 多词专名排在前面）
+    best_pos = -1
+    best_score = 0
+    for rank, term in enumerate(focus_terms):
+        needle = term.lower()
+        weight = 3 if rank < 4 else 1
+        start = 0
+        hits_checked = 0
+        while hits_checked < 8:
+            pos = lowered.find(needle, start)
+            if pos < 0:
+                break
+            start = pos + max(1, len(needle))
+            hits_checked += 1
+            if _is_covered(pos):
+                continue
+            # 统计该位置周边 1600 字符窗口内共命中多少线索词
+            lo = max(0, pos - 600)
+            hi = min(len(lowered), pos + 1000)
+            seg = lowered[lo:hi]
+            score = weight + sum(
+                (3 if idx < 4 else 1)
+                for idx, probe in enumerate(focus_terms)
+                if probe.lower() in seg
+            )
+            if score > best_score:
+                best_score = score
+                best_pos = pos
+    return best_pos
+
+
+def _next_uncovered_span(total_len: int, covered: list[tuple[int, int]],
+                         max_chars: int) -> int:
+    """找出文档尚未读取的最大空白区间起点，找不到返回 -1。"""
+    if total_len <= 0:
+        return -1
+    if not covered:
+        return 0
+    merged: list[list[int]] = []
+    for s, e in sorted(covered):
+        if merged and s <= merged[-1][1] + 100:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    gaps: list[tuple[int, int]] = []
+    cursor = 0
+    for s, e in merged:
+        if s - cursor >= 200:
+            gaps.append((cursor, s))
+        cursor = max(cursor, e)
+    if total_len - cursor >= 200:
+        gaps.append((cursor, total_len))
+    if not gaps:
+        return -1
+    # 优先读取最靠前的较大未读区间（更符合阅读顺序）
+    for gs, ge in gaps:
+        if ge - gs >= 400:
+            return gs
+    return gaps[0][0]
+
+
+def _needs_followup_read(sections: list[list[str]], gaps: list[str]) -> bool:
+    if gaps:
+        return True
+    if not sections:
+        return False
+    # 仅当总结论（首段）明确表示找不到/无法确定时触发补读，避免细节补充句误触发额外调用。
+    lead = sections[0][1] if len(sections[0]) >= 2 else ""
+    return bool(_GAP_HINT.search(lead))
 
 
 def _env_number(name: str, default: float, low: float, high: float) -> float:
@@ -291,8 +430,9 @@ def _overlaps(left: dict, right: dict) -> bool:
     return False
 
 
-def _window(full: str, item: dict, max_chars: int) -> str:
-    """按命中位置截取原文窗口：优先定位摘要，其次字符区间，最后按页。"""
+def _window_with_span(full: str, item: dict, max_chars: int,
+                      focus_terms: list[str] | None = None) -> tuple[str, int, int]:
+    """按命中位置截取原文窗口并返回 (窗口文本, start, end)；若初始窗口漏掉核心线索词则自动重定位。"""
     start = -1
     snippet = (item.get("snippet") or "").strip()
     if snippet:
@@ -310,9 +450,35 @@ def _window(full: str, item: dict, max_chars: int) -> str:
         else:
             start = 0
     end = min(len(full), start + max_chars)
+    # 对比初始窗口与全文最佳线索词位置的得分：若全文他处命中显著更多核心线索词（如引号短语/专名），自动重定位。
+    if focus_terms and len(full) > max_chars:
+        win_lower = full[start:end].lower()
+        cur_score = sum(
+            (3 if idx < 4 else 1)
+            for idx, probe in enumerate(focus_terms)
+            if probe.lower() in win_lower
+        )
+        better = _find_focus_offset(full, focus_terms)
+        if better >= 0 and not (start <= better < end):
+            b_start = max(0, better - 800)
+            b_end = min(len(full), b_start + max_chars)
+            b_lower = full[b_start:b_end].lower()
+            b_score = sum(
+                (3 if idx < 4 else 1)
+                for idx, probe in enumerate(focus_terms)
+                if probe.lower() in b_lower
+            )
+            if b_score >= cur_score + 2:
+                start, end = b_start, b_end
     head = "…" if start > 0 else ""
     tail = "…" if end < len(full) else ""
-    return head + full[start:end] + tail
+    return head + full[start:end] + tail, start, end
+
+
+def _window(full: str, item: dict, max_chars: int) -> str:
+    """按命中位置截取原文窗口：优先定位摘要，其次字符区间，最后按页。"""
+    text, _, _ = _window_with_span(full, item, max_chars)
+    return text
 
 
 def _pick(settings: dict, subs: list[dict], candidates: list[list[dict]],
@@ -322,8 +488,10 @@ def _pick(settings: dict, subs: list[dict], candidates: list[list[dict]],
           project_id: str | None = None,
           redacted: bool = False) -> list[list[dict]]:
     """让模型挑选要读的片段；失败或超出预算时按排名取前两个。"""
+    per_sub_cap = 3 if len(subs) <= 2 else 2
+
     def ranked(sub_index: int) -> list[dict]:
-        return candidates[sub_index][:2]
+        return candidates[sub_index][:per_sub_cap]
 
     if settings is None or not any(candidates):
         return [ranked(index) for index in range(len(subs))]
@@ -332,7 +500,7 @@ def _pick(settings: dict, subs: list[dict], candidates: list[list[dict]],
     lines: list[str] = []
     for index, items in enumerate(candidates):
         lines.append(f"子问题 {index + 1}：{subs[index]['question']}")
-        for offset, item in enumerate(items[:6]):
+        for offset, item in enumerate(items[:8]):
             summary = (item.get("snippet") or "").replace("\n", " ")[:160]
             lines.append(f"  下标 {offset}｜{item.get('name')}｜{summary}")
     wrapped, _ = prompt_guard.wrap_untrusted("\n".join(lines), label="candidates", token=nonce)
@@ -374,7 +542,7 @@ def _pick(settings: dict, subs: list[dict], candidates: list[list[dict]],
                 continue
             chosen[sub_index].append(item)
             read_total += 1
-            if len(chosen[sub_index]) >= 2:
+            if len(chosen[sub_index]) >= per_sub_cap:
                 break
     # 模型漏掉的子问题补上排名第一的片段，避免整段空着。
     for index, picked in enumerate(chosen):
@@ -475,40 +643,44 @@ def _compose(settings: dict, question: str, subs: list[dict],
             redacted_applied = True
 
     user = f"用户的问题：{effective_question}\n\n{_evidence_text(subs, windows, texts_override=texts_override)}"
-    try:
-        content = _call(
-            settings,
-            prompt_guard.harden_system_prompt(ANSWER_SYSTEM),
-            user,
-            budget,
-            max_tokens=max(MODEL_MAX_TOKENS, int(settings.get("max_tokens") or 0)),
-            conn=conn,
-            provider=provider,
-            project_id=project_id,
-            redacted=redacted_applied,
-        )
-    except Exception:
-        return None
-    if redacted_applied and mapping:
-        content = privacy_gate.restore_from_cloud(content, mapping, style=style)
-    payload = None
-    try:
-        payload = knowledge._parse_json(content)
-    except Exception:
+    # 先走结构化 JSON；若模型返回截断 JSON 或临时异常，在预算允许时以纯文本重试一次，避免轻易退化为模板。
+    for use_json in (True, False):
+        if not use_json and (budget.model_calls >= MAX_MODEL_CALLS or budget.expired()):
+            break
+        try:
+            content = _call(
+                settings,
+                prompt_guard.harden_system_prompt(ANSWER_SYSTEM),
+                user,
+                budget,
+                json_mode=use_json,
+                max_tokens=max(MODEL_MAX_TOKENS, int(settings.get("max_tokens") or 0)),
+                conn=conn,
+                provider=provider,
+                project_id=project_id,
+                redacted=redacted_applied,
+            )
+        except Exception:
+            continue
+        if redacted_applied and mapping:
+            content = privacy_gate.restore_from_cloud(content, mapping, style=style)
         payload = None
-    sections = _sections_of(payload) if payload else []
-    if not sections:
-        # 弱模型可能直接输出纯文本，或返回空数组；纯文本按小标题拆段。
-        text = (content or "").strip()
-        if text and not text.startswith("{"):
-            sections = _split_plain(text)
-    if not sections:
-        return None
-    gaps = [str(value).strip() for value in ((payload or {}).get("gaps") or [])
-            if str(value).strip()]
-    conflicts = [str(value).strip() for value in ((payload or {}).get("conflicts") or [])
-                 if str(value).strip()]
-    return sections, gaps, conflicts, redacted_applied
+        try:
+            payload = knowledge._parse_json(content)
+        except Exception:
+            payload = None
+        sections = _sections_of(payload) if payload else []
+        if not sections:
+            text = (content or "").strip()
+            if text and not text.startswith("{"):
+                sections = _split_plain(text)
+        if sections:
+            gaps = [str(value).strip() for value in ((payload or {}).get("gaps") or [])
+                    if str(value).strip()]
+            conflicts = [str(value).strip() for value in ((payload or {}).get("conflicts") or [])
+                         if str(value).strip()]
+            return sections, gaps, conflicts, redacted_applied
+    return None
 
 
 def _fallback(subs: list[dict], windows: list[dict],
@@ -570,7 +742,8 @@ def run(conn: sqlite3.Connection, question: str, *,
         project_id: str | None = None,
         scope: str | None = None,
         redact_cloud: bool | None = None,
-        history: list[dict] | None = None) -> Iterator[dict]:
+        history: list[dict] | None = None,
+        audit_windows: list[dict] | None = None) -> Iterator[dict]:
     """逐步产出事件：plan → step/step_done → answer → done；出错时产出 error。"""
     limits = _limits()
     budget = _Budget(limits)
@@ -631,23 +804,15 @@ def run(conn: sqlite3.Connection, question: str, *,
                "provider": provider,
                "privacy_blocked": privacy_blocked}
 
-        # 分路检索：每个子问题独立检索，命中不足时用第二个检索词补一次。
+        # 分路检索：每个子问题独立检索，命中不足时用第二个检索词补一次；零命中时补查引号短语与原问题。
         candidates: list[list[dict]] = []
         for index, sub in enumerate(subs):
             items: list[dict] = []
             keys: set[tuple] = set()
-            for query in sub["queries"][:MAX_SEARCHES_PER_SUB]:
-                if budget.expired():
-                    break
-                budget.steps += 1
-                step_id = budget.steps
-                yield {"type": "step", "id": step_id, "tool": "search",
-                       "label": f"检索「{query}」", "sub": index + 1}
-                started = _now()
-                try:
-                    found = _search(conn, query, filters)
-                except Exception:
-                    found = []
+            tried_queries: set[str] = set()
+            planned_queries = list(sub["queries"][:MAX_SEARCHES_PER_SUB])
+
+            def _ingest_found(found: list[dict]) -> None:
                 for item in found:
                     # 展开同篇长文档的高分辅助片段，避免跨页答案被首页代表片段挤掉
                     expanded = [item]
@@ -669,12 +834,49 @@ def run(conn: sqlite3.Connection, question: str, *,
                             continue
                         keys.add(key)
                         items.append(candidate)
+
+            for query in planned_queries:
+                if budget.expired():
+                    break
+                tried_queries.add(query)
+                budget.steps += 1
+                step_id = budget.steps
+                yield {"type": "step", "id": step_id, "tool": "search",
+                       "label": f"检索「{query}」", "sub": index + 1}
+                started = _now()
+                try:
+                    found = _search(conn, query, filters)
+                except Exception:
+                    found = []
+                _ingest_found(found)
                 yield {"type": "step_done", "id": step_id,
                        "summary": f"命中 {len(found)} 段",
                        "ms": round((_now() - started) * 1000),
                        "count": len(found)}
                 if len(items) >= MIN_HITS_PER_SUB:
                     break
+
+            if not items and not budget.expired():
+                for fb_query in _fallback_queries(search_text, tried_queries):
+                    if budget.expired():
+                        break
+                    tried_queries.add(fb_query)
+                    budget.steps += 1
+                    step_id = budget.steps
+                    yield {"type": "step", "id": step_id, "tool": "search",
+                           "label": f"补充检索「{fb_query[:40]}」", "sub": index + 1}
+                    started = _now()
+                    try:
+                        found = _search(conn, fb_query, filters)
+                    except Exception:
+                        found = []
+                    _ingest_found(found)
+                    yield {"type": "step_done", "id": step_id,
+                           "summary": f"命中 {len(found)} 段",
+                           "ms": round((_now() - started) * 1000),
+                           "count": len(found)}
+                    if items:
+                        break
             candidates.append(items)
 
         # 二次资产级隐私复核：即便未指定 project_id，命中资产归属 local_only 项目也禁止外发云端。
@@ -705,9 +907,13 @@ def run(conn: sqlite3.Connection, question: str, *,
         except Exception:
             picks = [items[:2] for items in candidates]
 
+        focus_terms = _extract_focus_terms(search_text)
+        doc_cache: dict[str, dict] = {}
+        covered_spans: dict[str, list[tuple[int, int]]] = {}
         windows: list[dict] = []
         injection_signals: list[str] = []
         for index, picked in enumerate(picks):
+            sub_focus = _extract_focus_terms(subs[index]["question"]) or focus_terms
             for item in picked:
                 if len(windows) >= limits["reads"] or budget.chars >= limits["chars"]:
                     break
@@ -719,8 +925,14 @@ def run(conn: sqlite3.Connection, question: str, *,
                        "label": f"读取「{item.get('name') or '文件'}」", "sub": index + 1}
                 started = _now()
                 try:
-                    document = indexer.location_text(conn, item["location_id"])
-                    window_text = _window(document["text"], item, READ_CHARS)
+                    loc_id = item["location_id"]
+                    document = doc_cache.get(loc_id)
+                    if document is None:
+                        document = indexer.location_text(conn, loc_id)
+                        doc_cache[loc_id] = document
+                    window_text, w_start, w_end = _window_with_span(
+                        document["text"], item, READ_CHARS, focus_terms=sub_focus,
+                    )
                 except Exception as exc:
                     yield {"type": "step_done", "id": step_id,
                            "summary": f"读取失败：{exc}",
@@ -731,6 +943,7 @@ def run(conn: sqlite3.Connection, question: str, *,
                     injection_signals.extend(signals)
                 budget.reads += 1
                 budget.chars += len(window_text)
+                covered_spans.setdefault(item["location_id"], []).append((w_start, w_end))
                 windows.append({
                     "n": len(windows) + 1,
                     "sub": index + 1,
@@ -740,7 +953,7 @@ def run(conn: sqlite3.Connection, question: str, *,
                     "rel_path": item.get("rel_path"),
                     "ext": item.get("ext"),
                     "page": item.get("page"),
-                    "range": item.get("range"),
+                    "range": {"kind": "text", "startOffset": w_start, "endOffset": w_end},
                     "snippet": item.get("snippet"),
                     "text": window_text,
                 })
@@ -761,6 +974,157 @@ def run(conn: sqlite3.Connection, question: str, *,
                 )
             except Exception:
                 composed = None
+
+        # 缺口驱动二次补读（最多 1 轮）：若首次综合存在缺口/未找到且仍有预算，
+        # 优先在已命中目标文档的未读区间按线索词/剩余章节补读，再重新综合一次。
+        if (
+            composed is not None
+            and settings is not None
+            and _needs_followup_read(composed[0], composed[1])
+            and len(windows) < limits["reads"]
+            and budget.chars < limits["chars"]
+            and budget.model_calls < MAX_MODEL_CALLS
+            and not budget.expired()
+        ):
+            extra_added = 0
+            max_followup_reads = min(3, limits["reads"] - len(windows))
+            # 1) 在已命中的前 2 篇文档内补读含线索词的未读区间或剩余正文
+            seen_locs: list[dict] = []
+            seen_loc_ids: set[str] = set()
+            for w in windows:
+                lid = w.get("location_id")
+                if lid and lid not in seen_loc_ids:
+                    seen_loc_ids.add(lid)
+                    seen_locs.append(w)
+            for base_w in seen_locs[:2]:
+                if extra_added >= max_followup_reads or budget.chars >= limits["chars"]:
+                    break
+                lid = base_w["location_id"]
+                doc = doc_cache.get(lid)
+                if not doc:
+                    continue
+                full_text = doc.get("text") or ""
+                if len(full_text) <= READ_CHARS:
+                    continue
+                # 允许对单篇长文档最多补读 2 个未覆盖窗口
+                for _ in range(2):
+                    if extra_added >= max_followup_reads or budget.chars >= limits["chars"]:
+                        break
+                    spans = covered_spans.get(lid, [])
+                    offset = _find_focus_offset(full_text, focus_terms, covered=spans)
+                    if offset >= 0:
+                        w_start = max(0, offset - 800)
+                    elif len(full_text) <= 25_000:
+                        w_start = _next_uncovered_span(len(full_text), spans, READ_CHARS)
+                    else:
+                        w_start = -1
+                    if w_start < 0:
+                        break
+                    w_end = min(len(full_text), w_start + READ_CHARS)
+                    # 若几乎完全已被覆盖则停止
+                    if any(s <= w_start and w_end <= e for s, e in spans):
+                        break
+                    head = "…" if w_start > 0 else ""
+                    tail = "…" if w_end < len(full_text) else ""
+                    window_text = head + full_text[w_start:w_end] + tail
+                    budget.steps += 1
+                    step_id = budget.steps
+                    yield {"type": "step", "id": step_id, "tool": "read",
+                           "label": f"补读「{base_w.get('name') or '文件'}」其余片段", "sub": base_w["sub"]}
+                    started = _now()
+                    signals = prompt_guard.detect_injection_signals(window_text)
+                    if signals:
+                        injection_signals.extend(signals)
+                    budget.reads += 1
+                    budget.chars += len(window_text)
+                    covered_spans.setdefault(lid, []).append((w_start, w_end))
+                    windows.append({
+                        "n": len(windows) + 1,
+                        "sub": base_w["sub"],
+                        "location_id": lid,
+                        "asset_id": base_w.get("asset_id"),
+                        "name": base_w.get("name"),
+                        "rel_path": base_w.get("rel_path"),
+                        "ext": base_w.get("ext"),
+                        "page": None,
+                        "range": {"kind": "text", "startOffset": w_start, "endOffset": w_end},
+                        "snippet": window_text[:140],
+                        "text": window_text,
+                    })
+                    extra_added += 1
+                    yield {"type": "step_done", "id": step_id,
+                           "summary": f"{len(window_text)} 字",
+                           "ms": round((_now() - started) * 1000), "count": 1}
+
+            # 2) 若仍有补读额度，尝试补读未读的次优候选片段
+            if extra_added < max_followup_reads and budget.chars < limits["chars"]:
+                for sub_idx, group in enumerate(candidates):
+                    for item in group:
+                        if extra_added >= max_followup_reads or budget.chars >= limits["chars"]:
+                            break
+                        if any(_overlaps(item, w) for w in windows):
+                            continue
+                        lid = item.get("location_id")
+                        if not lid:
+                            continue
+                        budget.steps += 1
+                        step_id = budget.steps
+                        yield {"type": "step", "id": step_id, "tool": "read",
+                               "label": f"补读候选「{item.get('name') or '文件'}」", "sub": sub_idx + 1}
+                        started = _now()
+                        try:
+                            doc = doc_cache.get(lid)
+                            if doc is None:
+                                doc = indexer.location_text(conn, lid)
+                                doc_cache[lid] = doc
+                            window_text, w_start, w_end = _window_with_span(
+                                doc["text"], item, READ_CHARS, focus_terms=focus_terms,
+                            )
+                        except Exception as exc:
+                            yield {"type": "step_done", "id": step_id,
+                                   "summary": f"读取失败：{exc}",
+                                   "ms": round((_now() - started) * 1000), "count": 0}
+                            continue
+                        if any(s <= w_start and w_end <= e for s, e in covered_spans.get(lid, [])):
+                            yield {"type": "step_done", "id": step_id,
+                                   "summary": "已覆盖跳过",
+                                   "ms": round((_now() - started) * 1000), "count": 0}
+                            continue
+                        signals = prompt_guard.detect_injection_signals(window_text)
+                        if signals:
+                            injection_signals.extend(signals)
+                        budget.reads += 1
+                        budget.chars += len(window_text)
+                        covered_spans.setdefault(lid, []).append((w_start, w_end))
+                        windows.append({
+                            "n": len(windows) + 1,
+                            "sub": sub_idx + 1,
+                            "location_id": lid,
+                            "asset_id": item.get("asset_id"),
+                            "name": item.get("name"),
+                            "rel_path": item.get("rel_path"),
+                            "ext": item.get("ext"),
+                            "page": item.get("page"),
+                            "range": {"kind": "text", "startOffset": w_start, "endOffset": w_end},
+                            "snippet": item.get("snippet"),
+                            "text": window_text,
+                        })
+                        extra_added += 1
+                        yield {"type": "step_done", "id": step_id,
+                               "summary": f"{len(window_text)} 字",
+                               "ms": round((_now() - started) * 1000), "count": 1}
+
+            if extra_added > 0 and budget.model_calls < MAX_MODEL_CALLS and not budget.expired():
+                try:
+                    second = _compose(
+                        settings, text, subs, windows, budget,
+                        conn=conn, provider=provider, project_id=project_id,
+                        redact_cloud=use_redaction,
+                    )
+                    if second is not None:
+                        composed = second
+                except Exception:
+                    pass
         if composed:
             sections, gaps, conflicts, redacted_applied = composed
             if not gaps:
@@ -786,6 +1150,10 @@ def run(conn: sqlite3.Connection, question: str, *,
                     pass
             sections, gaps, conflicts = _fallback(subs, windows, pack)
 
+        # Evaluation-only opt-in. Full original text never enters the public event stream.
+        if audit_windows is not None:
+            audit_windows.extend(dict(w) for w in windows)
+        checks = fact_checks.check_citations(sections, windows) if mode == "model" else []
         sections, order = _validate(sections, len(windows))
         by_number = {window["n"]: window for window in windows}
         citations = []
@@ -832,7 +1200,7 @@ def run(conn: sqlite3.Connection, question: str, *,
         } for window in windows]
 
         yield {"type": "answer", "mode": mode, "note": note, "answer": sections,
-               "citations": citations, "evidence": evidence,
+               "citations": citations, "evidence": evidence, "verification_warnings": checks,
                "gaps": gaps, "conflicts": conflicts, "files": files,
                "privacy_blocked": privacy_blocked,
                "redacted": redacted_applied,

@@ -78,12 +78,57 @@ CREATE INDEX IF NOT EXISTS idx_cog_usage_day
     ON cognitive_usage_ledger(created_at, project_id);
 """
 
+_MIGRATION_0010_SQL = """
+CREATE TABLE IF NOT EXISTS task_contexts (
+    task_id          TEXT PRIMARY KEY,
+    project_id       TEXT,
+    source_id        TEXT,
+    goal             TEXT NOT NULL,
+    hard_constraints JSONB NOT NULL DEFAULT '[]'::jsonb,
+    max_chars        INTEGER NOT NULL,
+    mcp_enabled      BOOLEAN NOT NULL DEFAULT FALSE,
+    revision         INTEGER NOT NULL DEFAULT 1,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_contexts_scope
+    ON task_contexts(source_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS task_decisions (
+    decision_id      TEXT PRIMARY KEY,
+    task_id          TEXT NOT NULL REFERENCES task_contexts(task_id) ON DELETE CASCADE,
+    task_revision    INTEGER NOT NULL,
+    goal             TEXT NOT NULL,
+    decision         TEXT NOT NULL,
+    rationale        TEXT NOT NULL,
+    next_step        TEXT NOT NULL,
+    evidence_refs    JSONB NOT NULL,
+    created_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_decisions_task
+    ON task_decisions(task_id, created_at DESC);
+"""
+
+
+_MIGRATION_0011_SQL = """
+CREATE TABLE IF NOT EXISTS smart_search_sessions (
+    session_id TEXT PRIMARY KEY,
+    source_id TEXT,
+    turns JSONB NOT NULL DEFAULT '[]'::jsonb,
+    revision INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_smart_recent ON smart_search_sessions(updated_at DESC);
+"""
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         version=9,
         name="0009_v0_8_1_foundation",
         sql=_MIGRATION_0009_SQL,
     ),
+    Migration(version=10, name="0010_saved_tasks", sql=_MIGRATION_0010_SQL),
+    Migration(version=11, name="0011_smart_search", sql=_MIGRATION_0011_SQL),
 )
 
 

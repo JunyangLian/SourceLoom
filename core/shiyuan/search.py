@@ -143,7 +143,7 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
         chunk_ids = [hit.chunk_id for hit in found]
         owners = sections.sections_for_chunks(conn, chunk_ids)
         contexts = sections.contexts_for(conn, chunk_ids)
-    max_extra_passages = 2
+    max_extra_passages = 3
     for hit in found:
         if hit.location_id in hits:
             existing = hits[hit.location_id]
@@ -193,6 +193,7 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
             "variants": hit.variants,
             "maximal": hit.maximal,
             "maximal_weight": hit.maximal_weight,
+            "idf_score": hit.idf_score,
             "phrase_hits": hit.phrase_hits,
             "char_start": hit.char_start,
             "char_end": hit.char_end,
@@ -562,6 +563,14 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
         ):
             for rank, (location_id, _) in enumerate(entries, start=1):
                 rrf_rank.setdefault(location_id, {})[channel] = rank
+    # 统计路径中文件名命中的共享频次：若 ≥8 份文件因共享公司/项目前缀命中文件名，
+    # 说明文件名命中缺乏唯一区分度，需适度降权，避免压过正文命中稀有关键词的真正目标文件。
+    shared_name_hits = sum(
+        1 for pm in path_index.values()
+        if pm.name_matched and pm.specific and pm.name_strength >= 3
+    )
+    name_bonus_scale = 0.25 if shared_name_hits >= 8 else 1.0
+
     scoring_started = profiling.now()
     scored = []
     for location_id, row in name_rows.items():
@@ -581,7 +590,7 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
             # 文件名命中主题词时补分，避免长文档靠正文 gram 数量压过真正的主角文件。
             # 只命中 2 字 gram（如「染色」之于「染色体」）不算，否则染色体论文会抢走
             # 「性染色体」的查询；命中的概念越多，越像“就是这份文件”。
-            score += 200 + 80 * min(int(path_match.concepts), 4)
+            score += int((200 + 80 * min(int(path_match.concepts), 4)) * name_bonus_scale)
         if (not _CODE_QUERY.search(text)
                 and (row["ext"] or "").lower() in CODE_EXTS):
             # 用户没在找代码时，脚本/源码不应压过同名的数据或文档。
@@ -621,6 +630,10 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
                 # 覆盖率奖励“问题里的概念被答全了”，而不是某个词重复很多次。
                 coverage = float(content.get("coverage") or 0.0)
                 score += int(COVERAGE_WEIGHT * coverage ** 1.5)
+                # 稀有实词 IDF 加分：压低跨目录共享的公司/项目前缀词，突出唯一区分词。
+                idf_val = float(content.get("idf_score") or 0.0)
+                if idf_val > 0:
+                    score += int(min(idf_val, 14.0) * 28)
                 if use_sections:
                     # 章节标题命中主题时，整节内容比零散片段更可信（Task 16）。
                     title_hits = int(content.get("section_title_hits") or 0)

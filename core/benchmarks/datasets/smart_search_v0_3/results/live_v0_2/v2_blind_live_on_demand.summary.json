@@ -1,0 +1,275 @@
+{
+  "generated_at": "2026-12-15 14:11:29",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "live",
+  "mode_note": null,
+  "routing": "on_demand",
+  "thinking": "default",
+  "split": "blind",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 16,
+  "overall": {
+    "turns": 18,
+    "query_turns": 17,
+    "condition_turn_acc": {
+      "num": 17,
+      "den": 18,
+      "value": 0.9444,
+      "display": "17/18 (94.4%)"
+    },
+    "full_precision": {
+      "num": 14,
+      "den": 14,
+      "value": 1.0,
+      "display": "14/14 (100.0%)"
+    },
+    "full_recall": {
+      "num": 14,
+      "den": 15,
+      "value": 0.9333,
+      "display": "14/15 (93.3%)"
+    },
+    "top5_coverage": {
+      "num": 15,
+      "den": 15,
+      "value": 1.0,
+      "display": "15/15 (100.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 4,
+      "value": 0.0,
+      "display": "0/4 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 31,
+      "value": 0.0,
+      "display": "0/31 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 20,
+    "forbidden_related_count": 2,
+    "evidence_acc": {
+      "num": 24,
+      "den": 26,
+      "value": 0.9231,
+      "display": "24/26 (92.3%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 24,
+      "den": 26,
+      "value": 0.9231,
+      "display": "24/26 (92.3%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 25,
+      "den": 26,
+      "value": 0.9615,
+      "display": "25/26 (96.2%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 6,
+    "call_rate": {
+      "num": 6,
+      "den": 18,
+      "value": 0.3333,
+      "display": "6/18 (33.3%)"
+    },
+    "model_succeeded_turns": 4,
+    "fallback_turns": 2,
+    "fallback_rate": {
+      "num": 2,
+      "den": 6,
+      "value": 0.3333,
+      "display": "2/6 (33.3%)"
+    },
+    "fallback_reasons": {
+      "模型调用失败，已用本地解析": 2
+    },
+    "model_latency": {
+      "n": 6,
+      "p50_ms": 6278.4,
+      "p95_ms": 13827.6,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 3942.8,
+      "max_ms": 13827.6
+    },
+    "e2e_latency": {
+      "n": 18,
+      "p50_ms": 8.7,
+      "p95_ms": 13885.7,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.7,
+      "max_ms": 13885.7
+    },
+    "first_result_latency": {
+      "n": 18,
+      "p50_ms": 8.7,
+      "p95_ms": 13885.7,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.7,
+      "max_ms": 13885.7
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 6278.4,
+    "model_p95_ms": 13827.6,
+    "e2e_p50_ms": 8.7,
+    "e2e_p95_ms": 13885.7,
+    "est_input_tokens": 2036,
+    "est_output_tokens": 307,
+    "api_prompt_tokens": 1945,
+    "api_completion_tokens": 1301,
+    "api_reasoning_tokens": 1035,
+    "failure_stages": {
+      "validation_fallback": 1
+    }
+  },
+  "model_only_turns": {
+    "turns": 4,
+    "query_turns": 4,
+    "condition_turn_acc": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "full_precision": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "full_recall": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 7,
+      "value": 0.0,
+      "display": "0/7 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 5,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 9,
+      "den": 9,
+      "value": 1.0,
+      "display": "9/9 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 9,
+      "den": 9,
+      "value": 1.0,
+      "display": "9/9 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 9,
+      "den": 9,
+      "value": 1.0,
+      "display": "9/9 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 4,
+    "call_rate": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "model_succeeded_turns": 4,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 4,
+      "value": 0.0,
+      "display": "0/4 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 4,
+      "p50_ms": 5506.8,
+      "p95_ms": 6282.7,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 3942.8,
+      "max_ms": 6282.7
+    },
+    "e2e_latency": {
+      "n": 4,
+      "p50_ms": 5529.9,
+      "p95_ms": 6309.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 3957.4,
+      "max_ms": 6309.1
+    },
+    "first_result_latency": {
+      "n": 4,
+      "p50_ms": 5529.9,
+      "p95_ms": 6309.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 3957.4,
+      "max_ms": 6309.1
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 5506.8,
+    "model_p95_ms": 6282.7,
+    "e2e_p50_ms": 5529.9,
+    "e2e_p95_ms": 6309.1,
+    "est_input_tokens": 1343,
+    "est_output_tokens": 307,
+    "api_prompt_tokens": 1945,
+    "api_completion_tokens": 1301,
+    "api_reasoning_tokens": 1035,
+    "failure_stages": {}
+  },
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "B02_north_west_eval_report",
+      "turn": 0,
+      "category": "office_identity",
+      "text": "找对比华北和西南供应商报价的评估报告",
+      "earliest_failure": "validation_fallback",
+      "interpretation": "模型调用失败，已用本地解析",
+      "validation_code": "timeout",
+      "validation_detail": "KnowledgeError:timeout",
+      "cond_diffs": [
+        "missing=[('term', '', ('华北',)), ('term', '', ('西南',)), ('term', '', ('供应商报价',))]",
+        "extra=[('term', '', ('对比华北',)), ('term', '', ('西南供应商报价',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "contracts/north_west_pre_eval_report.docx"
+      ],
+      "actual_full": []
+    }
+  ]
+}

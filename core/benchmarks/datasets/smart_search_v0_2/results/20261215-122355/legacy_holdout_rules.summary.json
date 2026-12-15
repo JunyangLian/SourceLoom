@@ -1,0 +1,174 @@
+{
+  "generated_at": "2026-12-15 12:24:17",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_1",
+  "mode": "rules",
+  "mode_note": null,
+  "routing": "rules",
+  "thinking": "default",
+  "split": "holdout",
+  "model": "local-rules",
+  "cases_count": 12,
+  "overall": {
+    "turns": 16,
+    "query_turns": 14,
+    "condition_turn_acc": {
+      "num": 14,
+      "den": 16,
+      "value": 0.875,
+      "display": "14/16 (87.5%)"
+    },
+    "full_precision": {
+      "num": 44,
+      "den": 44,
+      "value": 1.0,
+      "display": "44/44 (100.0%)"
+    },
+    "full_recall": {
+      "num": 44,
+      "den": 46,
+      "value": 0.9565,
+      "display": "44/46 (95.7%)"
+    },
+    "top5_coverage": {
+      "num": 42,
+      "den": 46,
+      "value": 0.913,
+      "display": "42/46 (91.3%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 2,
+      "value": 0.0,
+      "display": "0/2 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 19,
+      "value": 0.0,
+      "display": "0/19 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 2,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 15,
+      "den": 20,
+      "value": 0.75,
+      "display": "15/20 (75.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 15,
+      "den": 20,
+      "value": 0.75,
+      "display": "15/20 (75.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 15,
+      "den": 15,
+      "value": 1.0,
+      "display": "15/15 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 0,
+    "call_rate": {
+      "num": 0,
+      "den": 16,
+      "value": 0.0,
+      "display": "0/16 (0.0%)"
+    },
+    "model_succeeded_turns": 0,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": null,
+      "max_ms": null
+    },
+    "e2e_latency": {
+      "n": 16,
+      "p50_ms": 6.5,
+      "p95_ms": 16.9,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.8,
+      "max_ms": 16.9
+    },
+    "first_result_latency": {
+      "n": 16,
+      "p50_ms": 6.5,
+      "p95_ms": 16.9,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 4.8,
+      "max_ms": 16.9
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": null,
+    "model_p95_ms": null,
+    "e2e_p50_ms": 6.5,
+    "e2e_p95_ms": 16.9,
+    "est_input_tokens": 0,
+    "est_output_tokens": 0,
+    "api_prompt_tokens": 0,
+    "api_completion_tokens": 0,
+    "api_reasoning_tokens": 0,
+    "failure_stages": {
+      "local_parse": 2
+    }
+  },
+  "model_only_turns": null,
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "C19_colloquial_supplier_contract",
+      "turn": 0,
+      "category": "colloquial_and_bilingual",
+      "text": "找那份对比华东和华南供应商报价并含验收标准的正式采购合同",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('华东',)), ('term', '', ('华南',)), ('term', '', ('供应商报价',)), ('term', '', ('验收标准',)), ('term', '', ('采购合同',))]",
+        "extra=[('term', '', ('对比华东',)), ('term', '', ('华南供应商报价并含验收标准',)), ('term', '', ('正式采购合同',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "contracts/supplier_eval_east_south.docx"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "C20_colloquial_fe_productivity",
+      "turn": 0,
+      "category": "colloquial_and_bilingual",
+      "text": "帮我找评估数字化转型对企业生产率影响的固定效应中文研究",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('数字化转型',)), ('term', '', ('企业生产率',)), ('method', '', ('固定效应',))]",
+        "extra=[('term', '', ('评估数字化转型对企业生产率影响的固定效应 研究',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/digital_productivity_fe_2024.md"
+      ],
+      "actual_full": []
+    }
+  ]
+}

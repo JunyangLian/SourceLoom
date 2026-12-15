@@ -14,8 +14,10 @@ import json
 import math
 import os
 import sqlite3
+import ssl
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -79,17 +81,59 @@ def generated_enabled(settings: dict) -> bool:
 
 # ---------------------------------------------------------------- 模型调用
 
+_DIRECT_HOSTS: set[str] = set()
+
+
+def _is_proxy_tls_or_tunnel_error(exc: urllib.error.URLError) -> bool:
+    """判断是否可能是本地系统代理（如 Clash）拦截直连国内接口引起的 TLS/隧道异常（超时不重试）。"""
+    reason = getattr(exc, "reason", None)
+    text = str(reason or exc).lower()
+    if isinstance(reason, TimeoutError) or "timed out" in text:
+        return False
+    if isinstance(reason, (ssl.SSLError, ConnectionResetError, ConnectionAbortedError, OSError)):
+        return True
+    return any(
+        token in text
+        for token in ("eof occurred", "ssl", "proxy", "tunnel", "connection reset", "unexpected_eof")
+    )
+
+
+def _open_direct(request: urllib.request.Request, timeout: float) -> str:
+    direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with direct_opener.open(request, timeout=timeout) as response:
+        return response.read().decode("utf-8")
+
+
 def _post_json(url: str, payload: dict, headers: dict, timeout: float) -> dict:
     request = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"), method="POST",
         headers={"Content-Type": "application/json", **headers})
+    host = urllib.parse.urlparse(url).netloc.lower()
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read().decode("utf-8")
+        if host and host in _DIRECT_HOSTS:
+            body = _open_direct(request, timeout)
+        else:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
         raise KnowledgeError(f"生成接口返回 {exc.code}：{detail}") from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
+    except urllib.error.URLError as exc:
+        # Windows 开启本地代理时，urllib 请求国内云模型 HTTPS 接口常触发 SSLEOFError；
+        # 检测到存在系统/环境代理时自动绕过代理直连重试一次，成功后记住该主机避免重复等待。
+        if host not in _DIRECT_HOSTS and urllib.request.getproxies() and _is_proxy_tls_or_tunnel_error(exc):
+            try:
+                body = _open_direct(request, timeout)
+                if host:
+                    _DIRECT_HOSTS.add(host)
+            except urllib.error.HTTPError as direct_exc:
+                detail = direct_exc.read().decode("utf-8", errors="replace")[:300]
+                raise KnowledgeError(f"生成接口返回 {direct_exc.code}：{detail}") from direct_exc
+            except (urllib.error.URLError, TimeoutError, OSError) as direct_exc:
+                raise KnowledgeError(f"无法连接生成接口：{direct_exc}") from direct_exc
+        else:
+            raise KnowledgeError(f"无法连接生成接口：{exc}") from exc
+    except (TimeoutError, OSError) as exc:
         raise KnowledgeError(f"无法连接生成接口：{exc}") from exc
     try:
         return json.loads(body)

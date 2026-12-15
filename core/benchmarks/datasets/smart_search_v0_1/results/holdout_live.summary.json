@@ -1,0 +1,181 @@
+{
+  "generated_at": "2026-12-15 00:15:44",
+  "mode": "live",
+  "split": "holdout",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 12,
+  "overall": {
+    "turns": 16,
+    "condition_turn_acc": {
+      "num": 13,
+      "den": 16,
+      "value": 0.8125,
+      "display": "13/16 (81.2%)"
+    },
+    "full_precision": {
+      "num": 44,
+      "den": 44,
+      "value": 1.0,
+      "display": "44/44 (100.0%)"
+    },
+    "full_recall": {
+      "num": 44,
+      "den": 46,
+      "value": 0.9565,
+      "display": "44/46 (95.7%)"
+    },
+    "top5_coverage": {
+      "num": 43,
+      "den": 46,
+      "value": 0.9348,
+      "display": "43/46 (93.5%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 2,
+      "value": 0.0,
+      "display": "0/2 (0.0%)"
+    },
+    "evidence_acc": {
+      "num": 15,
+      "den": 20,
+      "value": 0.75,
+      "display": "15/20 (75.0%)"
+    },
+    "ranking_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 12,
+    "model_succeeded_turns": 11,
+    "fallback_turns": 1,
+    "fallback_reasons": {
+      "模型返回的条件未通过校验，已用本地解析": 1
+    },
+    "model_p50_ms": 4581.5,
+    "model_p95_ms": 7132.6,
+    "e2e_p50_ms": 3701.8,
+    "e2e_p95_ms": 7144.6,
+    "est_input_tokens": 2620,
+    "est_output_tokens": 771,
+    "api_prompt_tokens": 3787,
+    "api_completion_tokens": 2198,
+    "failure_stages": {
+      "model_parse": 2,
+      "validation_fallback": 1
+    }
+  },
+  "model_only_turns": {
+    "turns": 11,
+    "condition_turn_acc": {
+      "num": 9,
+      "den": 11,
+      "value": 0.8182,
+      "display": "9/11 (81.8%)"
+    },
+    "full_precision": {
+      "num": 27,
+      "den": 27,
+      "value": 1.0,
+      "display": "27/27 (100.0%)"
+    },
+    "full_recall": {
+      "num": 27,
+      "den": 28,
+      "value": 0.9643,
+      "display": "27/28 (96.4%)"
+    },
+    "top5_coverage": {
+      "num": 26,
+      "den": 28,
+      "value": 0.9286,
+      "display": "26/28 (92.9%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 2,
+      "value": 0.0,
+      "display": "0/2 (0.0%)"
+    },
+    "evidence_acc": {
+      "num": 15,
+      "den": 17,
+      "value": 0.8824,
+      "display": "15/17 (88.2%)"
+    },
+    "ranking_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 11,
+    "model_succeeded_turns": 11,
+    "fallback_turns": 0,
+    "fallback_reasons": {},
+    "model_p50_ms": 4581.5,
+    "model_p95_ms": 7132.6,
+    "e2e_p50_ms": 4593.6,
+    "e2e_p95_ms": 7144.6,
+    "est_input_tokens": 2415,
+    "est_output_tokens": 684,
+    "api_prompt_tokens": 3486,
+    "api_completion_tokens": 1826,
+    "failure_stages": {
+      "model_parse": 2
+    }
+  },
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "C19_colloquial_supplier_contract",
+      "turn": 0,
+      "category": "colloquial_and_bilingual",
+      "text": "找那份对比华东和华南供应商报价并含验收标准的正式采购合同",
+      "earliest_failure": "model_parse",
+      "interpretation": "模型解析",
+      "cond_diffs": [
+        "missing=[('term', '', ('华南',)), ('term', '', ('供应商报价',)), ('term', '', ('采购合同',))]",
+        "extra=[('term', '', ('华南供应商报价',)), ('term', '', ('正式采购合同',))]"
+      ],
+      "expected_full": [
+        "contracts/supplier_eval_east_south.docx"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "C20_colloquial_fe_productivity",
+      "turn": 0,
+      "category": "colloquial_and_bilingual",
+      "text": "帮我找评估数字化转型对企业生产率影响的固定效应中文研究",
+      "earliest_failure": "validation_fallback",
+      "interpretation": "模型返回的条件未通过校验，已用本地解析",
+      "cond_diffs": [
+        "missing=[('term', '', ('数字化转型',)), ('term', '', ('企业生产率',)), ('method', '', ('固定效应',))]",
+        "extra=[('term', '', ('评估数字化转型对企业生产率影响的固定效应 研究',))]"
+      ],
+      "expected_full": [
+        "papers/digital_productivity_fe_2024.md"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "C30_absent_blockchain_audit_no_full",
+      "turn": 0,
+      "category": "no_full_match",
+      "text": "找采用随机森林并且包含区块链审计的财务报告",
+      "earliest_failure": "model_parse",
+      "interpretation": "模型解析",
+      "cond_diffs": [
+        "missing=[('term', '', ('区块链审计',))]",
+        "extra=[('method', '', ('区块链审计',))]"
+      ],
+      "expected_full": [],
+      "actual_full": []
+    }
+  ]
+}

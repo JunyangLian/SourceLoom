@@ -1,0 +1,214 @@
+{
+  "generated_at": "2026-12-15 15:38:38",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_3",
+  "mode": "rules",
+  "mode_note": null,
+  "routing": "rules",
+  "thinking": "default",
+  "split": "blind",
+  "model": "local-rules",
+  "cases_count": 16,
+  "overall": {
+    "turns": 19,
+    "query_turns": 17,
+    "condition_turn_acc": {
+      "num": 15,
+      "den": 19,
+      "value": 0.7895,
+      "display": "15/19 (78.9%)"
+    },
+    "full_precision": {
+      "num": 14,
+      "den": 14,
+      "value": 1.0,
+      "display": "14/14 (100.0%)"
+    },
+    "full_recall": {
+      "num": 14,
+      "den": 17,
+      "value": 0.8235,
+      "display": "14/17 (82.4%)"
+    },
+    "top5_coverage": {
+      "num": 15,
+      "den": 17,
+      "value": 0.8824,
+      "display": "15/17 (88.2%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 37,
+      "value": 0.0,
+      "display": "0/37 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 28,
+    "forbidden_related_count": 2,
+    "evidence_acc": {
+      "num": 21,
+      "den": 28,
+      "value": 0.75,
+      "display": "21/28 (75.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 21,
+      "den": 28,
+      "value": 0.75,
+      "display": "21/28 (75.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 22,
+      "den": 24,
+      "value": 0.9167,
+      "display": "22/24 (91.7%)"
+    },
+    "ranking_acc": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 0,
+    "call_rate": {
+      "num": 0,
+      "den": 19,
+      "value": 0.0,
+      "display": "0/19 (0.0%)"
+    },
+    "model_succeeded_turns": 0,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": null,
+      "max_ms": null
+    },
+    "e2e_latency": {
+      "n": 19,
+      "p50_ms": 7.1,
+      "p95_ms": 23.5,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5.8,
+      "max_ms": 23.5
+    },
+    "first_result_latency": {
+      "n": 19,
+      "p50_ms": 7.1,
+      "p95_ms": 23.5,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5.8,
+      "max_ms": 23.5
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": null,
+    "model_p95_ms": null,
+    "e2e_p50_ms": 7.1,
+    "e2e_p95_ms": 23.5,
+    "est_input_tokens": 0,
+    "est_output_tokens": 0,
+    "api_prompt_tokens": 0,
+    "api_completion_tokens": 0,
+    "api_reasoning_tokens": 0,
+    "failure_stages": {
+      "local_parse": 4
+    }
+  },
+  "model_only_turns": null,
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "R07_compound_policy_green_credit_emission",
+      "turn": 0,
+      "category": "chinese_segmentation_and_compound",
+      "text": "帮我找分析绿色信贷减排效应的中文论文，不要倾向得分匹配",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('exclude', '', ('倾向得分匹配',))]",
+        "extra=[('avoid_method', '', ('倾向得分匹配',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/green_credit_emission_2025.md"
+      ],
+      "actual_full": [
+        "papers/green_credit_emission_2025.md"
+      ]
+    },
+    {
+      "id": "R09_attributive_psm_crosspage",
+      "turn": 0,
+      "category": "crosspage_method_and_colloquial",
+      "text": "帮我找评估医保扩面对居民消费影响的倾向得分匹配中文论文",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('医保扩面',)), ('term', '', ('居民消费',)), ('method', '', ('倾向得分匹配',))]",
+        "extra=[('term', '', ('评估医保扩面对居民消费影响的倾向得分匹配',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/medical_insurance_psm_2025.pdf"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "R10_colloquial_bilingual_esg_iv",
+      "turn": 0,
+      "category": "crosspage_method_and_colloquial",
+      "text": "之前看过一篇用工具变量法探讨ESG rating如何影响financing cost的英文论文",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('method', '', ('工具变量法',)), ('term', '', ('esg rating',)), ('term', '', ('financing cost',))]",
+        "extra=[('method', '', ('工具变量法探讨esg rating如何影响financing cost',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/esg_iv_en_2025.pdf"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "R11_colloquial_regions_formal_agreement",
+      "turn": 0,
+      "category": "crosspage_method_and_colloquial",
+      "text": "找那份比较长三角和珠三角物流报价并含违约条款的正式服务协议",
+      "earliest_failure": "local_parse",
+      "interpretation": "本地解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('长三角',)), ('term', '', ('珠三角',)), ('term', '', ('物流报价',)), ('term', '', ('违约条款',))]",
+        "extra=[('term', '', ('比较长三角',)), ('term', '', ('珠三角物流报价并含违约条款',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "contracts/yangtze_pearl_formal_service_2025.docx"
+      ],
+      "actual_full": []
+    }
+  ]
+}

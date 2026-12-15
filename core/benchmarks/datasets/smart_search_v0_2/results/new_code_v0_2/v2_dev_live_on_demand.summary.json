@@ -1,0 +1,275 @@
+{
+  "generated_at": "2026-12-15 12:28:29",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "live",
+  "mode_note": null,
+  "routing": "on_demand",
+  "thinking": "default",
+  "split": "dev",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 18,
+  "overall": {
+    "turns": 24,
+    "query_turns": 22,
+    "condition_turn_acc": {
+      "num": 23,
+      "den": 24,
+      "value": 0.9583,
+      "display": "23/24 (95.8%)"
+    },
+    "full_precision": {
+      "num": 97,
+      "den": 97,
+      "value": 1.0,
+      "display": "97/97 (100.0%)"
+    },
+    "full_recall": {
+      "num": 97,
+      "den": 98,
+      "value": 0.9898,
+      "display": "97/98 (99.0%)"
+    },
+    "top5_coverage": {
+      "num": 79,
+      "den": 98,
+      "value": 0.8061,
+      "display": "79/98 (80.6%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 46,
+      "value": 0.0,
+      "display": "0/46 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 8,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 29,
+      "den": 31,
+      "value": 0.9355,
+      "display": "29/31 (93.5%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 29,
+      "den": 31,
+      "value": 0.9355,
+      "display": "29/31 (93.5%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 29,
+      "den": 29,
+      "value": 1.0,
+      "display": "29/29 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 8,
+      "den": 8,
+      "value": 1.0,
+      "display": "8/8 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 2,
+    "call_rate": {
+      "num": 2,
+      "den": 24,
+      "value": 0.0833,
+      "display": "2/24 (8.3%)"
+    },
+    "model_succeeded_turns": 1,
+    "fallback_turns": 1,
+    "fallback_rate": {
+      "num": 1,
+      "den": 2,
+      "value": 0.5,
+      "display": "1/2 (50.0%)"
+    },
+    "fallback_reasons": {
+      "模型调用失败，已用本地解析": 1
+    },
+    "model_latency": {
+      "n": 2,
+      "p50_ms": 1518.1,
+      "p95_ms": 2814.5,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 221.7,
+      "max_ms": 2814.5
+    },
+    "e2e_latency": {
+      "n": 24,
+      "p50_ms": 9.1,
+      "p95_ms": 238.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5.6,
+      "max_ms": 2837.8
+    },
+    "first_result_latency": {
+      "n": 24,
+      "p50_ms": 9.1,
+      "p95_ms": 238.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 5.6,
+      "max_ms": 2837.8
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 1518.1,
+    "model_p95_ms": 2814.5,
+    "e2e_p50_ms": 9.1,
+    "e2e_p95_ms": 238.8,
+    "est_input_tokens": 580,
+    "est_output_tokens": 57,
+    "api_prompt_tokens": 413,
+    "api_completion_tokens": 156,
+    "api_reasoning_tokens": 110,
+    "failure_stages": {
+      "validation_fallback": 1
+    }
+  },
+  "model_only_turns": {
+    "turns": 1,
+    "query_turns": 1,
+    "condition_turn_acc": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "full_precision": {
+      "num": 5,
+      "den": 5,
+      "value": 1.0,
+      "display": "5/5 (100.0%)"
+    },
+    "full_recall": {
+      "num": 5,
+      "den": 5,
+      "value": 1.0,
+      "display": "5/5 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 5,
+      "den": 5,
+      "value": 1.0,
+      "display": "5/5 (100.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 2,
+      "value": 0.0,
+      "display": "0/2 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 0,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 2,
+      "den": 2,
+      "value": 1.0,
+      "display": "2/2 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 0,
+      "den": 0,
+      "value": null,
+      "display": "N/A (0/0)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 1,
+    "call_rate": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "model_succeeded_turns": 1,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 1,
+      "value": 0.0,
+      "display": "0/1 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 1,
+      "p50_ms": 2814.5,
+      "p95_ms": 2814.5,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2814.5,
+      "max_ms": 2814.5
+    },
+    "e2e_latency": {
+      "n": 1,
+      "p50_ms": 2837.8,
+      "p95_ms": 2837.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2837.8,
+      "max_ms": 2837.8
+    },
+    "first_result_latency": {
+      "n": 1,
+      "p50_ms": 2837.8,
+      "p95_ms": 2837.8,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2837.8,
+      "max_ms": 2837.8
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 2814.5,
+    "model_p95_ms": 2814.5,
+    "e2e_p50_ms": 2837.8,
+    "e2e_p95_ms": 2837.8,
+    "est_input_tokens": 284,
+    "est_output_tokens": 57,
+    "api_prompt_tokens": 413,
+    "api_completion_tokens": 156,
+    "api_reasoning_tokens": 110,
+    "failure_stages": {}
+  },
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "C17_colloquial_green_finance_en",
+      "turn": 0,
+      "category": "colloquial_and_bilingual",
+      "text": "之前看过一篇用双重差分法分析green finance对pollution reduction影响的英文论文",
+      "earliest_failure": "validation_fallback",
+      "interpretation": "模型调用失败，已用本地解析",
+      "validation_code": "request_error",
+      "validation_detail": "KnowledgeError",
+      "cond_diffs": [
+        "missing=[('method', '', ('双重差分法',)), ('term', '', ('green finance',)), ('term', '', ('pollution reduction',))]",
+        "extra=[('method', '', ('双重差分法分析green finance对pollution reduction影响',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/green_finance_en_2025.pdf"
+      ],
+      "actual_full": []
+    }
+  ]
+}

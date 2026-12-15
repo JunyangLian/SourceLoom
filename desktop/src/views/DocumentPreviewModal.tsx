@@ -31,6 +31,7 @@ const LEGACY_OFFICE_EXTS = new Set([
 ]);
 
 export interface PreviewTarget {
+  focus?: { page: number | null; sheet: string | null; snippet: string; match: string };
   name: string;
   locationId: string;
   path: string;
@@ -193,7 +194,7 @@ export function DocumentPreviewContent({
             <img src={sourceUrl} alt={target.name} />
           )}
           {sourceMode === "pdf" && sourceUrl && (
-            <iframe src={sourceUrl} title="PDF 预览" />
+            <iframe src={target.focus?.page ? sourceUrl + "#page=" + target.focus.page : sourceUrl} title="PDF 预览" />
           )}
           {sourceMode === "audio" && sourceUrl && (
             <audio controls src={sourceUrl}>
@@ -269,6 +270,11 @@ export function DocumentPreviewContent({
           </div>
         </header>
         <div className="preview-pane-body">
+          {target.focus && !layoutView && <div className="smart-preview">
+            <strong>命中原文{target.focus.page ? " · 第 " + target.focus.page + " 页" : ""}
+              {target.focus.sheet ? " · " + target.focus.sheet : ""}</strong>
+            <p>{target.focus.snippet}</p>
+          </div>}
           {layoutView ? (
             <DocumentFacsimile locationId={target.locationId} />
           ) : extracting ? (

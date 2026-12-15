@@ -1,0 +1,277 @@
+{
+  "generated_at": "2026-12-15 12:25:14",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "mock",
+  "mode_note": "mock 仅用于协议传输与原子回退校验，不能作为真实模型效果依据",
+  "routing": "current",
+  "thinking": "default",
+  "split": "dev",
+  "model": "mock-transport",
+  "cases_count": 18,
+  "overall": {
+    "turns": 24,
+    "query_turns": 22,
+    "condition_turn_acc": {
+      "num": 24,
+      "den": 24,
+      "value": 1.0,
+      "display": "24/24 (100.0%)"
+    },
+    "full_precision": {
+      "num": 98,
+      "den": 98,
+      "value": 1.0,
+      "display": "98/98 (100.0%)"
+    },
+    "full_recall": {
+      "num": 98,
+      "den": 98,
+      "value": 1.0,
+      "display": "98/98 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 80,
+      "den": 98,
+      "value": 0.8163,
+      "display": "80/98 (81.6%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 46,
+      "value": 0.0,
+      "display": "0/46 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 9,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 31,
+      "den": 31,
+      "value": 1.0,
+      "display": "31/31 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 31,
+      "den": 31,
+      "value": 1.0,
+      "display": "31/31 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 31,
+      "den": 31,
+      "value": 1.0,
+      "display": "31/31 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 8,
+      "den": 8,
+      "value": 1.0,
+      "display": "8/8 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 18,
+    "call_rate": {
+      "num": 18,
+      "den": 24,
+      "value": 0.75,
+      "display": "18/24 (75.0%)"
+    },
+    "model_succeeded_turns": 18,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 18,
+      "value": 0.0,
+      "display": "0/18 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 18,
+      "p50_ms": 0.0,
+      "p95_ms": 0.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 0.0,
+      "max_ms": 0.2
+    },
+    "e2e_latency": {
+      "n": 24,
+      "p50_ms": 12.2,
+      "p95_ms": 19.3,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 6.4,
+      "max_ms": 158.1
+    },
+    "first_result_latency": {
+      "n": 24,
+      "p50_ms": 12.2,
+      "p95_ms": 19.3,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 6.4,
+      "max_ms": 158.1
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 0.0,
+    "model_p95_ms": 0.2,
+    "e2e_p50_ms": 12.2,
+    "e2e_p95_ms": 19.3,
+    "est_input_tokens": 5299,
+    "est_output_tokens": 737,
+    "api_prompt_tokens": 0,
+    "api_completion_tokens": 0,
+    "api_reasoning_tokens": 0,
+    "failure_stages": {}
+  },
+  "model_only_turns": {
+    "turns": 18,
+    "query_turns": 18,
+    "condition_turn_acc": {
+      "num": 18,
+      "den": 18,
+      "value": 1.0,
+      "display": "18/18 (100.0%)"
+    },
+    "full_precision": {
+      "num": 66,
+      "den": 66,
+      "value": 1.0,
+      "display": "66/66 (100.0%)"
+    },
+    "full_recall": {
+      "num": 66,
+      "den": 66,
+      "value": 1.0,
+      "display": "66/66 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 54,
+      "den": 66,
+      "value": 0.8182,
+      "display": "54/66 (81.8%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 31,
+      "value": 0.0,
+      "display": "0/31 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 9,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 28,
+      "den": 28,
+      "value": 1.0,
+      "display": "28/28 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 28,
+      "den": 28,
+      "value": 1.0,
+      "display": "28/28 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 28,
+      "den": 28,
+      "value": 1.0,
+      "display": "28/28 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 7,
+      "den": 7,
+      "value": 1.0,
+      "display": "7/7 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 18,
+    "call_rate": {
+      "num": 18,
+      "den": 18,
+      "value": 1.0,
+      "display": "18/18 (100.0%)"
+    },
+    "model_succeeded_turns": 18,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 18,
+      "value": 0.0,
+      "display": "0/18 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 18,
+      "p50_ms": 0.0,
+      "p95_ms": 0.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 0.0,
+      "max_ms": 0.2
+    },
+    "e2e_latency": {
+      "n": 18,
+      "p50_ms": 13.4,
+      "p95_ms": 158.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 10.4,
+      "max_ms": 158.1
+    },
+    "first_result_latency": {
+      "n": 18,
+      "p50_ms": 13.4,
+      "p95_ms": 158.1,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 10.4,
+      "max_ms": 158.1
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 0.0,
+    "model_p95_ms": 0.2,
+    "e2e_p50_ms": 13.4,
+    "e2e_p95_ms": 158.1,
+    "est_input_tokens": 5299,
+    "est_output_tokens": 737,
+    "api_prompt_tokens": 0,
+    "api_completion_tokens": 0,
+    "api_reasoning_tokens": 0,
+    "failure_stages": {}
+  },
+  "mock_probes": [
+    {
+      "probe": "invalid_json",
+      "ok": true,
+      "interpretation": "模型返回的条件未通过校验，已用本地解析"
+    },
+    {
+      "probe": "missing_index",
+      "ok": true,
+      "interpretation": "模型返回的条件未通过校验，已用本地解析"
+    },
+    {
+      "probe": "fabricated_keyword",
+      "ok": true,
+      "interpretation": "模型返回的条件未通过校验，已用本地解析"
+    },
+    {
+      "probe": "timeout_error",
+      "ok": true,
+      "interpretation": "模型调用失败，已用本地解析"
+    },
+    {
+      "probe": "budget_exhausted",
+      "ok": true,
+      "interpretation": "今日调用已达上限，已用本地解析"
+    }
+  ],
+  "failures": []
+}

@@ -1,0 +1,351 @@
+{
+  "generated_at": "2026-12-15 14:04:58",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_3",
+  "mode": "live",
+  "mode_note": null,
+  "routing": "current",
+  "thinking": "default",
+  "split": "blind",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 16,
+  "overall": {
+    "turns": 19,
+    "query_turns": 17,
+    "condition_turn_acc": {
+      "num": 16,
+      "den": 19,
+      "value": 0.8421,
+      "display": "16/19 (84.2%)"
+    },
+    "full_precision": {
+      "num": 12,
+      "den": 12,
+      "value": 1.0,
+      "display": "12/12 (100.0%)"
+    },
+    "full_recall": {
+      "num": 12,
+      "den": 17,
+      "value": 0.7059,
+      "display": "12/17 (70.6%)"
+    },
+    "top5_coverage": {
+      "num": 15,
+      "den": 17,
+      "value": 0.8824,
+      "display": "15/17 (88.2%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 37,
+      "value": 0.0,
+      "display": "0/37 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 30,
+    "forbidden_related_count": 2,
+    "evidence_acc": {
+      "num": 16,
+      "den": 28,
+      "value": 0.5714,
+      "display": "16/28 (57.1%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 16,
+      "den": 28,
+      "value": 0.5714,
+      "display": "16/28 (57.1%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 20,
+      "den": 24,
+      "value": 0.8333,
+      "display": "20/24 (83.3%)"
+    },
+    "ranking_acc": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 17,
+    "call_rate": {
+      "num": 17,
+      "den": 19,
+      "value": 0.8947,
+      "display": "17/19 (89.5%)"
+    },
+    "model_succeeded_turns": 16,
+    "fallback_turns": 2,
+    "fallback_rate": {
+      "num": 2,
+      "den": 17,
+      "value": 0.1176,
+      "display": "2/17 (11.8%)"
+    },
+    "fallback_reasons": {
+      "模型返回的条件未通过校验，已用本地解析": 1,
+      "模型调用失败，已用本地解析": 1
+    },
+    "model_latency": {
+      "n": 17,
+      "p50_ms": 3943.2,
+      "p95_ms": 9669.9,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 1235.6,
+      "max_ms": 9669.9
+    },
+    "e2e_latency": {
+      "n": 19,
+      "p50_ms": 3503.4,
+      "p95_ms": 9684.0,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 6.9,
+      "max_ms": 9684.0
+    },
+    "first_result_latency": {
+      "n": 19,
+      "p50_ms": 3503.4,
+      "p95_ms": 9684.0,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 6.9,
+      "max_ms": 9684.0
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 3943.2,
+    "model_p95_ms": 9669.9,
+    "e2e_p50_ms": 3503.4,
+    "e2e_p95_ms": 9684.0,
+    "est_input_tokens": 5589,
+    "est_output_tokens": 878,
+    "api_prompt_tokens": 7616,
+    "api_completion_tokens": 3017,
+    "api_reasoning_tokens": 2260,
+    "failure_stages": {
+      "model_parse": 1,
+      "content_verify": 2,
+      "validation_fallback": 2
+    }
+  },
+  "model_only_turns": {
+    "turns": 16,
+    "query_turns": 15,
+    "condition_turn_acc": {
+      "num": 15,
+      "den": 16,
+      "value": 0.9375,
+      "display": "15/16 (93.8%)"
+    },
+    "full_precision": {
+      "num": 11,
+      "den": 11,
+      "value": 1.0,
+      "display": "11/11 (100.0%)"
+    },
+    "full_recall": {
+      "num": 11,
+      "den": 14,
+      "value": 0.7857,
+      "display": "11/14 (78.6%)"
+    },
+    "top5_coverage": {
+      "num": 13,
+      "den": 14,
+      "value": 0.9286,
+      "display": "13/14 (92.9%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 31,
+      "value": 0.0,
+      "display": "0/31 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 28,
+    "forbidden_related_count": 0,
+    "evidence_acc": {
+      "num": 16,
+      "den": 23,
+      "value": 0.6957,
+      "display": "16/23 (69.6%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 16,
+      "den": 23,
+      "value": 0.6957,
+      "display": "16/23 (69.6%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 19,
+      "den": 21,
+      "value": 0.9048,
+      "display": "19/21 (90.5%)"
+    },
+    "ranking_acc": {
+      "num": 1,
+      "den": 1,
+      "value": 1.0,
+      "display": "1/1 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 15,
+    "call_rate": {
+      "num": 15,
+      "den": 16,
+      "value": 0.9375,
+      "display": "15/16 (93.8%)"
+    },
+    "model_succeeded_turns": 16,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 15,
+      "value": 0.0,
+      "display": "0/15 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 15,
+      "p50_ms": 3943.2,
+      "p95_ms": 6862.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2620.1,
+      "max_ms": 6862.4
+    },
+    "e2e_latency": {
+      "n": 16,
+      "p50_ms": 3728.9,
+      "p95_ms": 6878.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 6.9,
+      "max_ms": 6878.4
+    },
+    "first_result_latency": {
+      "n": 16,
+      "p50_ms": 3728.9,
+      "p95_ms": 6878.4,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 6.9,
+      "max_ms": 6878.4
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 3943.2,
+    "model_p95_ms": 6862.4,
+    "e2e_p50_ms": 3728.9,
+    "e2e_p95_ms": 6878.4,
+    "est_input_tokens": 4921,
+    "est_output_tokens": 878,
+    "api_prompt_tokens": 7150,
+    "api_completion_tokens": 2377,
+    "api_reasoning_tokens": 1620,
+    "failure_stages": {
+      "model_parse": 1,
+      "content_verify": 2
+    }
+  },
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "R06_inword_conjunction_carbon_neutral_notice",
+      "turn": 0,
+      "category": "chinese_segmentation_and_compound",
+      "text": "找包含与会人员和会议预算的碳中和通知",
+      "earliest_failure": "model_parse",
+      "interpretation": "模型解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [
+        "missing=[('term', '', ('碳中和',)), ('term', '', ('通知',))]",
+        "extra=[('term', '', ('碳中和通知',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "office/carbon_neutral_meeting_notice.md"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "R07_compound_policy_green_credit_emission",
+      "turn": 0,
+      "category": "chinese_segmentation_and_compound",
+      "text": "帮我找分析绿色信贷减排效应的中文论文，不要倾向得分匹配",
+      "earliest_failure": "content_verify",
+      "interpretation": "模型解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/green_credit_emission_2025.md"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "R09_attributive_psm_crosspage",
+      "turn": 0,
+      "category": "crosspage_method_and_colloquial",
+      "text": "帮我找评估医保扩面对居民消费影响的倾向得分匹配中文论文",
+      "earliest_failure": "validation_fallback",
+      "interpretation": "模型返回的条件未通过校验，已用本地解析",
+      "validation_code": "empty_response",
+      "validation_detail": "模型返回空正文",
+      "cond_diffs": [
+        "missing=[('term', '', ('医保扩面',)), ('term', '', ('居民消费',)), ('method', '', ('倾向得分匹配',))]",
+        "extra=[('term', '', ('评估医保扩面对居民消费影响的倾向得分匹配',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/medical_insurance_psm_2025.pdf"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "R10_colloquial_bilingual_esg_iv",
+      "turn": 0,
+      "category": "crosspage_method_and_colloquial",
+      "text": "之前看过一篇用工具变量法探讨ESG rating如何影响financing cost的英文论文",
+      "earliest_failure": "content_verify",
+      "interpretation": "模型解析",
+      "validation_code": null,
+      "validation_detail": null,
+      "cond_diffs": [],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/esg_iv_en_2025.pdf"
+      ],
+      "actual_full": []
+    },
+    {
+      "id": "R11_colloquial_regions_formal_agreement",
+      "turn": 0,
+      "category": "crosspage_method_and_colloquial",
+      "text": "找那份比较长三角和珠三角物流报价并含违约条款的正式服务协议",
+      "earliest_failure": "validation_fallback",
+      "interpretation": "模型调用失败，已用本地解析",
+      "validation_code": "request_error",
+      "validation_detail": "KnowledgeError:network",
+      "cond_diffs": [
+        "missing=[('term', '', ('长三角',)), ('term', '', ('珠三角',)), ('term', '', ('物流报价',)), ('term', '', ('违约条款',))]",
+        "extra=[('term', '', ('比较长三角',)), ('term', '', ('珠三角物流报价并含违约条款',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "contracts/yangtze_pearl_formal_service_2025.docx"
+      ],
+      "actual_full": []
+    }
+  ]
+}

@@ -1,0 +1,279 @@
+{
+  "generated_at": "2026-12-15 12:27:15",
+  "dataset": "D:\\1_yanjiusheng\\实习项目\\拾源\\core\\benchmarks\\datasets\\smart_search_v0_2",
+  "mode": "live",
+  "mode_note": null,
+  "routing": "current",
+  "thinking": "default",
+  "split": "dev",
+  "model": "deepseek-v4-1-flash-261017",
+  "cases_count": 18,
+  "overall": {
+    "turns": 24,
+    "query_turns": 22,
+    "condition_turn_acc": {
+      "num": 23,
+      "den": 24,
+      "value": 0.9583,
+      "display": "23/24 (95.8%)"
+    },
+    "full_precision": {
+      "num": 93,
+      "den": 93,
+      "value": 1.0,
+      "display": "93/93 (100.0%)"
+    },
+    "full_recall": {
+      "num": 93,
+      "den": 98,
+      "value": 0.949,
+      "display": "93/98 (94.9%)"
+    },
+    "top5_coverage": {
+      "num": 75,
+      "den": 98,
+      "value": 0.7653,
+      "display": "75/98 (76.5%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0,
+      "display": "0/3 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 46,
+      "value": 0.0,
+      "display": "0/46 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 9,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 29,
+      "den": 31,
+      "value": 0.9355,
+      "display": "29/31 (93.5%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 29,
+      "den": 31,
+      "value": 0.9355,
+      "display": "29/31 (93.5%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 29,
+      "den": 29,
+      "value": 1.0,
+      "display": "29/29 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 8,
+      "den": 8,
+      "value": 1.0,
+      "display": "8/8 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 18,
+    "call_rate": {
+      "num": 18,
+      "den": 24,
+      "value": 0.75,
+      "display": "18/24 (75.0%)"
+    },
+    "model_succeeded_turns": 13,
+    "fallback_turns": 5,
+    "fallback_rate": {
+      "num": 5,
+      "den": 18,
+      "value": 0.2778,
+      "display": "5/18 (27.8%)"
+    },
+    "fallback_reasons": {
+      "模型调用失败，已用本地解析": 5
+    },
+    "model_latency": {
+      "n": 18,
+      "p50_ms": 3746.5,
+      "p95_ms": 11949.7,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 213.5,
+      "max_ms": 11949.7
+    },
+    "e2e_latency": {
+      "n": 24,
+      "p50_ms": 3145.0,
+      "p95_ms": 9071.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 6.2,
+      "max_ms": 11970.9
+    },
+    "first_result_latency": {
+      "n": 24,
+      "p50_ms": 3145.0,
+      "p95_ms": 9071.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 6.2,
+      "max_ms": 11970.9
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 3746.5,
+    "model_p95_ms": 11949.7,
+    "e2e_p50_ms": 3145.0,
+    "e2e_p95_ms": 9071.2,
+    "est_input_tokens": 5299,
+    "est_output_tokens": 730,
+    "api_prompt_tokens": 5569,
+    "api_completion_tokens": 1764,
+    "api_reasoning_tokens": 1129,
+    "failure_stages": {
+      "validation_fallback": 1
+    }
+  },
+  "model_only_turns": {
+    "turns": 13,
+    "query_turns": 13,
+    "condition_turn_acc": {
+      "num": 13,
+      "den": 13,
+      "value": 1.0,
+      "display": "13/13 (100.0%)"
+    },
+    "full_precision": {
+      "num": 50,
+      "den": 50,
+      "value": 1.0,
+      "display": "50/50 (100.0%)"
+    },
+    "full_recall": {
+      "num": 50,
+      "den": 50,
+      "value": 1.0,
+      "display": "50/50 (100.0%)"
+    },
+    "top5_coverage": {
+      "num": 38,
+      "den": 50,
+      "value": 0.76,
+      "display": "38/50 (76.0%)"
+    },
+    "no_ans_fp_rate": {
+      "num": 0,
+      "den": 2,
+      "value": 0.0,
+      "display": "0/2 (0.0%)"
+    },
+    "forbidden_full_rate": {
+      "num": 0,
+      "den": 24,
+      "value": 0.0,
+      "display": "0/24 (0.0%)"
+    },
+    "forbidden_full_violations": 0,
+    "forbidden_partial_count": 7,
+    "forbidden_related_count": 1,
+    "evidence_acc": {
+      "num": 21,
+      "den": 21,
+      "value": 1.0,
+      "display": "21/21 (100.0%)"
+    },
+    "evidence_e2e_acc": {
+      "num": 21,
+      "den": 21,
+      "value": 1.0,
+      "display": "21/21 (100.0%)"
+    },
+    "evidence_loc_returned_acc": {
+      "num": 21,
+      "den": 21,
+      "value": 1.0,
+      "display": "21/21 (100.0%)"
+    },
+    "ranking_acc": {
+      "num": 4,
+      "den": 4,
+      "value": 1.0,
+      "display": "4/4 (100.0%)"
+    },
+    "pref_hard_filter_errors": 0,
+    "llm_calls": 13,
+    "call_rate": {
+      "num": 13,
+      "den": 13,
+      "value": 1.0,
+      "display": "13/13 (100.0%)"
+    },
+    "model_succeeded_turns": 13,
+    "fallback_turns": 0,
+    "fallback_rate": {
+      "num": 0,
+      "den": 13,
+      "value": 0.0,
+      "display": "0/13 (0.0%)"
+    },
+    "fallback_reasons": {},
+    "model_latency": {
+      "n": 13,
+      "p50_ms": 4788.5,
+      "p95_ms": 9010.0,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2188.6,
+      "max_ms": 9010.0
+    },
+    "e2e_latency": {
+      "n": 13,
+      "p50_ms": 4806.2,
+      "p95_ms": 9071.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2205.6,
+      "max_ms": 9071.2
+    },
+    "first_result_latency": {
+      "n": 13,
+      "p50_ms": 4806.2,
+      "p95_ms": 9071.2,
+      "p95_method": "nearest_rank_ceil",
+      "min_ms": 2205.6,
+      "max_ms": 9071.2
+    },
+    "first_result_note": "同步检索返回，first_result_ms 与 e2e_ms 一致",
+    "model_p50_ms": 4788.5,
+    "model_p95_ms": 9010.0,
+    "e2e_p50_ms": 4806.2,
+    "e2e_p95_ms": 9071.2,
+    "est_input_tokens": 3862,
+    "est_output_tokens": 730,
+    "api_prompt_tokens": 5569,
+    "api_completion_tokens": 1764,
+    "api_reasoning_tokens": 1129,
+    "failure_stages": {}
+  },
+  "mock_probes": null,
+  "failures": [
+    {
+      "id": "C16_colloquial_digital_carbon",
+      "turn": 0,
+      "category": "colloquial_and_bilingual",
+      "text": "找2023年以后发表的，聊聊数字经济如何影响碳排放的论文，排除综述",
+      "earliest_failure": "validation_fallback",
+      "interpretation": "模型调用失败，已用本地解析",
+      "validation_code": "request_error",
+      "validation_detail": "KnowledgeError",
+      "cond_diffs": [
+        "missing=[('term', '', ('数字经济',)), ('term', '', ('碳排放',))]",
+        "extra=[('term', '', ('聊聊数字经济如何影响碳排放',))]"
+      ],
+      "forbidden_full_hits": [],
+      "expected_full": [
+        "papers/digital_economy_2024.pdf",
+        "papers/eco_single_pref_2024.pdf",
+        "papers/eco_no_pref_2024.md",
+        "papers/eco_ref_only_2025.md",
+        "papers/eco_negated_did_2025.md"
+      ],
+      "actual_full": []
+    }
+  ]
+}
