@@ -9,7 +9,7 @@
 ![Core](https://img.shields.io/badge/core-Python%203.10%2B-3776AB)
 ![Local-first](https://img.shields.io/badge/local--first-offline%20ready-2ea44f)
 
-[官网下载](https://yangzz.online/SourceLoom/) · [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) · [v0.9.0 新特性](#v090-更新亮点) · [快速开始](#快速开始) · [桌面小精灵](#桌面小精灵) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
+[官网下载](https://yangzz.online/SourceLoom/) · [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) · [快速开始](#快速开始) · [桌面小精灵](#桌面小精灵) · [核心能力](#核心能力) · [系统架构](#系统架构) · [MCP 接入](#mcp-接入) · [从源码运行](#从源码运行)
 
 **[简体中文](#zh) | [English](#en)**
 
@@ -31,22 +31,6 @@
 - **默认不联网**，解析、索引、检索都在本机完成，模型增强需要你自己开启。
 
 它不是网盘、笔记软件或聊天机器人，也不做 Markdown 编辑器、团队协作与多租户服务。
-
-## v0.9.0 更新亮点
-
-- **智能检索与定位重构（Smart Search）**：新增独立「智能检索」工作流与多轮迭代优化，支持文件/版本精准定位、复合主题检索、中英文方法与概念词表统一，以及中文分词与连接词防误切。
-- **文档身份与版本防误报**：自动区分正式文件、草稿、模板、评审稿与表单，避免「最新/最终版」查询被模板或空白表单误判；新增日期年份对齐、版本标签比较与候选证据卡片。
-- **按需大模型路由与低延迟体验**：生产默认采用按需路由（高置信本地检索直出，复杂或低置信查询才调用外部模型）；前端支持本地阶段与模型增强阶段实时反馈、随时取消、超时回退及网络异常友好降级。
-- **提取基座与证据核验加固**：加固 PDF/OCR 文本提取与多片段检索基座，新增任务上下文包（Task Context / Task Memory）、确定性事实核验与多轮盲测及真实语料评测套件。
-- **打包与离线完整性修复**：PyInstaller 打包显式纳入 `jieba` 词典数据，确保冻结版 `shiyuan-core.exe` 开箱即具备完整离线中文分词能力。
-
-## v0.8.1 更新亮点
-
-- **应用内无损更新**：在「设置 → 软件更新」内置双官方源（[拾源官网](https://yangzz.online/SourceLoom/) 与 GitHub Releases，支持自动优选）与 SHA-256 校验；升级前自动锁定数据目录指针、执行 PostgreSQL 刷盘与快照备份、优雅停机后再启动安装向导，旧资料与索引完整保留。
-- **大模型设置精简与智能回答引导**：运行模式收敛为**「软件本身」**与**「软件本身 + 大模型」**两项，自动识别本机模型地址（免填 API Key）与远程 OpenAI 兼容接口；未配置大模型时在检索页点击「智能回答」会自动弹出配置指引窗口，填完地址即可立即继续回答。
-- **单一数据存储位置与全量迁移**：数据目录简化为单一「存储位置」（默认安装目录下的 `data\`），更改位置时自动迁移收件箱、知识库副本、翻译模型与缓存，并同步更新数据库内全部路径记录。
-- **隐私门禁与安全加固**：新增全链路资产/项目级 `local_only` 云外发拦截、发往外部大模型前自动脱敏敏感信息（回答返回后本地还原），以及不可信文档原文的随机边界标签与提示词注入信号检测。
-- **解析与设置体验收敛**：OCR 统一使用随包离线运行的 PP-OCRv6 small；侧边栏将「设置」与核心就绪状态合二为一；新增版本化数据库迁移框架（`schema_migrations`）、持久化任务队列与模型调用预算账本。
 
 ## 桌面小精灵
 
@@ -102,8 +86,9 @@ flowchart LR
 
 - **三路召回**：文件夹路径、文件名、正文。正文检索基于 PostgreSQL 全文索引，中文由 jieba 分词，短词回退到子串匹配。
 - **查询理解**：去掉疑问词与口语词，展开中文 2/3-gram 与内置同义词；问题中点名某个数据源时，自动把检索限定在该数据源内。
+- **智能检索（Smart Search）**：支持文件/版本精准定位、复合主题检索与中英文方法概念词表统一，结合正式文件/草稿/模板/表单身份识别与日期年份对齐防止误报；默认按需路由（高置信本地直出，复杂查询再调用外部模型），支持阶段反馈、取消与异常降级。
 - **证据选择**：在条数与字数预算内优先覆盖不同的文档与版本，内容高度重合的片段会被跳过。每条证据都能打开原文件核对。
-- **知识包（Knowledge Pack）**：一次返回事实、原文陈述、证据、相关实体 / 主题 / 文档，以及冲突与缺失的证据。尚未实现的字段返回空数组，不补造结论。
+- **知识包与任务上下文**：一次返回事实、原文陈述、证据、相关实体 / 主题 / 文档，以及冲突、缺失证据与任务上下文包（Task Context / Task Memory）。尚未实现的字段返回空数组，不补造结论。
 - **确定性知识引擎**：从正文中抽取数值、定义、DOI 与表头字段，经引文逐字校验后才会启用；模型或 Agent 提交的内容只进入待审池。
 - **可选的语义检索**：接入 OpenAI 兼容或 Ollama 的 Embedding 服务后，向量结果会与关键词结果融合排序。默认关闭。
 
@@ -141,14 +126,14 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph DESKTOP["桌面端 · Tauri 2 + React"]
-        MAIN["主窗口<br/>检索 · 知识库 · 收件箱 · 小精灵 · 设置"]
+        MAIN["主窗口<br/>检索 · 智能检索 · 知识库 · 收件箱 · 小精灵 · 设置"]
         SPRITE["小精灵 · 最近收集 · 贴屏预览"]
     end
 
     subgraph CORE["本地核心 · Python + FastAPI · 127.0.0.1:8737"]
         API["HTTP API<br/>令牌校验 · 应用内更新"]
         INGEST["扫描 · 解析 · 内置 PP-OCR"]
-        RETRIEVE["检索 · 证据选择 · 知识包"]
+        RETRIEVE["检索 · 智能检索 · 证据选择 · 知识包"]
         FEATURE["智能回答 · 版式译文 · 本地翻译<br/>隐私门禁 · 自动脱敏 · 注入防护"]
     end
 
@@ -369,8 +354,7 @@ npm run tauri build
 
 SourceLoom 正沿着**「个人知识库 → 个人上下文引擎 → 个人认知引擎 → 个人 Agent 基础设施」**演进（完整设计与验收体系见 [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md)）：
 
-- **已完成（v0.9.0 检索与认知基座升级）**：在 v0.8.1 基座加固之上完成智能检索（Smart Search）重构、正式文档身份识别、按需大模型路由、PDF/OCR 提取与证据核验加固，并引入任务上下文包与任务记忆预览。
-- **已完成（v0.8.1 基座加固）**：版本化数据库迁移框架、全链路隐私门禁与云端自动脱敏、提示词注入边界防护、持久化任务队列、模型调用账本、应用内双源无损更新。
+- **当前基座**：版本化数据库迁移、持久化任务队列、全链路隐私门禁与云端自动脱敏、提示词注入边界防护、应用内双源无损更新，以及智能检索、文档身份识别与按需模型路由。
 - **P0 任务上下文包**：项目范围、硬约束与最小必要证据上下文包（`get_task_context`）。
 - **P1 可审议知识**：按需主张抽取、来源谱系与冲突分析，区分证据支持、时效性、创新性与任务适用性。
 - **P2 知识演化与决策重审**：受预算与隐私约束的定向核查、变化追踪与受影响历史决策提醒。
@@ -418,22 +402,6 @@ It does not ask you to organise your files first, and it does not rewrite them i
 - **Nothing leaves the machine by default**. Parsing, indexing and search run locally, and model assistance is opt-in.
 
 It is not a file-sync service, a note-taking app or a chatbot. It does not aim to be a Markdown editor, a team workspace or a multi-tenant service.
-
-## What's new in v0.9.0
-
-- **Smart Search overhaul**: Introduces the dedicated Smart Search workflow with file/version targeting, multi-topic compound search, unified bilingual method/concept lexicons, and Chinese word segmentation hardened against conjunction over-splitting.
-- **Document identity & version anti-spoofing**: Distinguishes formal documents, drafts, templates, review copies, and forms so "latest/final" queries are never misled by templates or blank forms; adds date/year alignment, version tag ranking, and candidate evidence cards.
-- **On-demand LLM routing & low-latency UX**: Defaults to on-demand routing in production (high-confidence local retrieval returns directly; external LLM runs only when needed), with live phase feedback, user cancellation, timeout fallback, and graceful network-error degradation.
-- **Hardened extraction & evidence verification**: Strengthens PDF/OCR text extraction and multi-chunk retrieval, adds Task Context Packs / Task Memory, deterministic fact checks, and multi-round blind & real-corpus evaluation suites.
-- **Packaging & offline completeness**: Bundles `jieba` dictionary data inside PyInstaller builds so the frozen `shiyuan-core.exe` ships with full offline Chinese segmentation out of the box.
-
-## What's new in v0.8.1
-
-- **Lossless in-app updates**: Settings → Software Updates includes two official sources ([SourceLoom Website](https://yangzz.online/SourceLoom/) and GitHub Releases, with automatic selection) and SHA-256 verification. Before installing, SourceLoom locks the data-directory pointer, runs a PostgreSQL `CHECKPOINT` and backup snapshot, and shuts down local services cleanly so all existing files and indexes stay intact.
-- **Simplified LLM modes & guided setup**: Intelligence settings are streamlined to two modes — **App only** and **App + LLM** — automatically recognizing local endpoints (no API key required) and remote OpenAI-compatible APIs. Clicking **Agentic Answer** without a configured model opens a guided setup dialog to enter the endpoint and continue immediately.
-- **Single storage location with full migration**: Data storage uses one folder (defaulting to `data\` inside the installation directory). Changing the path automatically moves the inbox, library copies, models, caches, backups, and updates, and updates internal database records.
-- **Privacy gate & hardening**: Adds end-to-end `local_only` cloud egress blocking across projects and assets, automatic PII redaction before external model calls (restored locally on return), and nonce-delimited prompt-injection guards for untrusted document text.
-- **Refined parsing & core foundation**: Standardizes OCR on bundled offline PP-OCRv6 small, merges Settings with the sidebar core status indicator, and adds versioned database migrations (`schema_migrations`), a PostgreSQL persistent job queue, and a model usage ledger.
 
 ## Desktop sprite
 
@@ -489,8 +457,9 @@ Collecting and filing are kept apart so that you can gather material without dec
 
 - **Three-way recall**: folder path, file name and body text. Body search uses a PostgreSQL full-text index with jieba segmentation for Chinese, and falls back to substring matching for short terms.
 - **Query understanding**: question words and filler are stripped, Chinese 2/3-grams and built-in synonyms are expanded, and a question that names a data source is restricted to that source.
+- **Smart Search**: supports file/version targeting, multi-topic compound search, and unified bilingual method/concept lexicons, with formal-document/draft/template/form disambiguation and date alignment; defaults to on-demand LLM routing (high-confidence local results return immediately), with stage feedback, cancellation, and fallback.
 - **Evidence selection**: within a budget of items and characters, coverage across documents and versions comes first, and passages that largely duplicate an already selected one are skipped. Every piece of evidence can be checked against the original file.
-- **Knowledge Pack**: a single response with facts, source statements, evidence, related entities, topics and documents, plus conflicts and missing evidence. Fields that are not implemented return empty arrays instead of invented content.
+- **Knowledge Pack & Task Context**: a single response with facts, source statements, evidence, related entities, topics and documents, plus conflicts, missing evidence, and Task Context / Task Memory support. Fields that are not implemented return empty arrays instead of invented content.
 - **Deterministic knowledge engine**: numbers, definitions, DOIs and table header fields are extracted from the text and enabled only after verbatim verification against the source. Anything a model or an agent submits goes to a review queue.
 - **Optional semantic search**: once an OpenAI-compatible or Ollama embedding service is configured, vector results are fused with keyword results. It is off by default.
 
@@ -528,14 +497,14 @@ Chinese-to-English and English-to-Chinese translation runs on your machine. It u
 ```mermaid
 flowchart TB
     subgraph DESKTOP["Desktop · Tauri 2 + React"]
-        MAIN["Main window<br/>search · libraries · inbox · sprite · settings"]
+        MAIN["Main window<br/>search · smart search · libraries · inbox · sprite · settings"]
         SPRITE["Sprite · recent captures · pinned previews"]
     end
 
     subgraph CORE["Local core · Python + FastAPI · 127.0.0.1:8737"]
         API["HTTP API<br/>token check · in-app updater"]
         INGEST["Scan · parse · bundled PP-OCR"]
-        RETRIEVE["Search · evidence selection · knowledge packs"]
+        RETRIEVE["Search · smart search · evidence · knowledge packs"]
         FEATURE["Agentic answers · layout translation · local translation<br/>privacy gate · auto redaction · prompt guard"]
     end
 
@@ -757,8 +726,7 @@ A perfect score on synthetic data shows that the recall pipeline behaves as desi
 
 SourceLoom is evolving along **Personal Knowledge Base → Personal Context Engine → Personal Cognitive Engine → Personal Agent Infrastructure** (see [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md)):
 
-- **Shipped (v0.9.0 search & cognitive foundation)**: Builds on v0.8.1 with the Smart Search workflow, document identity/version disambiguation, on-demand LLM routing, hardened PDF/OCR extraction, deterministic fact checks, and initial Task Context / Task Memory support.
-- **Shipped (v0.8.1 foundation hardening)**: versioned database migrations, end-to-end privacy gate and automatic cloud redaction, prompt-injection boundaries, persistent PostgreSQL job queue, usage ledger, and lossless dual-source in-app updates.
+- **Current baseline**: versioned database migrations, persistent PostgreSQL job queue, end-to-end privacy gate and automatic cloud redaction, prompt-injection boundaries, lossless dual-source in-app updates, Smart Search with document identity disambiguation, and on-demand LLM routing.
 - **P0 Task Context Pack**: project scope, hard constraints, and minimal evidence context packs (`get_task_context`).
 - **P1 Deliberative Knowledge**: on-demand claim extraction, provenance lineage, and conflict analysis separating support, freshness, novelty, and task applicability.
 - **P2 Knowledge Evolution & Decision Review**: budgeted, privacy-aware verification, change tracking, and alerts for affected past decisions.
