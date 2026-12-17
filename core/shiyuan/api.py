@@ -25,9 +25,10 @@ from starlette.concurrency import run_in_threadpool
 from . import (__version__, agent, app_updater, config, db, duplicates, embeddings, external,
                facsimile, families, indexer, ingest, ingest_records, intelligence, inventory,
                job_queue, knowledge, knowledge_governance, knowledge_pack, libraries,
-               maintenance, model_settings, ocr, origins, preview, privacy_gate, projects, query,
-               redaction, scanner, search, secrets_store, sprite, storage, store,
-               smart_search, task_context, task_memory, translation, updates, upgrade, usage_ledger, versioning, watcher)
+               maintenance, model_settings, ocr, origins, personal_agent, preview, privacy_gate,
+               projects, query, redaction, scanner, search, secrets_store, sprite, storage, store,
+               smart_search, task_context, task_memory, translation, updates, upgrade, usage_ledger,
+               versioning, watcher)
 from .config import db_path
 
 
@@ -195,7 +196,7 @@ app.add_middleware(
         "https://tauri.localhost",
         "tauri://localhost",
     ],
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Shiyuan-Token"],
     allow_credentials=False,
 )
@@ -207,6 +208,9 @@ def get_conn():
         yield conn
     finally:
         conn.close()
+
+
+app.include_router(personal_agent.build_router(get_conn))
 
 
 def _watcher(request: Request):

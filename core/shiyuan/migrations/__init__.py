@@ -121,6 +121,348 @@ CREATE INDEX IF NOT EXISTS idx_smart_recent ON smart_search_sessions(updated_at 
 """
 
 
+_MIGRATION_0012_SQL = """
+CREATE TABLE IF NOT EXISTS pa_tasks (
+    task_id          TEXT PRIMARY KEY,
+    source_id        TEXT,
+    source_label     TEXT NOT NULL DEFAULT '',
+    revision         INTEGER NOT NULL CHECK (revision >= 1),
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pa_tasks_recent
+    ON pa_tasks(updated_at DESC, task_id);
+
+CREATE TABLE IF NOT EXISTS pa_checkpoints (
+    task_id          TEXT NOT NULL REFERENCES pa_tasks(task_id) ON DELETE CASCADE,
+    revision         INTEGER NOT NULL CHECK (revision >= 1),
+    request_id       TEXT NOT NULL UNIQUE,
+    request_hash     TEXT NOT NULL,
+    goal             TEXT NOT NULL,
+    hard_constraints JSONB NOT NULL DEFAULT '[]'::jsonb,
+    progress         TEXT NOT NULL DEFAULT '',
+    next_step        TEXT NOT NULL DEFAULT '',
+    evidence_refs    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    saved_at         TEXT NOT NULL,
+    PRIMARY KEY (task_id, revision),
+    CHECK (jsonb_typeof(hard_constraints) = 'array'),
+    CHECK (jsonb_typeof(evidence_refs) = 'array')
+);
+"""
+
+
+_MIGRATION_0013_SQL = """
+CREATE TABLE IF NOT EXISTS pa_decisions (
+    decision_id      TEXT PRIMARY KEY,
+    task_id          TEXT NOT NULL,
+    task_revision    INTEGER NOT NULL CHECK (task_revision >= 1),
+    request_id       TEXT NOT NULL UNIQUE,
+    request_hash     TEXT NOT NULL,
+    question         TEXT NOT NULL,
+    options_json     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    constraints_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    bindings_json    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    evaluation_json  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    rule_version     TEXT NOT NULL,
+    fingerprint      TEXT NOT NULL,
+    choice           TEXT NOT NULL CHECK (choice IN ('A', 'B', 'defer')),
+    rationale        TEXT NOT NULL DEFAULT '',
+    next_step        TEXT NOT NULL DEFAULT '',
+    created_at       TEXT NOT NULL,
+    FOREIGN KEY (task_id, task_revision) REFERENCES pa_checkpoints(task_id, revision) ON DELETE CASCADE,
+    CHECK (jsonb_typeof(options_json) = 'array'),
+    CHECK (jsonb_typeof(constraints_json) = 'array'),
+    CHECK (jsonb_typeof(bindings_json) = 'array'),
+    CHECK (jsonb_typeof(evaluation_json) = 'object')
+);
+CREATE INDEX IF NOT EXISTS idx_pa_decisions_task
+    ON pa_decisions(task_id, created_at DESC, decision_id);
+"""
+
+
+_MIGRATION_0014_SQL = """
+CREATE TABLE IF NOT EXISTS pa_conversations (
+    conversation_id TEXT PRIMARY KEY,
+    title           TEXT NOT NULL DEFAULT '新对话',
+    pinned          BOOLEAN NOT NULL DEFAULT FALSE,
+    pinned_at       TEXT,
+    linked_task_id  TEXT REFERENCES pa_tasks(task_id) ON DELETE SET NULL,
+    source_id       TEXT,
+    status          TEXT NOT NULL DEFAULT 'active',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    last_message_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pa_conv_order
+    ON pa_conversations(pinned DESC, updated_at DESC, conversation_id ASC);
+
+CREATE TABLE IF NOT EXISTS pa_turn_requests (
+    request_id           TEXT PRIMARY KEY,
+    conversation_id      TEXT NOT NULL REFERENCES pa_conversations(conversation_id) ON DELETE CASCADE,
+    request_hash         TEXT NOT NULL,
+    status               TEXT NOT NULL CHECK (status IN ('running', 'completed', 'cancelled', 'error')),
+    user_message_id      TEXT,
+    assistant_message_id TEXT,
+    error_code           TEXT,
+    error_message        TEXT,
+    cancel_requested     BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pa_turn_one_running
+    ON pa_turn_requests(conversation_id) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS idx_pa_turn_conv_created
+    ON pa_turn_requests(conversation_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS pa_messages (
+    message_id           TEXT PRIMARY KEY,
+    conversation_id      TEXT NOT NULL REFERENCES pa_conversations(conversation_id) ON DELETE CASCADE,
+    seq                  INTEGER NOT NULL,
+    role                 TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    request_id           TEXT,
+    reply_to_message_id  TEXT,
+    status               TEXT NOT NULL DEFAULT 'completed'
+        CHECK (status IN ('completed', 'needs_clarification', 'cancelled', 'error', 'invalidated')),
+    mode                 TEXT NOT NULL DEFAULT 'local',
+    scope_json           JSONB NOT NULL DEFAULT '{}'::jsonb,
+    content              TEXT NOT NULL DEFAULT '',
+    blocks_json          JSONB NOT NULL DEFAULT '[]'::jsonb,
+    gaps_json            JSONB NOT NULL DEFAULT '[]'::jsonb,
+    clarification_json   JSONB,
+    dependency_refs_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    invalidated_json     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    model_calls          INTEGER NOT NULL DEFAULT 0,
+    retrieval_calls      INTEGER NOT NULL DEFAULT 0,
+    elapsed_ms           INTEGER NOT NULL DEFAULT 0,
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL,
+    UNIQUE (conversation_id, seq),
+    CHECK (jsonb_typeof(blocks_json) = 'array'),
+    CHECK (jsonb_typeof(gaps_json) = 'array'),
+    CHECK (jsonb_typeof(dependency_refs_json) = 'array'),
+    CHECK (jsonb_typeof(invalidated_json) = 'array')
+);
+CREATE INDEX IF NOT EXISTS idx_pa_messages_conv_seq
+    ON pa_messages(conversation_id, seq DESC);
+
+CREATE TABLE IF NOT EXISTS pa_message_citations (
+    citation_id     TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES pa_conversations(conversation_id) ON DELETE CASCADE,
+    message_id      TEXT NOT NULL REFERENCES pa_messages(message_id) ON DELETE CASCADE,
+    n               INTEGER NOT NULL,
+    source_id       TEXT,
+    source_label    TEXT NOT NULL DEFAULT '',
+    origin          TEXT NOT NULL DEFAULT 'found',
+    location_id     TEXT NOT NULL,
+    asset_id        TEXT NOT NULL,
+    version_id      TEXT NOT NULL,
+    chunk_id        TEXT NOT NULL,
+    span_start      INTEGER NOT NULL,
+    span_end        INTEGER NOT NULL,
+    normalization   TEXT NOT NULL DEFAULT 'ws-v1',
+    quote_hash      TEXT NOT NULL,
+    doc_name        TEXT NOT NULL,
+    ext             TEXT NOT NULL DEFAULT '',
+    page            INTEGER,
+    sheet           TEXT,
+    excerpt         TEXT NOT NULL DEFAULT '',
+    state           TEXT NOT NULL DEFAULT 'current',
+    reason          TEXT,
+    also_in_json    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    model_selected  BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at      TEXT NOT NULL,
+    UNIQUE (message_id, n),
+    CHECK (jsonb_typeof(also_in_json) = 'array')
+);
+CREATE INDEX IF NOT EXISTS idx_pa_citations_msg
+    ON pa_message_citations(message_id, n);
+"""
+
+_MIGRATION_0015_SQL = """
+ALTER TABLE pa_messages
+    ADD COLUMN IF NOT EXISTS memories_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE pa_messages
+    ADD COLUMN IF NOT EXISTS created_memories_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+CREATE TABLE IF NOT EXISTS pa_memories (
+    memory_id            TEXT PRIMARY KEY,
+    category             TEXT NOT NULL CHECK (category IN ('preference', 'task_decision', 'source_note', 'entity_link')),
+    title                TEXT NOT NULL,
+    content              TEXT NOT NULL,
+    norm_key             TEXT NOT NULL DEFAULT '',
+    why_remembered       TEXT NOT NULL DEFAULT '',
+    scope_type           TEXT NOT NULL DEFAULT 'topic' CHECK (scope_type IN ('global', 'task', 'topic')),
+    scope_task_id        TEXT REFERENCES pa_tasks(task_id) ON DELETE SET NULL,
+    scope_topic          TEXT NOT NULL DEFAULT '',
+    use_cases_json       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status               TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('candidate', 'active', 'needs_review', 'archived', 'deleted')),
+    locked               BOOLEAN NOT NULL DEFAULT FALSE,
+    user_edited          BOOLEAN NOT NULL DEFAULT FALSE,
+    auto_override_paused BOOLEAN NOT NULL DEFAULT FALSE,
+    user_confirmed       BOOLEAN NOT NULL DEFAULT FALSE,
+    current_revision     INTEGER NOT NULL DEFAULT 1,
+    created_by           TEXT NOT NULL DEFAULT 'user',
+    updated_by           TEXT NOT NULL DEFAULT 'user',
+    source_summary       TEXT NOT NULL DEFAULT '',
+    last_verified_at     TEXT,
+    verify_state         TEXT NOT NULL DEFAULT 'current',
+    verify_reason        TEXT,
+    search_text          TEXT NOT NULL DEFAULT '',
+    tsv                  TSVECTOR GENERATED ALWAYS AS (
+        to_tsvector(
+            'simple',
+            coalesce(title, '') || ' ' || coalesce(content, '') || ' ' || coalesce(scope_topic, '') || ' ' || coalesce(search_text, '')
+        )
+    ) STORED,
+    deleted_at           TEXT,
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL,
+    CHECK (jsonb_typeof(use_cases_json) = 'array')
+);
+CREATE INDEX IF NOT EXISTS idx_pa_memories_status_updated
+    ON pa_memories(status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pa_memories_scope_task
+    ON pa_memories(scope_task_id) WHERE scope_task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pa_memories_norm
+    ON pa_memories(norm_key);
+CREATE INDEX IF NOT EXISTS idx_pa_memories_tsv
+    ON pa_memories USING GIN (tsv);
+
+CREATE TABLE IF NOT EXISTS pa_memory_versions (
+    version_id     TEXT PRIMARY KEY,
+    memory_id      TEXT NOT NULL REFERENCES pa_memories(memory_id) ON DELETE CASCADE,
+    revision       INTEGER NOT NULL,
+    title          TEXT NOT NULL,
+    content        TEXT NOT NULL,
+    scope_type     TEXT NOT NULL,
+    scope_task_id  TEXT,
+    scope_topic    TEXT NOT NULL DEFAULT '',
+    why_remembered TEXT NOT NULL DEFAULT '',
+    change_reason  TEXT NOT NULL DEFAULT '',
+    actor          TEXT NOT NULL DEFAULT 'user',
+    created_at     TEXT NOT NULL,
+    UNIQUE (memory_id, revision)
+);
+CREATE INDEX IF NOT EXISTS idx_pa_memory_versions_mem
+    ON pa_memory_versions(memory_id, revision DESC);
+
+CREATE TABLE IF NOT EXISTS pa_memory_sources (
+    memory_source_id TEXT PRIMARY KEY,
+    memory_id        TEXT NOT NULL REFERENCES pa_memories(memory_id) ON DELETE CASCADE,
+    revision         INTEGER NOT NULL,
+    source_kind      TEXT NOT NULL CHECK (source_kind IN ('user_input', 'conversation_message', 'task_revision', 'decision', 'document_ref')),
+    conversation_id  TEXT,
+    message_id       TEXT,
+    task_id          TEXT,
+    task_revision    INTEGER,
+    decision_id      TEXT,
+    ref_json         JSONB,
+    quote_hash       TEXT,
+    source_id        TEXT,
+    location_id      TEXT,
+    asset_id         TEXT,
+    version_id       TEXT,
+    doc_name         TEXT,
+    excerpt          TEXT NOT NULL DEFAULT '',
+    local_only       BOOLEAN NOT NULL DEFAULT FALSE,
+    state            TEXT NOT NULL DEFAULT 'current',
+    source_event_key TEXT,
+    created_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pa_memory_sources_mem
+    ON pa_memory_sources(memory_id, revision DESC);
+CREATE INDEX IF NOT EXISTS idx_pa_memory_sources_conv
+    ON pa_memory_sources(conversation_id) WHERE conversation_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pa_memory_sources_asset
+    ON pa_memory_sources(asset_id) WHERE asset_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS pa_memory_events (
+    event_id            TEXT PRIMARY KEY,
+    memory_id           TEXT NOT NULL,
+    event_type          TEXT NOT NULL,
+    actor               TEXT NOT NULL DEFAULT 'user',
+    reason              TEXT NOT NULL DEFAULT '',
+    idempotency_key     TEXT,
+    source_event_key    TEXT,
+    suppressed_norm_key TEXT,
+    suppressed          BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at          TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pa_mem_event_idem
+    ON pa_memory_events(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pa_mem_event_src_key
+    ON pa_memory_events(source_event_key) WHERE suppressed = TRUE;
+CREATE INDEX IF NOT EXISTS idx_pa_mem_event_norm_suppressed
+    ON pa_memory_events(suppressed_norm_key) WHERE suppressed = TRUE;
+CREATE INDEX IF NOT EXISTS idx_pa_mem_event_mem
+    ON pa_memory_events(memory_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS pa_memory_relations (
+    relation_id    TEXT PRIMARY KEY,
+    from_memory_id TEXT NOT NULL REFERENCES pa_memories(memory_id) ON DELETE CASCADE,
+    to_memory_id   TEXT NOT NULL REFERENCES pa_memories(memory_id) ON DELETE CASCADE,
+    relation_type  TEXT NOT NULL CHECK (relation_type IN ('related_project', 'supersedes', 'conflicts_with')),
+    note           TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL,
+    UNIQUE (from_memory_id, to_memory_id, relation_type)
+);
+"""
+
+_MIGRATION_0016_SQL = """
+ALTER TABLE pa_messages
+    ADD COLUMN IF NOT EXISTS maintenance_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+CREATE TABLE IF NOT EXISTS pa_maintenance_settings (
+    singleton_id INTEGER PRIMARY KEY DEFAULT 1 CHECK (singleton_id = 1),
+    enabled      BOOLEAN NOT NULL DEFAULT TRUE,
+    paused_at    TEXT,
+    updated_at   TEXT NOT NULL
+);
+INSERT INTO pa_maintenance_settings (singleton_id, enabled, paused_at, updated_at)
+VALUES (1, TRUE, NULL, '2026-12-17T00:00:00+00:00')
+ON CONFLICT (singleton_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS pa_maintenance_events (
+    event_id     TEXT PRIMARY KEY,
+    event_key    TEXT NOT NULL UNIQUE,
+    event_type   TEXT NOT NULL CHECK (event_type IN ('turn_completed', 'source_changed')),
+    payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status       TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'processing', 'done', 'skipped', 'failed')),
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 3,
+    last_error   TEXT,
+    created_at   TEXT NOT NULL,
+    processed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pa_maint_events_status
+    ON pa_maintenance_events(status, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS pa_maintenance_actions (
+    action_id       TEXT PRIMARY KEY,
+    event_id        TEXT REFERENCES pa_maintenance_events(event_id) ON DELETE SET NULL,
+    memory_id       TEXT,
+    action_type     TEXT NOT NULL
+        CHECK (action_type IN ('created', 'updated', 'merged', 'conflict', 'deactivated', 'skipped')),
+    summary         TEXT NOT NULL,
+    before_revision INTEGER,
+    after_revision  INTEGER,
+    before_content  TEXT,
+    after_content   TEXT,
+    proposed_json   JSONB NOT NULL DEFAULT '{}'::jsonb,
+    resolved        BOOLEAN NOT NULL DEFAULT FALSE,
+    resolution      TEXT,
+    undone          BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at      TEXT NOT NULL,
+    resolved_at     TEXT,
+    undone_at       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pa_maint_actions_created
+    ON pa_maintenance_actions(created_at DESC);
+"""
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         version=9,
@@ -129,6 +471,11 @@ MIGRATIONS: tuple[Migration, ...] = (
     ),
     Migration(version=10, name="0010_saved_tasks", sql=_MIGRATION_0010_SQL),
     Migration(version=11, name="0011_smart_search", sql=_MIGRATION_0011_SQL),
+    Migration(version=12, name="0012_personal_agent_tasks", sql=_MIGRATION_0012_SQL),
+    Migration(version=13, name="0013_personal_agent_decisions", sql=_MIGRATION_0013_SQL),
+    Migration(version=14, name="0014_personal_agent_conversations", sql=_MIGRATION_0014_SQL),
+    Migration(version=15, name="0015_personal_agent_memories", sql=_MIGRATION_0015_SQL),
+    Migration(version=16, name="0016_personal_agent_maintenance", sql=_MIGRATION_0016_SQL),
 )
 
 

@@ -1,0 +1,46 @@
+diff --git a/desktop/src/personal-agent/ResumePanel.tsx b/desktop/src/personal-agent/ResumePanel.tsx
+--- a/desktop/src/personal-agent/ResumePanel.tsx
++++ b/desktop/src/personal-agent/ResumePanel.tsx
+@@ -253,6 +253,7 @@
+             },
+             evidence: [],
+             suggestion: null,
++            gaps: prev.mode === "assisted" ? [] : prev.gaps,
+           };
+         });
+         if (!isScope) setNeedsFreshRevision(true);
+@@ -316,6 +317,7 @@
+               ? remainingEvidence.map((item) => ({ ...item, model_selected: false }))
+               : remainingEvidence,
+             suggestion: dependsOnInvalidated ? null : prevSuggestion,
++            gaps: prev.mode === "assisted" ? [] : prev.gaps,
+             evidence_changes: alreadyListed
+               ? prev.evidence_changes
+               : [
+@@ -362,6 +364,7 @@
+           ...prev,
+           status: "partial",
+           suggestion: null,
++          gaps: prev.mode === "assisted" ? [] : prev.gaps,
+         };
+       });
+       setSuggestionNotice(errNotice);
+diff --git a/desktop/src/personal-agent/ResumePanel.test.tsx b/desktop/src/personal-agent/ResumePanel.test.tsx
+--- a/desktop/src/personal-agent/ResumePanel.test.tsx
++++ b/desktop/src/personal-agent/ResumePanel.test.tsx
+@@ -489,6 +489,7 @@
+       if (path === "/api/personal-agent/resume") {
+         return makeResumeReady({
+           mode: "assisted",
++          gaps: ["尚需确认作答时间小于30秒的样本数量。"],
+           evidence: [
+             {
+               id: "E1",
+@@ -594,6 +595,7 @@
+     fireEvent.click(screen.getByRole("button", { name: /开始整理/ }));
+ 
+     await screen.findByText("组会意见.md");
++    expect(screen.getByText(/尚需确认作答时间小于30秒/)).toBeTruthy();
+     const previewBtns = screen.getAllByRole("button", { name: "查看原文" });
+     fireEvent.click(previewBtns[1]);
+ 

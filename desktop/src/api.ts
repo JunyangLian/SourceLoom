@@ -1418,6 +1418,25 @@ async function requestBlob(path: string, retry = true): Promise<Blob> {
 // 避免核心变慢时 pending 请求越堆越多（配合超时一起兜底）。
 const inflightReads = new Map<string, Promise<unknown>>();
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: unknown;
+  readonly code?: string;
+  readonly currentRevision?: number;
+
+  constructor(status: number, message: string, detail: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+    if (detail && typeof detail === "object") {
+      const obj = detail as Record<string, unknown>;
+      if (typeof obj.code === "string") this.code = obj.code;
+      if (typeof obj.current_revision === "number") this.currentRevision = obj.current_revision;
+    }
+  }
+}
+
 async function requestOnce<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
   const token = await readApiToken();
   const response = await fetchWithTimeout(
@@ -1438,20 +1457,30 @@ async function requestOnce<T>(path: string, init?: RequestInit, retry = true): P
     return requestOnce<T>(path, init, false);
   }
   if (!response.ok) {
-    let detail = `${response.status} ${response.statusText}`;
+    let rawDetail: unknown = null;
+    let message = `${response.status} ${response.statusText}`;
     try {
       const body = await response.json();
-      if (body?.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      if (body?.detail !== undefined) {
+        rawDetail = body.detail;
+        if (typeof body.detail === "string") {
+          message = body.detail;
+        } else if (body.detail && typeof body.detail === "object" && typeof body.detail.message === "string") {
+          message = body.detail.message;
+        } else {
+          message = JSON.stringify(body.detail);
+        }
+      }
     } catch {
       /* 保留状态码信息 */
     }
-    throw new Error(detail);
+    throw new ApiError(response.status, message, rawDetail);
   }
   return (await response.json()) as T;
 }
 
 // 只读请求（GET）合并同一路径的在途调用；带自定义 signal 或写操作保持原样。
-function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
+export function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   if (method !== "GET" || init?.signal) {
     return requestOnce<T>(path, init, retry);
@@ -1527,6 +1556,85 @@ async function requestStream(
       index = buffer.indexOf("\n\n");
     }
   }
+  if (buffer.trim()) dispatch(buffer);
+}
+
+/** 通用 SSE 流请求：支持 401 刷新令牌、UTF-8 跨包、\r\n\r\n 半包缓冲、结构化 ApiError 与取消信号。 */
+export async function requestSseStream<T = unknown>(
+  path: string,
+  body: unknown,
+  onEvent: (event: T) => void,
+  signal?: AbortSignal,
+  retry = true,
+): Promise<void> {
+  const token = await readApiToken();
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (response.status === 401 && retry) {
+    apiToken = null;
+    return requestSseStream<T>(path, body, onEvent, signal, false);
+  }
+  if (!response.ok) {
+    let rawDetail: unknown = null;
+    let message = `${response.status} ${response.statusText}`;
+    try {
+      const parsed = await response.json();
+      if (parsed?.detail !== undefined) {
+        rawDetail = parsed.detail;
+        if (typeof parsed.detail === "string") {
+          message = parsed.detail;
+        } else if (parsed.detail && typeof parsed.detail === "object" && typeof parsed.detail.message === "string") {
+          message = parsed.detail.message;
+        } else {
+          message = JSON.stringify(parsed.detail);
+        }
+      }
+    } catch {
+      /* 保留状态码信息 */
+    }
+    throw new ApiError(response.status, message, rawDetail);
+  }
+  if (!response.body) {
+    throw new ApiError(500, "本地核心没有返回流式响应", null);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  const dispatch = (frame: string) => {
+    const payload = frame
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join("\n");
+    if (!payload) return;
+    try {
+      onEvent(JSON.parse(payload) as T);
+    } catch {
+      /* 忽略无法解析的损坏帧，避免打断流式读取 */
+    }
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    let index = buffer.indexOf("\n\n");
+    while (index >= 0) {
+      dispatch(buffer.slice(0, index));
+      buffer = buffer.slice(index + 2);
+      index = buffer.indexOf("\n\n");
+    }
+  }
+  buffer += decoder.decode();
   if (buffer.trim()) dispatch(buffer);
 }
 

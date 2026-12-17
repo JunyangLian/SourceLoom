@@ -1,0 +1,41 @@
+from shiyuan import db, store, scanner, indexer
+from shiyuan.personal_agent import evidence, models, tasks
+
+
+def test_scope_baseline(tmp_path):
+    conn = db.connect(tmp_path / "probe.db")
+    try:
+        db.init_db(conn)
+        sources = []
+        for folder, name, body in [
+            ("A", "研究草稿.md", "星桥研究第一轮问卷草稿。尚未说明样本筛选流程。"),
+            ("B", "导师意见.md", "星桥研究第一轮问卷。星桥排除规则：作答不足 30 秒需排除。"),
+        ]:
+            path = tmp_path / folder
+            path.mkdir()
+            (path / name).write_text(body, encoding="utf-8")
+            sid = store.add_source(conn, path, label=folder)["source_id"]
+            sources.append(sid)
+            scanner.scan_source(conn, sid)
+            indexer.index_pending(conn, sid, ignore_budget=True)
+        task = tasks.create_task(conn, models.CreateTaskRequest(
+            request_id="probe-51", source_id=sources[0], goal="星桥研究",
+            progress="已完成初稿", next_step="核对星桥排除规则"))
+
+        def collect(task_id):
+            req = models.CandidatesRequest(goal="星桥排除规则", source_id=None, task_id=task_id)
+            return [e for e in evidence.collect_candidates(conn, req)["evidence"] if e.get("ref")]
+
+        scoped, every = collect(task["task_id"]), collect(None)
+        print("scoped", [x["name"] for x in scoped], "global", [x["name"] for x in every])
+        assert all(x["ref"]["source_id"] == sources[0] for x in scoped)
+        b = next(x["ref"] for x in every if x["ref"]["source_id"] == sources[1])
+
+        def state(scope):
+            return evidence.verify_references(conn, [b], scope)["items"][0]
+
+        narrow, wide = state(sources[0]), state(None)
+        print("verify", narrow["state"], narrow["reason"], wide["state"])
+        assert narrow["reason"] == "scope_mismatch" and wide["state"] == "current"
+    finally:
+        conn.close()

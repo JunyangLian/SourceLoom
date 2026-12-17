@@ -1,0 +1,235 @@
+{
+  "format": "sourceloom.personal-agent.acceptance.v1",
+  "purpose": "Beta 2 隔离测试样例。仅写入临时目录。source、file、ref 均为测试别名，实际 ID 与摘录位置从运行时取得。",
+  "task": {
+    "goal": "比较项目验收要求",
+    "source": "A",
+    "hard_constraints": [
+      "连续运行",
+      "交付清单",
+      "海上试验"
+    ],
+    "progress": "已核对合同和执行方案，尚未确认交付日期。",
+    "next_step": "向项目负责人确认交付日期。"
+  },
+  "files": [
+    {
+      "source": "A",
+      "file": "contract",
+      "name": "设备采购合同.md",
+      "v1": "# 设备采购合同\n验收标准以连续运行 72 小时为准。交付清单需经项目负责人签字。",
+      "v2": "# 设备采购合同\n验收标准改为连续运行 96 小时。交付清单需经项目负责人签字。"
+    },
+    {
+      "source": "A",
+      "file": "plan",
+      "name": "项目执行方案.md",
+      "v1": "# 项目执行方案\n交付清单包括验收单和使用说明书。工作进度按周汇报。"
+    },
+    {
+      "source": "B",
+      "file": "other",
+      "name": "设备采购合同.md",
+      "v1": "# 设备采购合同\n验收标准以连续运行 120 小时为准。海上试验须另外安排。仅乙库可见的标记 BETA_SCOPE_CANARY_42。"
+    }
+  ],
+  "refs": [
+    {
+      "ref": "a1",
+      "file": "contract",
+      "contains": "72 小时"
+    },
+    {
+      "ref": "a2",
+      "file": "plan",
+      "contains": "交付清单"
+    }
+  ],
+  "setup": "每例独立初始化。创建 A、B 两库，写入对应 v1，经现有扫描、索引和任务查询拿到真实候选。除明确说明外，创建并保存 task 及 a1、a2。只在隔离库模拟状态。每例都断言没有跨库内容和旧模块写入。",
+  "cases": [
+    {
+      "id": "PA01",
+      "title": "重启后打开原任务",
+      "action": "两条引用均未变",
+      "expected_states": {
+        "a1": "current",
+        "a2": "current"
+      },
+      "checks": [
+        "目标、进度、下一步保留",
+        "无变更提醒",
+        "列表和重开均不改 revision"
+      ]
+    },
+    {
+      "id": "PA02",
+      "title": "候选排序变化",
+      "action": "给 A 新增多个同主题文档，或让候选窗口不再包含 a1",
+      "expected_states": {
+        "a1": "current"
+      },
+      "checks": [
+        "原始引用仍可独立核验",
+        "不得因排名改变而改绑或报失效"
+      ]
+    },
+    {
+      "id": "PA03",
+      "title": "有更新待确认",
+      "action": "模拟 version_candidates 中同一 source/asset 存在 pending，保持旧版本与 mtime 可用",
+      "expected_states": {
+        "a1": "pending",
+        "a2": "current"
+      },
+      "checks": [
+        "不自动采用新版本",
+        "交接稿不默认选入待定引用"
+      ]
+    },
+    {
+      "id": "PA04",
+      "title": "新版本已采用",
+      "action": "将 contract 替换为 v2，确认新版本已索引且保持 location 和 asset 身份；必要时使用受控数据库夹具",
+      "expected_states": {
+        "a1": "changed",
+        "a2": "current"
+      },
+      "checks": [
+        "当前依据不出现旧 72 小时",
+        "明确选择新版后才写入 96 小时",
+        "历史检查点仍指向原版本"
+      ]
+    },
+    {
+      "id": "PA05",
+      "title": "同路径换资产",
+      "action": "保留 location_id 但把它指向另一个 asset",
+      "expected_states": {
+        "a1": "unavailable"
+      },
+      "checks": [
+        "不按同名、同路径或内容相似自动改绑"
+      ]
+    },
+    {
+      "id": "PA06",
+      "title": "取消入库",
+      "action": "将原 location 的 selected 置为 0",
+      "expected_states": {
+        "a1": "unavailable"
+      },
+      "checks": [
+        "不返回该引用的路径与正文",
+        "其余引用正常"
+      ]
+    },
+    {
+      "id": "PA07",
+      "title": "知识库被移除或停用",
+      "action": "停用 A，另测移除 A，保留 B 同名材料",
+      "expected_states": {
+        "a1": "unavailable",
+        "a2": "unavailable"
+      },
+      "checks": [
+        "仍可查看用户笔记",
+        "不得查询全部知识库",
+        "无 BETA_SCOPE_CANARY_42"
+      ]
+    },
+    {
+      "id": "PA08",
+      "title": "并发保存",
+      "action": "两个客户端同时读取 revision 1，先后提交不同进度",
+      "expected_states": {},
+      "checks": [
+        "仅一方写入成功",
+        "另一方 409 且编辑文字仍可复制",
+        "无半条检查点"
+      ]
+    },
+    {
+      "id": "PA09",
+      "title": "伪造或过期引用",
+      "action": "向 A 的新增引用传入 B 的 ID，另测错误的摘录指纹",
+      "expected_states": {},
+      "checks": [
+        "拒绝整次变更且不泄漏 B 的内容",
+        "revision 和历史均不变"
+      ]
+    },
+    {
+      "id": "PA10",
+      "title": "无依据保存",
+      "action": "用空引用列表新建只含文字的任务",
+      "expected_states": {},
+      "checks": [
+        "可保存、重开、复制文字",
+        "不生成虚构出处"
+      ]
+    },
+    {
+      "id": "PA11",
+      "title": "旧草稿兼容",
+      "action": "从旧 localStorage 单草稿进入，分别模拟首次保存失败和成功",
+      "expected_states": {},
+      "checks": [
+        "失败保留草稿",
+        "成功重开仅一条任务",
+        "不自动产生重复任务"
+      ]
+    },
+    {
+      "id": "PA12",
+      "title": "删除与隔离",
+      "action": "先删除 Beta 任务，再检查 A、B、旧任务、智能检索历史和 MCP",
+      "expected_states": {},
+      "checks": [
+        "只移除该 Beta 任务及其检查点",
+        "原件、索引和旧记录不变"
+      ]
+    },
+    {
+      "id": "PA13",
+      "title": "同段不同摘录",
+      "action": "构造长文本，让同一 chunk 返回两个不同 snippet；仅选后者",
+      "expected_states": {},
+      "checks": [
+        "重开定位到被选摘录",
+        "前者没有被误勾选",
+        "文中重复短语不能猜首个位置"
+      ]
+    },
+    {
+      "id": "PA14",
+      "title": "保存后原文变化",
+      "action": "打开任务后再让 a1 失效，随后请求带原文的交接稿",
+      "expected_states": {},
+      "checks": [
+        "重新验证后提示变化",
+        "未确认前不复制旧正文",
+        "可选择仅复制个人笔记"
+      ]
+    },
+    {
+      "id": "PA15",
+      "title": "全部库任务",
+      "action": "显式以 source_id=null 建立新任务，选择来自两个库的引用，再停用 A",
+      "expected_states": {},
+      "checks": [
+        "A 引用不可用，B 引用仍可用",
+        "任务范围保持全部知识库"
+      ]
+    },
+    {
+      "id": "PA16",
+      "title": "无候选和篇幅限制",
+      "action": "A 中查询海上试验；另例用小预算制造 budget",
+      "expected_states": {},
+      "checks": [
+        "no_match 与 budget 提示区分",
+        "不得说整个库绝对没有"
+      ]
+    }
+  ]
+}

@@ -11,8 +11,9 @@ import SmartSearchView from "./views/SmartSearchView";
 import SearchView from "./views/SearchView";
 import TranslationView from "./views/TranslationView";
 import Icon, { type IconName } from "./Icon";
+import PersonalAgentEntry from "./personal-agent/Entry";
 
-export type View = "search" | "smart" | "library" | "inbox" | "translation" | "sprite" | "settings";
+export type View = "search" | "smart" | "library" | "inbox" | "translation" | "sprite" | "personal-agent" | "settings";
 
 const SIDEBAR_COLLAPSED_KEY = "shiyuan.sidebar.collapsed";
 
@@ -22,6 +23,7 @@ const NAV: { key: View; label: string; hint: string; icon: IconName }[] = [
   { key: "library", label: "知识库", hint: "放入 · 解析 · 打开", icon: "library" },
   { key: "inbox", label: "收件箱", hint: "待处理 · 入库", icon: "inbox" },
   { key: "sprite", label: "小精灵", hint: "显示 · 位置", icon: "spark" },
+  { key: "personal-agent", label: "Personal Agent", hint: "接续任务 · 交接", icon: "personal-agent" },
   { key: "settings", label: "设置", hint: "更新 · 存储 · 模型", icon: "settings" },
 ];
 
@@ -132,7 +134,7 @@ export default function App() {
   const coreStatusText =
     online === null ? "连接本地核心…" : online ? "本地核心已就绪" : "本地核心未启动";
   const statusTone = online ? "ok" : online === false ? "bad" : "";
-  const versionTag = `v${version || "0.9.0"}`;
+  const versionTag = `v${version || "0.10.0"}`;
 
   const pages: { key: View; node: ReactNode }[] = [
     { key: "search", node: <SearchView ready={online === true} active={view === "search"}
@@ -153,6 +155,7 @@ export default function App() {
       ),
     },
     { key: "sprite", node: <SpriteManagerView /> },
+    { key: "personal-agent", node: <PersonalAgentEntry active={view === "personal-agent"} ready={online === true} /> },
     { key: "settings", node: <SettingsView ready={online === true} /> },
   ];
 
@@ -185,7 +188,7 @@ export default function App() {
               ? `${item.label} · ${coreStatusText} · ${versionTag} · 默认离线`
               : counts[item.key]
                 ? `${item.label} · ${counts[item.key]} 项待处理`
-                : item.label;
+                : item.key === "personal-agent" ? "Personal Agent（Beta）" : item.label;
             return (
               <button
                 key={item.key}
@@ -193,6 +196,7 @@ export default function App() {
                 aria-current={view === item.key ? "page" : undefined}
                 onClick={() => changeView(item.key)}
                 title={itemTitle}
+                aria-label={item.key === "personal-agent" ? itemTitle : undefined}
               >
                 <span className="nav-icon" aria-hidden="true">
                   <Icon name={item.icon} size={18} />
@@ -211,7 +215,12 @@ export default function App() {
                   </span>
                 ) : (
                   <span className="nav-text">
-                    <span className="nav-label">{item.label}</span>
+                    {item.key === "personal-agent" ? (
+                      <span className="nav-label-row">
+                        <span className="nav-label">{item.label}</span>
+                        <span className="nav-version">Beta</span>
+                      </span>
+                    ) : <span className="nav-label">{item.label}</span>}
                     <span className="nav-hint">{item.hint}</span>
                   </span>
                 )}

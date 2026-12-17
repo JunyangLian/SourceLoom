@@ -400,12 +400,14 @@ async function openLibraryDetail() {
 }
 
 describe("页面整合", () => {
-  it("一级导航按检索、智能检索、知识库、收件箱、小精灵、设置排序", async () => {
+  it("在设置前提供独立的 Personal Agent 入口，保留原导航顺序", async () => {
     const { container } = await renderApp();
     const labels = [...container.querySelectorAll(".nav .nav-label")].map(
       (element) => element.textContent,
     );
-    expect(labels).toEqual(["检索", "智能检索", "知识库", "收件箱", "小精灵", "设置"]);
+    expect(labels).toEqual(["检索", "智能检索", "知识库", "收件箱", "小精灵", "Personal Agent", "设置"]);
+    expect(screen.getByRole("button", { name: "Personal Agent（Beta）" })).toBeTruthy();
+    expect(screen.queryByLabelText("任务目标")).toBeNull();
   });
 
   it("知识库可以列出多个知识库并打开文件预览", async () => {
@@ -1545,5 +1547,15 @@ describe("页面整合", () => {
       backend: "mt",
     });
     expect(await screen.findByText("Hello world")).toBeTruthy();
+  });
+
+  it("未打开 Personal Agent 页时不触发 Beta 接口请求或挂载工作区", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    await renderApp();
+    expect(await screen.findByRole("heading", { name: "检索" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Personal Agent 工作区" })).toBeNull();
+    const paCalls = fetchSpy.mock.calls.filter(([url]) => String(url).includes("/api/personal-agent"));
+    expect(paCalls).toHaveLength(0);
+    fetchSpy.mockRestore();
   });
 });

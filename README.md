@@ -121,12 +121,19 @@ flowchart LR
 - 检索范围分三档：项目主资料、主资料加关联资料、全局。
 - 隐私策略：`external_allowed` 允许外部读取；`local_only` 不开放 MCP 与外部令牌，也不会调用外部模型。
 
+### Personal Agent（Beta）
+
+- **多对话工作区**：支持多会话创建、搜索、置顶、重命名与流式续接；默认全库只读检索个人资料，识别单轮或跨轮知识库范围与原文引用，并严格与既有的全文搜索、智能检索、MCP 与数据源列表保持单向隔离。
+- **用户可管理记忆库（我的记忆）**：支持通过对话或手工界面管理个人偏好、项目进展与决定、资料摘记及经验关联；记忆卡片（`[M1]`）与原件引文（`[1]`）严格分离显示，完整保存版本历史与差异对照，支持锁定防覆盖、回收站恢复及彻底删除（不可逆且防止旧事件重演）。
+- **事件驱动自动化维护**：从自然对话中筛选稳定偏好与可验证资料摘记，过滤一次性要求、假设句与提示注入；原件更新后自动演化未锁定摘记并留存旧版，对已锁定或用户确认的记忆生成冲突仲裁（保留原值 / 采用新版 / 分开保存），支持随时一键暂停自动维护或单条撤销。
+- **任务续接与证据对比辅助**：支持基于原件证据的任务交接稿生成与依据变化复核、跨文档数值与口径差异对照，以及绑定原件硬约束的双方案决策记录（仅由用户最终拍板）。
+
 ## 系统架构
 
 ```mermaid
 flowchart TB
     subgraph DESKTOP["桌面端 · Tauri 2 + React"]
-        MAIN["主窗口<br/>检索 · 智能检索 · 知识库 · 收件箱 · 小精灵 · 设置"]
+        MAIN["主窗口<br/>检索 · 智能检索 · 知识库 · 收件箱 · 小精灵 · Personal Agent（Beta） · 设置"]
         SPRITE["小精灵 · 最近收集 · 贴屏预览"]
     end
 
@@ -134,7 +141,7 @@ flowchart TB
         API["HTTP API<br/>令牌校验 · 应用内更新"]
         INGEST["扫描 · 解析 · 内置 PP-OCR"]
         RETRIEVE["检索 · 智能检索 · 证据选择 · 知识包"]
-        FEATURE["智能回答 · 版式译文 · 本地翻译<br/>隐私门禁 · 自动脱敏 · 注入防护"]
+        FEATURE["智能回答 · 版式译文 · 本地翻译 · Personal Agent（Beta）<br/>隐私门禁 · 自动脱敏 · 注入防护"]
     end
 
     PG[("内嵌 PostgreSQL<br/>资产 · 分块 · 全文索引 · 迁移 · 任务队列")]
@@ -157,12 +164,13 @@ flowchart TB
 ```text
 core/
   shiyuan/            本地核心：HTTP API、扫描解析、OCR、检索、知识包、智能回答、
-                      隐私门禁与脱敏、注入防护、版本迁移、任务队列、应用内更新、翻译、MCP
+                      Personal Agent（Beta）、隐私门禁与脱敏、注入防护、版本迁移、
+                      任务队列、应用内更新、翻译、MCP
   tests/              pytest 测试
   benchmarks/         检索、扫描等基准脚本
   shiyuan-core.spec   PyInstaller 打包配置（onedir 核心）
 desktop/
-  src/                React 界面：检索、知识库、收件箱、翻译、小精灵、设置
+  src/                React 界面：检索、知识库、收件箱、翻译、小精灵、Personal Agent（Beta）、设置
   src-tauri/          Tauri 2 外壳（Rust）：窗口、系统集成、托管核心、优雅停机与无损更新
 docs/                 产品设计、架构演进路线、基座评测、解析策略、项目知识空间与基准记录
 ```
@@ -492,12 +500,19 @@ Chinese-to-English and English-to-Chinese translation runs on your machine. It u
 - Search runs at three scopes: the project's primary material, primary plus related material, and everything.
 - Privacy policy: `external_allowed` permits external read access. `local_only` disables MCP and external tokens and prevents external models from being called.
 
+### Personal Agent (Beta)
+
+- **Multi-conversation workspace**: Create, search, pin, rename and stream follow-up conversations across your local libraries with source-verified citations, while enforcing strict one-way isolation so legacy search, smart search, MCP and libraries never read Personal Agent tables.
+- **User-managed memory database**: Manage personal preferences, project progress and decisions, verified source notes and reusable experience with clear separation between memory badges (`[M1]`) and source citations (`[1]`), full version history diffs, overwrite locks, trash recovery and irreversible purge with replay suppression.
+- **Event-driven automated maintenance**: Captures stable preferences and verified source notes from natural turns while filtering one-off requests, hypotheticals and prompt injections; evolves unlocked notes incrementally on source updates, raises conflict arbitration (`keep_old` / `adopt_new` / `save_separate`) when locked or user-confirmed items are affected, and supports instant pause and single-action undo.
+- **Task handoff, comparison and decision support**: Generates evidence-backed task handoffs with staleness re-checks, compares metrics and scopes across documents, and evaluates candidate options against cited hard constraints while keeping final decisions strictly with the user.
+
 ## Architecture
 
 ```mermaid
 flowchart TB
     subgraph DESKTOP["Desktop · Tauri 2 + React"]
-        MAIN["Main window<br/>search · smart search · libraries · inbox · sprite · settings"]
+        MAIN["Main window<br/>search · smart search · libraries · inbox · sprite · Personal Agent (Beta) · settings"]
         SPRITE["Sprite · recent captures · pinned previews"]
     end
 
@@ -505,7 +520,7 @@ flowchart TB
         API["HTTP API<br/>token check · in-app updater"]
         INGEST["Scan · parse · bundled PP-OCR"]
         RETRIEVE["Search · smart search · evidence · knowledge packs"]
-        FEATURE["Agentic answers · layout translation · local translation<br/>privacy gate · auto redaction · prompt guard"]
+        FEATURE["Agentic answers · layout translation · local translation · Personal Agent (Beta)<br/>privacy gate · auto redaction · prompt guard"]
     end
 
     PG[("Embedded PostgreSQL<br/>assets · chunks · full-text index · migrations · jobs")]
@@ -528,13 +543,14 @@ flowchart TB
 ```text
 core/
   shiyuan/            Local core: HTTP API, scanning and parsing, OCR, search,
-                      knowledge packs, agentic answers, privacy gate & redaction,
-                      prompt guard, migrations, job queue, in-app updater, translation, MCP
+                      knowledge packs, agentic answers, Personal Agent (Beta),
+                      privacy gate & redaction, prompt guard, migrations,
+                      job queue, in-app updater, translation, MCP
   tests/              pytest suite
   benchmarks/         retrieval, scanning and other benchmark scripts
   shiyuan-core.spec   PyInstaller spec for the bundled core (onedir)
 desktop/
-  src/                React UI: search, libraries, inbox, translation, sprite, settings
+  src/                React UI: search, libraries, inbox, translation, sprite, Personal Agent (Beta), settings
   src-tauri/          Tauri 2 shell (Rust): windows, OS integration, graceful shutdown & updater
 docs/                 product design, cognitive engine roadmap, baseline evaluation, benchmarks
 ```

@@ -1,0 +1,173 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import Workspace from "./Workspace";
+
+const mocks = vi.hoisted(() => ({
+  libraries: vi.fn(),
+  request: vi.fn(),
+}));
+
+vi.mock("../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api")>();
+  return {
+    ...actual,
+    request: mocks.request,
+    api: { ...actual.api, libraries: mocks.libraries },
+  };
+});
+
+function makeRef(id: string, version = "ver_1") {
+  return {
+    source_id: "src_A",
+    location_id: `loc_${id}`,
+    asset_id: `ast_${id}`,
+    version_id: version,
+    chunk_id: `chk_${id}`,
+    start: 0,
+    end: 10,
+    normalization: "ws-v1" as const,
+    quote_hash: "a".repeat(64),
+  };
+}
+
+const taskOneSummary = {
+  task_id: "pa_t1",
+  source_id: "src_A",
+  source_label: "项目资料",
+  revision: 1,
+  goal: "比较项目验收要求",
+  next_step_summary: "向项目负责人确认交付日期。",
+  has_progress: true,
+  ref_count: 1,
+  created_at: "2026-12-16T09:00:00+08:00",
+  updated_at: "2026-12-16T09:00:00+08:00",
+  saved_at: "2026-12-16T09:00:00+08:00",
+};
+
+function makeDetail(id: string, goal: string, state: "current" | "changed" | "unavailable" = "current") {
+  const ref = makeRef(id, "ver_1");
+  return {
+    task: {
+      task_id: id,
+      source_id: "src_A",
+      source_label: state === "unavailable" ? "原知识库已移除" : "项目资料",
+      revision: 1,
+      created_at: "2026-12-16T09:00:00+08:00",
+      updated_at: "2026-12-16T09:00:00+08:00",
+    },
+    checkpoint: {
+      task_id: id,
+      revision: 1,
+      goal,
+      hard_constraints: ["连续运行"],
+      progress: `进度-${goal}`,
+      next_step: `下一步-${goal}`,
+      evidence_refs: [{ ...ref, name: "设备采购合同.md", page: 1, sheet: null }],
+      saved_at: "2026-12-16T09:00:00+08:00",
+    },
+    review: {
+      checked_at: "2026-12-16T10:00:00+08:00",
+      source_label: state === "unavailable" ? "原知识库已移除" : "项目资料",
+      scope_issue: state === "unavailable" ? { code: "source_removed", message: "原知识库已移除" } : null,
+      items: [
+        {
+          ref: { ...ref, name: "设备采购合同.md", page: 1, sheet: null },
+          name: "设备采购合同.md",
+          current_name: state === "unavailable" ? null : "设备采购合同.md",
+          ext: state === "unavailable" ? null : "md",
+          path: state === "current" ? "D:/A/设备采购合同.md" : null,
+          state,
+          reason: state === "changed" ? "version_changed" : state === "unavailable" ? "source_removed" : null,
+          saved_version_id: "ver_1",
+          current_version_id: state === "changed" ? "ver_2" : state === "current" ? "ver_1" : null,
+          page: 1,
+          sheet: null,
+          snippet: state === "current" ? "连续运行 72 小时" : null,
+          saved_excerpt_available: state !== "unavailable",
+          saved_snippet: state === "unavailable" ? null : "连续运行 72 小时",
+          current_preview: state === "changed"
+            ? { location_id: "loc_" + id, name: "设备采购合同.md", ext: "md", path: "D:/A/设备采购合同.md", page: null, sheet: null }
+            : null,
+        },
+      ],
+    },
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  mocks.libraries.mockReset().mockResolvedValue({ items: [{ library_id: "src_A", name: "项目资料" }] });
+  mocks.request.mockReset();
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: vi.fn().mockResolvedValue(undefined) },
+  });
+});
+
+describe("Beta 2.1 · 交接稿最终核验", () => {
+  async function start(states: ("current" | "pending" | "changed" | "missing")[]) {
+    const current = makeDetail("pa_t1", taskOneSummary.goal);
+    let count = 0;
+    mocks.request.mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/personal-agent/tasks?")) {
+        return { items: [taskOneSummary], total: 1, limit: 20, offset: 0 };
+      }
+      if (path === "/api/personal-agent/tasks/pa_t1") return current;
+      if (path === "/api/personal-agent/review") {
+        const state = states[count++] ?? "changed";
+        const original = current.review.items[0];
+        const item = state === "pending" ? { ...original, state, reason: "pending_update" } :
+          state === "changed" ? makeDetail("pa_t1", taskOneSummary.goal, "changed").review.items[0] : original;
+        return { ...current.review, task_id: "pa_t1", current_revision: 1, stale_revision: false,
+          checked_at: "2026-12-16T10:0" + (count + 3) + ":00+08:00", items: state === "missing" ? [] : [item] };
+      }
+      throw new Error("Unexpected call " + path);
+    });
+    const view = render(<Workspace active ready />);
+    fireEvent.click(await screen.findByRole("button", { name: "继续" }));
+    await screen.findByDisplayValue(taskOneSummary.goal);
+    const click = async (name: RegExp) => {
+      const button = await screen.findByRole("button", { name });
+      await act(async () => { fireEvent.click(button); });
+    };
+    return { view, click, reviews: () => count, writes: vi.mocked(navigator.clipboard.writeText) };
+  }
+
+  it("PA17 本地核心中断后不自动复制上次的原文", async () => {
+    const { view, click, writes } = await start([]);
+    view.rerender(<Workspace active ready={false} />);
+    await click(/复制 Markdown/);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("PA18 预览后 current 变 pending，暂停并提示，不能静默删减复制", async () => {
+    const { click, writes, reviews } = await start(["current", "pending"]);
+    await click(/预览交接稿/);
+    expect((screen.getByLabelText("交接稿正文") as HTMLTextAreaElement).value).toContain("连续运行 72 小时");
+    await click(/复制 Markdown/);
+    expect(reviews()).toBe(2);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("PA19 复制结果使用刚刚返回的核验时间", async () => {
+    const { click, writes } = await start(["current"]);
+    await click(/复制 Markdown/);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(writes.mock.calls[0][0]).toContain("2026-12-16T10:04:00+08:00");
+  });
+
+  it("PA20 响应缺项时不能复用旧的 current 正文", async () => {
+    const { click, writes } = await start(["missing"]);
+    await click(/复制 Markdown/);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("PA21 用户确认时重新核验，第二次有变化继续阻止复制", async () => {
+    const { click, writes, reviews } = await start(["changed", "current"]);
+    await click(/复制 Markdown/);
+    expect(writes).not.toHaveBeenCalled();
+    await click(/确认复制当前交接稿/);
+    expect(reviews()).toBe(2);
+    expect(writes).not.toHaveBeenCalled();
+  });
+});

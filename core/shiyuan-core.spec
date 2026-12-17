@@ -12,6 +12,7 @@ hiddenimports = [
     'rapidocr.inference_engine.onnxruntime', 'rapidocr.inference_engine.onnxruntime.main',
     'rapidocr.inference_engine.onnxruntime.provider_config',
 ]
+hiddenimports += collect_submodules('shiyuan.personal_agent')
 datas += collect_data_files('jieba')
 datas += collect_data_files('rapidocr')
 datas += collect_data_files('onnxruntime')

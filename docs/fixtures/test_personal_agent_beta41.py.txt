@@ -1,0 +1,88 @@
+"""复制到 core/tests/test_personal_agent_beta41.py 后，用专用 PostgreSQL 测试库运行。
+复用 Beta 4 的真实入库夹具，要求 tests/conftest.py 的独立 schema 与临时目录。
+"""
+import runpy
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+support = runpy.run_path(str(Path(__file__).with_name("test_personal_agent_decisions.py")))
+url = "/api/personal-agent/decisions"
+
+
+@pytest.fixture()
+def setup_task(tmp_path):
+    conn, client, sid, _, tid, docs, _ = support["_seed_procurement_library"](tmp_path)
+    try:
+        price = support["_std_constraints"]()[0]
+        base = dict(task_id=tid, base_revision=1, question="核对每套含税总价",
+                    options=support["_std_options"](), constraints=[price], bindings=[
+                        dict(option_id=oid, constraint_id="c_price", ref=docs[f"方案{name}.md"]["ref"],
+                             confirmed=True, relation_mode="same_metric") for oid, name in [("A", "甲"), ("B", "乙")]])
+        yield conn, client, sid, tid, docs, base
+    finally:
+        support["_close"](conn)
+
+
+def non_decisive(response):
+    if response.status_code in (409, 422):
+        return
+    assert response.status_code == 200, response.text
+    ev = response.json()["evaluation"]
+    assert len(ev["cells"]) == 2
+    assert {c["status"] for c in ev["cells"]} == {"needs_verify"}, ev["summary_text"]
+    assert not any(c["all_passed"] for c in ev["option_summaries"])
+
+
+def test_p41_01_label_by_id(setup_task):
+    _, client, _, _, _, body = setup_task
+    body["options"].reverse()
+    response = client.post(url + "/evaluate", json=body)
+    assert response.status_code == 200
+    ev = response.json()["evaluation"]
+    assert ev["both_passed"]
+    cells = {c["option_id"]: c["display_value"] for c in ev["cells"]}
+    assert "78" in cells["A"] and "79" in cells["B"]
+    for opt in body["options"]:
+        assert opt["label"] + "「" + cells[opt["option_id"]] + "」" in ev["comparison_note"]
+
+
+@pytest.mark.parametrize("case", ["missing_binding_confirmation", "constraint_false",
+                                  "wrong_threshold", "wrong_span"])
+def test_p41_02_to_05_fail_closed(setup_task, case):
+    _, client, _, _, docs, body = setup_task
+    c = body["constraints"][0]
+    if case == "missing_binding_confirmation":
+        for b in body["bindings"]:
+            b.pop("confirmed")
+    elif case == "constraint_false":
+        c["confirmed"] = False
+    else:
+        unit = docs["采购要求.md"]
+        pos = unit["snippet"].index("80") if case == "wrong_threshold" else 1
+        c.update(source_mode="evidence", source_ref=unit["ref"], confirmed=True,
+                 source_span={"start": pos, "end": pos + 2})
+        if case == "wrong_threshold":
+            c["value"] = "70"
+    non_decisive(client.post(url + "/evaluate", json=body))
+
+
+def test_p41_06_no_archived_excerpt_after_unselect(setup_task):
+    conn, client, sid, tid, docs, body = setup_task
+    response = client.post(url + "/evaluate", json=body)
+    assert response.status_code == 200, response.text
+    evaluated = response.json()
+    assert evaluated["evaluation"]["both_passed"]
+    saved = client.post(url, json={**body, "fingerprint": evaluated["fingerprint"],
+                        "request_id": uuid4().hex, "choice": "A", "rationale": "试用记录"})
+    assert saved.status_code in (200, 201), saved.text
+    conn.execute("UPDATE asset_locations SET selected=0 WHERE source_id=?", (sid,))
+    history = client.get(f"/api/personal-agent/tasks/{tid}/decisions").json()["items"][0]
+    assert history["current_evidence_status"]["needs_review"]
+    assert history["recorded"]["rationale"] == "试用记录"
+    archived = history["recorded"]["evaluation"]["cells"]
+    assert not any((c.get("citation") or {}).get("snippet") for c in archived)
+    stored = conn.execute("SELECT evaluation_json FROM pa_decisions WHERE task_id=?", (tid,)).fetchone()
+    for name in ["方案甲.md", "方案乙.md"]:
+        assert docs[name]["snippet"] not in str(stored["evaluation_json"])

@@ -1,0 +1,41 @@
+"""Beta 5.0 补充复核。只用受控模型替身，沿用 tests 里的隔离样例。"""
+import json
+import pytest
+from shiyuan import knowledge
+from test_personal_agent_resume import corpus_env, _configure_external_model, _pick_first_ref
+from test_personal_agent_resume_review import resume
+
+
+@pytest.mark.parametrize("withdraw,selected", [(False, "E1"), (True, "E1"), (False, "E2"), (True, "E2")])
+def test_resume_citation_dependency(corpus_env, monkeypatch, withdraw, selected):
+    env = corpus_env
+    conn = env["conn"]
+    _configure_external_model(conn)
+    ref, _ = _pick_first_ref(conn, goal="样本排除标准", source_id=env["src_a"])
+    calls = []
+    def stub(settings, messages, *args, **kwargs):
+        calls.append(json.dumps(messages, ensure_ascii=False))
+        if len(calls) == 1:
+            return json.dumps({"queries":[{"q":"样本排除标准","purpose":"核对筛选要求"}]})
+        if withdraw:
+            conn.execute("UPDATE asset_locations SET selected = 0 WHERE location_id = ?", (ref["location_id"],))
+            conn.commit()
+        return json.dumps({"selected_ids":[selected], "action":"请按 E2 的组会意见，在草稿中补充小于30秒的排除标准。",
+                           "basis":"依据 E2 核对样本要求", "insufficient_evidence":False, "gaps":[]})
+    monkeypatch.setattr(knowledge, "_request", stub)
+    result = resume(env, "信任研究做到哪了？")
+    assert len(calls) == 2 and "[E2]" in calls[1] and "组会意见.md" in calls[1]
+    live = {item["id"]:item["name"] for item in result["evidence"]}
+    s = result.get("suggestion") or {}
+    print(withdraw,selected,live,result["mode"],s)
+    if withdraw:
+        assert "组会意见.md" not in live.values()
+        assert any(c["state"] == "unavailable" and c["ref"]["location_id"] == ref["location_id"] for c in result["evidence_changes"])
+        assert "E2" not in json.dumps(s,ensure_ascii=False)
+        assert "小于30秒" not in json.dumps(s,ensure_ascii=False)
+    else:
+        assert live["E2"] == "组会意见.md"
+        if selected == "E2":
+            assert result["mode"] == "assisted"
+        if "E2" in s.get("action",""):
+            assert "E2" in s.get("evidence_ids",[])

@@ -1,0 +1,74 @@
+"""Beta 5.0 续接任务补充验收。复用隔离样例，不访问真实服务。"""
+import json
+from shiyuan import knowledge
+from shiyuan.personal_agent import models, tasks
+from test_personal_agent_resume import corpus_env, _configure_external_model, _uid
+
+def resume(env, message, **options):
+    r = env["client"].post("/api/personal-agent/resume", json={"message": message, **options})
+    assert r.status_code == 200, r.text[:100]
+    return r.json()
+
+def test_unrelated_topic(corpus_env):
+    # 只有“城西租房进度”，没有“城西医院挂号”。
+    d = resume(corpus_env, "城西医院挂号上次做到哪了？")
+    print("X1", d["status"], (d.get("checkpoint") or {}).get("goal"))
+    assert d["status"] in ("choose_task", "no_task")
+
+def test_pagination(corpus_env):
+    env = corpus_env
+    for i in range(6):
+        tasks.create_task(env["conn"],models.CreateTaskRequest(request_id=_uid(),goal=f"读书会第{i+1}期", source_id=env["src_a"]))
+    tasks.create_task(env["conn"],models.CreateTaskRequest(request_id=_uid(),goal="无关家务",source_id=env["src_a"]))
+    pages=[resume(env, "读书会上次做到哪了？",candidate_offset=i) for i in [0,5]]
+    names=[c["goal"] for d in pages for c in d["candidates"]]
+    print("X2", [p["candidate_total"] for p in pages], names)
+    assert [p["candidate_total"] for p in pages]==[6,6]
+    assert len(set(names))==len(names)==6 and all("读书会" in n for n in names)
+
+def test_fabricated_reference_in_prose(corpus_env,monkeypatch):
+    env=corpus_env
+    _configure_external_model(env["conn"])
+    calls=[]
+    def stub(*args, **kwargs):
+        calls.append(1)
+        if len(calls)==1:
+            return json.dumps({"queries":[{"q":"样本排除标准","purpose":"核对方法"}]})
+        return json.dumps({"selected_ids":["E1"],"action":"请按 E99 提出的标准重新核对样本。","basis":"参见 E99 的要求","insufficient_evidence":False,"gaps":[]})
+    monkeypatch.setattr(knowledge,"_request",stub)
+    d=resume(env, "信任研究做到哪了？")
+    print("X3", [e["id"] for e in d["evidence"]],d["suggestion"])
+    assert len(calls)==2
+    assert "E99" not in json.dumps(d["suggestion"])
+
+def test_revoked_before_second_call(corpus_env,monkeypatch):
+    env=corpus_env
+    conn=env["conn"]
+    _configure_external_model(conn)
+    seen=[]
+    def stub(settings, messages, *args, **kwargs):
+        seen.append(json.dumps(messages, ensure_ascii=False))
+        if len(seen)==1:
+            conn.execute("UPDATE asset_locations SET selected = 0 WHERE location_id = ?", (env["draft_ref"]["location_id"],))
+            conn.commit()
+            return json.dumps({"queries":[{"q":"样本排除标准","purpose":"核对方法"}]})
+        return json.dumps({"selected_ids":[],"action":"请重新核对研究进度和方法。","basis":"已保存任务","insufficient_evidence":True,"gaps":[]})
+    monkeypatch.setattr(knowledge,"_request",stub)
+    d=resume(env,"信任研究做到哪了？")
+    print("X4",len(seen),[e["state"] for e in d["evidence_changes"]],"old text in second call", "初版设想" in "".join(seen[1:]))
+    assert len(seen)>=1 and any(e["state"]=="unavailable" for e in d["evidence_changes"])
+    assert "初版设想" not in "".join(seen[1:])
+
+def test_irrelevant_query(corpus_env,monkeypatch):
+    env=corpus_env
+    _configure_external_model(env["conn"])
+    calls=[]
+    def stub(*args,**kwargs):
+        calls.append(1)
+        if len(calls)==1:
+            return json.dumps({"queries":[{"q":"城西租房","purpose":"找租房材料"}]})
+        return json.dumps({"selected_ids":["E99"],"action":"这是无效引用，测试回退。","basis":"","insufficient_evidence":False,"gaps":[]})
+    monkeypatch.setattr(knowledge,"_request",stub)
+    d=resume(env,"信任研究做到哪了？")
+    print("X5",d["stats"]["queries_tried"],[e["name"] for e in d["evidence"]],d["suggestion"]["action"])
+    assert not any("租房" in e["name"] for e in d["evidence"])

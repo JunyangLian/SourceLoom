@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 export type IconName =
+  | "personal-agent"
   | "search"
   | "library"
   | "inbox"
@@ -23,6 +24,13 @@ export type IconName =
   | "globe";
 
 const paths: Record<IconName, ReactNode> = {
+  "personal-agent": (
+    <>
+      <circle cx="12" cy="12" r="2" />
+      <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-42 12 12)" />
+      <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(42 12 12)" />
+    </>
+  ),
   search: (
     <>
       <circle cx="11" cy="11" r="6.5" />

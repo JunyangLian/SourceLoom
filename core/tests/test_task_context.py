@@ -220,7 +220,7 @@ def test_migration_from_9_keeps_existing_sources(tmp_path, monkeypatch):
             db.init_db(conn)
             assert migrations.current_version(conn) == 9
             sid = store.add_source(conn, tmp_path)["source_id"]
-        assert migrations.apply_all(conn) == [10, 11]
+        assert migrations.apply_all(conn) == [m.version for m in migrations.MIGRATIONS if m.version >= 10]
         assert migrations.apply_all(conn) == []
         assert store.get_source(conn, sid)
     finally:
