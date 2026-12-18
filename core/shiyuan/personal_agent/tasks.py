@@ -420,4 +420,8 @@ def delete_task(conn, task_id: str, revision: int) -> dict[str, Any]:
                 {"current_revision": int(row["revision"])},
             )
         conn.execute("DELETE FROM pa_tasks WHERE task_id = ?", (task_id,))
+        # 来源任务删除即结束其跟进：停止后续检索与送模，旧发现失效（同事务）
+        from . import followups as _followups  # noqa: PLC0415 - 避免模块级循环依赖
+
+        _followups.handle_task_deleted(conn, task_id)
     return {"deleted": True}

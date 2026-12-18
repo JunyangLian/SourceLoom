@@ -1,0 +1,60 @@
+"""End-to-end checks for near-candidate review before the 5.4B UI."""
+import json
+
+from shiyuan import knowledge
+from test_personal_agent_beta54a_followups import (
+    FU, _add_doc, _configure_external_model, _create, _ready, _run, fu_env,
+)
+
+PARAPHRASE = "星桥研究规定：剔除作答时长低于 30 秒的受试者。"
+
+
+def _setup(env, monkeypatch):
+    _configure_external_model(env["conn"])
+    calls = []
+
+    def stub(settings, messages, timeout, **kwargs):
+        calls.append(1)
+        return json.dumps({"selected_ids": ["C1"]})
+
+    monkeypatch.setattr(knowledge, "_request", stub)
+    return env["client"], calls
+
+
+def _add(env):
+    _add_doc(env, "lib_b", env["src_b"], "补充.md", "# 组会纪要\n" + PARAPHRASE + "\n")
+
+
+def test_existing_paraphrase(fu_env, monkeypatch):
+    client, calls = _setup(fu_env, monkeypatch)
+    _add(fu_env)
+    fid = _create(client)["followup_id"]
+    for _ in range(3):
+        _run(client)
+    print("existing", len(calls), len(_ready(client, fid)))
+    assert len(calls) == 1 and len(_ready(client, fid)) == 1
+
+
+def test_budget_continues(fu_env, monkeypatch):
+    client, calls = _setup(fu_env, monkeypatch)
+    ids = [_create(client, gap_text=f"星桥研究报告{i}需要样本排除标准")["followup_id"] for i in range(5)]
+    _add(fu_env)
+    counts = []
+    for _ in range(3):
+        _run(client)
+        counts.append((len(calls), sum(len(_ready(client, fid)) for fid in ids)))
+    print("budget (cumulative calls, ready)", counts)
+    assert counts[0][0] <= 4 and counts[-1] == (5, 5)
+
+
+def test_near_round_unconfirmed(fu_env, monkeypatch):
+    client, calls = _setup(fu_env, monkeypatch)
+    fid = _create(client, gap_text="仅跟进星桥第一轮的样本排除标准",
+                  qualifiers=["第一轮", "样本排除标准"])["followup_id"]
+    _add(fu_env)
+    _run(client)
+    details = client.get(f"{FU}/{fid}").json()
+    cards = _ready(client, fid)
+    print("missing round", len(calls), details["status"], [(c["blockers"], c["provisional"]) for c in cards])
+    assert details["status"] == "active"
+    assert all(c["provisional"] and "round_unconfirmed" in c["blockers"] for c in cards)

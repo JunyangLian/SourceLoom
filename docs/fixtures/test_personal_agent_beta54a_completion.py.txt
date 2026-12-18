@@ -1,0 +1,91 @@
+"""复用 test_personal_agent_beta54a_followups.py 的合成库。"""
+from datetime import date, timedelta
+import json
+
+from shiyuan import knowledge
+from test_personal_agent_beta54a_followups import (
+    BASE, FU, XINGQIAO_RULE, _add_doc, _configure_external_model, _create,
+    _ready, _run, fu_env,
+)
+
+
+def add(env, name, text):
+    return _add_doc(env, "lib_b", env["src_b"], name, "# 组会纪要\n" + text + "\n")
+
+
+def test_expired_then_valid_quote(fu_env):
+    c = fu_env["client"]
+    fid = _create(c, gap_text="工作站采购需要有效的报价，包含金额和有效期",
+                  subject="工作站采购", qualifiers=["报价", "金额", "有效期"])["followup_id"]
+    old = date.today() - timedelta(days=30)
+    new = date.today() + timedelta(days=30)
+    add(fu_env, "旧报价.md", f"工作站采购报价金额 3 万元，有效期至 {old}。")
+    _run(c)
+    initial = c.get(f"{FU}/{fid}").json()
+    add(fu_env, "有效报价.md", f"工作站采购报价金额 4 万元，有效期至 {new}。")
+    _run(c)
+    cards = _ready(c, fid)
+    print("quote", initial["status"], initial["stopped_reason"], [x["summary"] for x in cards])
+    assert any("4 万元" in x["summary"] for x in cards)
+
+
+def test_wrong_link_then_correct(fu_env):
+    c = fu_env["client"]
+    fid = _create(c)["followup_id"]
+    add(fu_env, "旧研究.md", XINGQIAO_RULE)
+    _run(c)
+    first, = _ready(c, fid)
+    c.post(f"{BASE}/findings/{first['finding_id']}/feedback", json={"feedback": "wrong_link"}).raise_for_status()
+    initial = c.get(f"{FU}/{fid}").json()
+    add(fu_env, "本次研究.md", XINGQIAO_RULE.replace("30", "55"))
+    _run(c)
+    cards = _ready(c, fid)
+    print("wrong-link", initial["status"], initial["stopped_reason"], len(cards))
+    assert any("55 秒" in x["summary"] for x in cards)
+
+
+def test_continuous_rebind_after_unrelated_edit(fu_env):
+    c = fu_env["client"]
+    fid = _create(c, completion={"once": False})["followup_id"]
+    add(fu_env, "纪要.md", XINGQIAO_RULE)
+    _run(c)
+    first, = _ready(c, fid)
+    add(fu_env, "纪要.md", XINGQIAO_RULE + "\n下次汇报在线下会议室进行。")
+    _run(c)
+    _run(c)
+    cards = _ready(c, fid)
+    print("rebind", [(hit["state"], hit["silence_reason"]) for hit in c.get(f"{FU}/{fid}").json()["findings"]])
+    assert len(cards) == 1
+    assert cards[0]["version_id"] != first["version_id"] and "30 秒" in cards[0]["evidence"][0]["snippet"]
+
+
+def test_unmarked_then_confirmed_round(fu_env):
+    c = fu_env["client"]
+    fid = _create(c, gap_text="只需要第一轮问卷的星桥样本排除标准",
+                  qualifiers=["第一轮", "样本排除标准"])["followup_id"]
+    add(fu_env, "简报.md", XINGQIAO_RULE)
+    _run(c)
+    initial = c.get(f"{FU}/{fid}").json()
+    add(fu_env, "正式稿.md", "## 第一轮问卷\n" + XINGQIAO_RULE.replace("30", "50"))
+    _run(c)
+    cards = _ready(c, fid)
+    print("round", initial["status"], initial["stopped_reason"], [x["summary"] for x in cards])
+    assert any("50 秒" in x["summary"] for x in cards)
+
+
+def test_synonyms_reach_review(fu_env, monkeypatch):
+    c = fu_env["client"]
+    _configure_external_model(fu_env["conn"])
+    calls = []
+
+    def accept(*args, **kwargs):
+        calls.append(1)
+        return json.dumps({"selected_ids": ["C1"]})
+
+    monkeypatch.setattr(knowledge, "_request", accept)
+    fid = _create(c)["followup_id"]
+    add(fu_env, "同义表述.md", "星桥研究规定：剔除作答时长低于 30 秒的受试者。")
+    _run(c)
+    cards = _ready(c, fid)
+    print("synonym", len(calls), [x["silence_reason"] for x in c.get(f"{FU}/{fid}").json()["findings"]])
+    assert len(cards) == 1 and "30 秒" in cards[0]["summary"]

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 from .. import privacy_gate, store
-from . import evidence
+from . import evidence, rule_matcher
 from .conversation_models import clean_ref_dict
 from .memory_models import (
     ArchiveMemoryRequest,
@@ -51,6 +52,18 @@ _ZH_STOP_2 = {
     "这个", "那个", "什么", "怎么", "哪些", "一下", "一下吧", "进展", "材料", "资料",
     "研究", "项目", "问题", "记住", "忘掉", "请帮", "帮我", "关于", "目前", "现在",
 }
+
+SUPPRESSION_DIGEST_PREFIX = "sha256:v1:"
+
+
+def compute_suppression_digest(norm_key: str) -> str:
+    """将规范化记忆键转为不可逆摘要，避免彻删/遗忘/撤销后在事件表中残留原文。"""
+    raw = (norm_key or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith(SUPPRESSION_DIGEST_PREFIX) and len(raw) == len(SUPPRESSION_DIGEST_PREFIX) + 64:
+        return raw
+    return f"{SUPPRESSION_DIGEST_PREFIX}{hashlib.sha256(raw.encode('utf-8')).hexdigest()}"
 
 
 def _uid(prefix: str) -> str:
@@ -160,23 +173,24 @@ def _source_local_only(conn, source_id: str | None, asset_id: str | None) -> boo
 
 
 def _verify_memory_sources(conn, src_rows: list[Any]) -> tuple[list[dict[str, Any]], str, str | None, bool]:
-    """实时核验每条记忆关联的原文/会话来源状态。"""
+    """实时核验每条记忆的现行关联来源；历史被替代来源（superseded）保留追溯而不污染新版核验态。"""
     doc_refs: list[dict[str, Any]] = []
     doc_idx: dict[tuple[Any, ...], dict[str, Any]] = {}
-    has_doc = False
+    has_active_doc = False
     has_local_only = False
 
     for r in src_rows:
         if bool(r["local_only"]):
             has_local_only = True
         if r["source_kind"] == "document_ref":
-            has_doc = True
             ref = _json_dict(r["ref_json"])
             if ref:
                 cleaned = clean_ref_dict(ref)
-                doc_refs.append(cleaned)
                 if _source_local_only(conn, cleaned.get("source_id"), cleaned.get("asset_id")):
                     has_local_only = True
+                if str(r["state"] or "current") != "superseded":
+                    has_active_doc = True
+                    doc_refs.append(cleaned)
 
     if doc_refs:
         with evidence.readonly_snapshot(conn):
@@ -195,18 +209,30 @@ def _verify_memory_sources(conn, src_rows: list[Any]) -> tuple[list[dict[str, An
             doc_idx[key] = v
 
     projected: list[dict[str, Any]] = []
-    any_doc_invalid = False
-    first_reason: str | None = None
+    any_doc_unavailable = False
+    any_doc_changed = False
+    first_unavail_reason: str | None = None
+    first_changed_reason: str | None = None
     dead_conv_link = False
+    unavailable_asset_ids: set[str] = set()
 
     for r in src_rows:
         kind = str(r["source_kind"])
         ref = _json_dict(r["ref_json"])
         state = str(r["state"] or "current")
-        reason: str | None = None
+        reason: str | None = r["reason"] if "reason" in r.keys() else None
         doc_name = r["doc_name"]
+        path: str | None = None
+        ext: str | None = None
+        page: int | None = None
+        sheet: str | None = None
+        current_preview: dict[str, Any] | None = None
+        is_historical = False
 
-        if kind == "document_ref" and ref:
+        if kind == "document_ref" and state == "superseded":
+            is_historical = True
+            reason = "superseded_by_newer_version"
+        elif kind == "document_ref" and ref:
             vr = clean_ref_dict(ref)
             key = (
                 vr.get("location_id"),
@@ -221,13 +247,28 @@ def _verify_memory_sources(conn, src_rows: list[Any]) -> tuple[list[dict[str, An
                 state = str(v.get("state") or "unavailable")
                 reason = v.get("reason")
                 doc_name = v.get("current_name") or v.get("name") or doc_name
+                if state in ("current", "pending"):
+                    path = v.get("path")
+                    ext = v.get("ext")
+                    page = v.get("page")
+                    sheet = v.get("sheet")
+                elif state == "changed":
+                    ext = v.get("ext")
+                    current_preview = v.get("current_preview")
             else:
                 state = "unavailable"
                 reason = "verify_missing"
-            if state != "current":
-                any_doc_invalid = True
-                if not first_reason:
-                    first_reason = reason or "source_changed"
+
+            if state == "unavailable":
+                any_doc_unavailable = True
+                if vr.get("asset_id"):
+                    unavailable_asset_ids.add(str(vr["asset_id"]))
+                if not first_unavail_reason:
+                    first_unavail_reason = reason or "source_changed"
+            elif state == "changed":
+                any_doc_changed = True
+                if not first_changed_reason:
+                    first_changed_reason = reason or "version_changed"
         elif kind == "conversation_message" and r["conversation_id"]:
             crow = conn.execute(
                 "SELECT 1 FROM pa_conversations WHERE conversation_id = ?",
@@ -238,6 +279,11 @@ def _verify_memory_sources(conn, src_rows: list[Any]) -> tuple[list[dict[str, An
                 reason = "conversation_deleted"
                 dead_conv_link = True
 
+        can_expose_ref = kind != "document_ref" or (not is_historical and state in ("current", "pending"))
+        asset_hidden = bool(kind == "document_ref" and r["asset_id"] and str(r["asset_id"]) in unavailable_asset_ids)
+        can_expose_excerpt = kind != "document_ref" or (
+            not asset_hidden and (is_historical or state in ("current", "pending"))
+        )
         projected.append(
             {
                 "memory_source_id": r["memory_source_id"],
@@ -248,9 +294,15 @@ def _verify_memory_sources(conn, src_rows: list[Any]) -> tuple[list[dict[str, An
                 "task_id": r["task_id"],
                 "task_revision": r["task_revision"],
                 "decision_id": r["decision_id"],
-                "ref": ref if (kind != "document_ref" or state == "current") else None,
+                "ref": ref if can_expose_ref else None,
                 "doc_name": doc_name,
-                "excerpt": r["excerpt"] if (kind != "document_ref" or state == "current") else "",
+                "excerpt": r["excerpt"] if can_expose_excerpt else "",
+                "path": path,
+                "ext": ext,
+                "page": page,
+                "sheet": sheet,
+                "current_preview": current_preview,
+                "is_historical": is_historical,
                 "local_only": bool(r["local_only"]) or _source_local_only(conn, r["source_id"], r["asset_id"]),
                 "state": state,
                 "reason": reason,
@@ -258,9 +310,11 @@ def _verify_memory_sources(conn, src_rows: list[Any]) -> tuple[list[dict[str, An
             }
         )
 
-    if has_doc and any_doc_invalid:
-        return projected, "unavailable", first_reason, has_local_only
-    if dead_conv_link and not has_doc:
+    if has_active_doc and any_doc_unavailable:
+        return projected, "unavailable", first_unavail_reason, has_local_only
+    if has_active_doc and any_doc_changed:
+        return projected, "changed", first_changed_reason, has_local_only
+    if dead_conv_link and not has_active_doc:
         return projected, "unlinked", "conversation_deleted", has_local_only
     return projected, "current", None, has_local_only
 
@@ -345,13 +399,22 @@ def _is_suppressed(conn, *, source_event_key: str | None, norm_key: str, by_new_
         if hit is not None:
             return True
     if not by_new_explicit and norm_key:
+        digest = compute_suppression_digest(norm_key)
         hit = conn.execute(
-            "SELECT 1 FROM pa_memory_events WHERE suppressed_norm_key = ? AND suppressed = TRUE LIMIT 1",
-            (norm_key,),
+            "SELECT 1 FROM pa_memory_events WHERE suppressed_norm_key IN (?, ?) AND suppressed = TRUE LIMIT 1",
+            (digest, norm_key),
         ).fetchone()
         if hit is not None:
             return True
     return False
+
+
+def _has_source_heading_col(conn) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM information_schema.columns"
+        " WHERE table_schema = current_schema() AND table_name = 'pa_memory_sources' AND column_name = 'heading_context' LIMIT 1"
+    ).fetchone()
+    return row is not None
 
 
 def create_memory(conn, raw: CreateMemoryRequest | dict[str, Any], *, created_by: str = "user") -> dict[str, Any]:
@@ -439,41 +502,48 @@ def create_memory(conn, raw: CreateMemoryRequest | dict[str, Any], *, created_by
                 now,
             ),
         )
+        has_heading_col = _has_source_heading_col(conn)
         for s in sources:
             ref = clean_ref_dict(s.ref) if s.ref else None
             src_id = ref.get("source_id") if ref else None
             asset_id = ref.get("asset_id") if ref else None
             is_local_only = _source_local_only(conn, src_id, asset_id)
+            heading_ctx = ""
+            if has_heading_col and ref and asset_id and ref.get("version_id") and ref.get("chunk_id"):
+                ver_chunks = conn.execute(
+                    "SELECT chunk_id, ordinal, page, sheet, char_start, char_end, text FROM chunks WHERE version_id = ? AND asset_id = ? ORDER BY ordinal ASC",
+                    (ref.get("version_id"), asset_id),
+                ).fetchall()
+                heading_ctx = rule_matcher.resolve_heading_context_for_ref(
+                    [dict(ch) for ch in ver_chunks],
+                    chunk_id=str(ref.get("chunk_id") or ""),
+                    span_start=int(ref.get("start") or 0),
+                    rule_text=req.content,
+                )
+            cols = [
+                "memory_source_id", "memory_id", "revision", "source_kind",
+                "conversation_id", "message_id", "task_id", "task_revision", "decision_id",
+                "ref_json", "quote_hash", "source_id", "location_id", "asset_id", "version_id",
+                "doc_name", "excerpt",
+            ]
+            vals: list[Any] = [
+                _uid("pamsrc"), mem_id, s.source_kind,
+                s.conversation_id, s.message_id, s.task_id, s.task_revision, s.decision_id,
+                json.dumps(ref, ensure_ascii=False) if ref else None,
+                ref.get("quote_hash") if ref else None,
+                src_id, ref.get("location_id") if ref else None,
+                asset_id, ref.get("version_id") if ref else None,
+                s.doc_name, (s.excerpt or "")[:1200],
+            ]
+            if has_heading_col:
+                cols.append("heading_context")
+                vals.append(heading_ctx)
+            cols.extend(["local_only", "state", "source_event_key", "created_at"])
+            vals.extend([is_local_only, s.source_event_key, now])
+            phs = ["?::jsonb" if c == "ref_json" else ("1" if c == "revision" else ("'current'" if c == "state" else "?")) for c in cols]
             conn.execute(
-                """
-                INSERT INTO pa_memory_sources (
-                    memory_source_id, memory_id, revision, source_kind,
-                    conversation_id, message_id, task_id, task_revision, decision_id,
-                    ref_json, quote_hash, source_id, location_id, asset_id, version_id,
-                    doc_name, excerpt, local_only, state, source_event_key, created_at
-                ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, 'current', ?, ?)
-                """,
-                (
-                    _uid("pamsrc"),
-                    mem_id,
-                    s.source_kind,
-                    s.conversation_id,
-                    s.message_id,
-                    s.task_id,
-                    s.task_revision,
-                    s.decision_id,
-                    json.dumps(ref, ensure_ascii=False) if ref else None,
-                    ref.get("quote_hash") if ref else None,
-                    src_id,
-                    ref.get("location_id") if ref else None,
-                    asset_id,
-                    ref.get("version_id") if ref else None,
-                    s.doc_name,
-                    (s.excerpt or "")[:1200],
-                    is_local_only,
-                    s.source_event_key,
-                    now,
-                ),
+                f"INSERT INTO pa_memory_sources ({', '.join(cols)}) VALUES ({', '.join(phs)})",
+                tuple(vals),
             )
         conn.execute(
             """
@@ -486,7 +556,7 @@ def create_memory(conn, raw: CreateMemoryRequest | dict[str, Any], *, created_by
                 _uid("pamev"),
                 mem_id,
                 created_by,
-                req.why_remembered.strip() or "创建记忆",
+                "创建记忆",
                 req.idempotency_key,
                 sources[0].source_event_key if sources else None,
                 now,
@@ -495,24 +565,43 @@ def create_memory(conn, raw: CreateMemoryRequest | dict[str, Any], *, created_by
     return get_memory(conn, mem_id)
 
 
+_PRESERVED_RULE_REASONS = {
+    "no_matching_rule",
+    "ambiguous_rule_candidates",
+    "direction_changed",
+    "cohort_mismatch",
+    "unit_missing_or_incompatible",
+    "incomplete_scan",
+    "unparseable_tracked_rule",
+    "action_reversed",
+    "metric_scope_changed",
+    "object_changed",
+    "file_modified_unindexed",
+    "indexing_incomplete",
+}
+
+
 def _sync_live_verification(conn, row) -> tuple[Any, list[dict[str, Any]], bool]:
     src_rows = conn.execute(
-        "SELECT * FROM pa_memory_sources WHERE memory_id = ? ORDER BY created_at DESC",
+        "SELECT * FROM pa_memory_sources WHERE memory_id = ? ORDER BY revision DESC, created_at DESC",
         (row["memory_id"],),
     ).fetchall()
     projected_sources, verify_state, verify_reason, has_local_only = _verify_memory_sources(conn, src_rows)
 
     now = store.now_iso_us()
     next_status = str(row["status"])
+    eff_reason = verify_reason
     # 锁定绝不能绕过原文失效校验：仅靠原文支撑的 source_note 失效后自动降级为 needs_review（不升格为用户决定）
-    if verify_state == "unavailable" and row["category"] == "source_note":
+    if verify_state in ("unavailable", "changed") and row["category"] == "source_note":
         if next_status in ("active", "candidate"):
             next_status = "needs_review"
+    if verify_state == "changed" and row["verify_reason"] in _PRESERVED_RULE_REASONS:
+        eff_reason = row["verify_reason"]
 
     if (
         next_status != row["status"]
         or verify_state != row["verify_state"]
-        or verify_reason != row["verify_reason"]
+        or eff_reason != row["verify_reason"]
     ):
         with conn:
             conn.execute(
@@ -521,7 +610,7 @@ def _sync_live_verification(conn, row) -> tuple[Any, list[dict[str, Any]], bool]
                 SET status = ?, verify_state = ?, verify_reason = ?, last_verified_at = ?
                 WHERE memory_id = ?
                 """,
-                (next_status, verify_state, verify_reason, now, row["memory_id"]),
+                (next_status, verify_state, eff_reason, now, row["memory_id"]),
             )
             if verify_state != row["verify_state"]:
                 conn.execute(
@@ -529,7 +618,7 @@ def _sync_live_verification(conn, row) -> tuple[Any, list[dict[str, Any]], bool]
                     INSERT INTO pa_memory_events (event_id, memory_id, event_type, actor, reason, created_at)
                     VALUES (?, ?, 'verify_changed', 'system', ?, ?)
                     """,
-                    (_uid("pamev"), row["memory_id"], f"{verify_state}:{verify_reason or ''}", now),
+                    (_uid("pamev"), row["memory_id"], f"{verify_state}:{eff_reason or ''}", now),
                 )
         row = conn.execute("SELECT * FROM pa_memories WHERE memory_id = ?", (row["memory_id"],)).fetchone()
     return row, projected_sources, has_local_only
@@ -753,7 +842,7 @@ def update_memory(conn, memory_id: str, raw: UpdateMemoryRequest | dict[str, Any
             INSERT INTO pa_memory_events (event_id, memory_id, event_type, actor, reason, idempotency_key, created_at)
             VALUES (?, ?, 'update', ?, ?, ?, ?)
             """,
-            (_uid("pamev"), memory_id, req.actor, req.change_reason.strip() or "编辑记忆", req.idempotency_key, now),
+            (_uid("pamev"), memory_id, req.actor, "用户编辑记忆" if req.actor == "user" else "自动更新记忆", req.idempotency_key, now),
         )
     return get_memory(conn, memory_id)
 
@@ -919,23 +1008,339 @@ def restore_memory(conn, memory_id: str, req: RestoreMemoryRequest) -> dict[str,
     return get_memory(conn, memory_id)
 
 
-def purge_memory(conn, memory_id: str, req: PurgeMemoryRequest) -> dict[str, Any]:
-    if not req.confirm:
-        raise PaError(400, "confirm_required", "彻底删除将永久清理正文与版本历史，请先确认")
-    now = store.now_iso_us()
-    with conn:
-        row = _require_memory(conn, memory_id)
-        src_keys = [
-            str(r["source_event_key"])
-            for r in conn.execute(
-                "SELECT DISTINCT source_event_key FROM pa_memory_sources WHERE memory_id = ? AND source_event_key IS NOT NULL",
-                (memory_id,),
-            ).fetchall()
-            if r["source_event_key"]
-        ]
-        norm_key = str(row["norm_key"] or "")
-        # CASCADE 自动清除 pa_memory_versions、pa_memory_sources、pa_memory_relations 及 pa_memories.tsv
+def _escape_like_literal(text: str) -> str:
+    return (text or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _scrub_assistant_message_memory(
+    msg_row,
+    memory_id: str,
+) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str]:
+    orig_mems = _json_list(msg_row["memories_json"]) if "memories_json" in msg_row.keys() else []
+    orig_created = _json_list(msg_row["created_memories_json"]) if "created_memories_json" in msg_row.keys() else []
+    orig_maint = _json_list(msg_row["maintenance_json"]) if "maintenance_json" in msg_row.keys() else []
+    orig_blocks = _json_list(msg_row["blocks_json"])
+
+    mems = [m for m in orig_mems if str((m or {}).get("memory_id") or "") != memory_id]
+    created_mems = [m for m in orig_created if str((m or {}).get("memory_id") or "") != memory_id]
+    maint_acts = [a for a in orig_maint if str((a or {}).get("memory_id") or "") != memory_id]
+
+    new_blocks: list[dict[str, Any]] = []
+    blocks_changed = False
+    for blk in orig_blocks:
+        if not isinstance(blk, dict):
+            continue
+        subtype = blk.get("block_subtype")
+        label = str(blk.get("label") or "")
+        if subtype == "recalled_memories" or label.startswith("个人记忆"):
+            blocks_changed = True
+            if mems:
+                mem_lines = [
+                    f"[{m['id']}] {m['title']}：{m['content']}（{m.get('scope_label', '')}"
+                    + (f"；{m['source_warning']}" if m.get("source_warning") else f"；来源：{m.get('source_summary', '')}")
+                    + "）"
+                    for m in mems
+                ]
+                blk_copy = dict(blk)
+                blk_copy["block_subtype"] = "recalled_memories"
+                blk_copy["memory_ids"] = [m["memory_id"] for m in mems]
+                blk_copy["content"] = "\n".join(mem_lines)
+                new_blocks.append(blk_copy)
+        elif subtype == "memory_created" or label == "已记住到我的记忆":
+            blk_mid = blk.get("memory_id")
+            if blk_mid and blk_mid != memory_id and any(m.get("memory_id") == blk_mid for m in created_mems):
+                new_blocks.append(blk)
+            elif created_mems:
+                blocks_changed = True
+                first = created_mems[0]
+                blk_copy = dict(blk)
+                blk_copy["block_subtype"] = "memory_created"
+                blk_copy["memory_id"] = first["memory_id"]
+                blk_copy["content"] = (
+                    f"已记住：{first['content']}（适用范围：{first.get('scope_label', '')}；"
+                    "可在“我的记忆”中编辑、锁定或撤销）"
+                )
+                new_blocks.append(blk_copy)
+            else:
+                blocks_changed = True
+                blk_copy = dict(blk)
+                blk_copy["block_subtype"] = "memory_created"
+                blk_copy.pop("memory_id", None)
+                blk_copy["content"] = "该条个人记忆已彻底删除。"
+                new_blocks.append(blk_copy)
+        else:
+            new_blocks.append(blk)
+
+    changed = (
+        len(mems) != len(orig_mems)
+        or len(created_mems) != len(orig_created)
+        or len(maint_acts) != len(orig_maint)
+        or blocks_changed
+    )
+    new_content = "\n".join(str(b.get("content") or "") for b in new_blocks if b.get("content"))
+    if not new_content and changed:
+        new_content = "该条个人记忆已彻底删除。"
+    elif not changed:
+        new_content = str(msg_row["content"] or "")
+    return changed, mems, created_mems, maint_acts, new_blocks, new_content
+
+
+def cleanup_purged_memory_derivatives(
+    conn,
+    *,
+    memory_id: str,
+    norm_key: str = "",
+    category: str = "",
+    extra_source_event_keys: list[str] | None = None,
+    insert_purge_event: bool = False,
+    now: str | None = None,
+    fail_hook: Callable[[], None] | None = None,
+) -> dict[str, int]:
+    """在单事务内按统一锁序彻底清除记忆的维护动作、队列正文、消息缓存与明文抑制键。"""
+    ts = now or store.now_iso_us()
+
+    # 1) 收集关联事件、资产、来源事件键与消息 ID（锁表前定位只读键集）
+    mem_row_pre = conn.execute(
+        "SELECT norm_key, category FROM pa_memories WHERE memory_id = ?",
+        (memory_id,),
+    ).fetchone()
+    eff_norm_key = str((mem_row_pre["norm_key"] if mem_row_pre else None) or norm_key or "")
+    eff_category = str((mem_row_pre["category"] if mem_row_pre else None) or category or "")
+
+    src_rows_pre = conn.execute(
+        "SELECT source_event_key, asset_id, conversation_id, message_id FROM pa_memory_sources WHERE memory_id = ?",
+        (memory_id,),
+    ).fetchall()
+    ev_rows_pre = conn.execute(
+        "SELECT source_event_key, suppressed_norm_key FROM pa_memory_events WHERE memory_id = ?",
+        (memory_id,),
+    ).fetchall()
+    act_rows_pre = conn.execute(
+        "SELECT action_id, event_id FROM pa_maintenance_actions WHERE memory_id = ?",
+        (memory_id,),
+    ).fetchall()
+
+    src_keys: list[str] = []
+    seen_sk: set[str] = set()
+    for candidate_sk in [
+        *(r["source_event_key"] for r in src_rows_pre),
+        *(r["source_event_key"] for r in ev_rows_pre),
+        *(extra_source_event_keys or []),
+    ]:
+        if candidate_sk and str(candidate_sk) not in seen_sk:
+            seen_sk.add(str(candidate_sk))
+            src_keys.append(str(candidate_sk))
+
+    if not eff_norm_key:
+        for r in ev_rows_pre:
+            if r["suppressed_norm_key"]:
+                eff_norm_key = str(r["suppressed_norm_key"])
+                break
+    digest = compute_suppression_digest(eff_norm_key)
+
+    asset_ids = {str(r["asset_id"]) for r in src_rows_pre if r["asset_id"]}
+    conv_msg_pairs = {
+        (str(r["conversation_id"]), str(r["message_id"]))
+        for r in src_rows_pre
+        if r["conversation_id"] and r["message_id"]
+    }
+    direct_ev_ids = {str(r["event_id"]) for r in act_rows_pre if r["event_id"]}
+
+    candidate_ev_ids: set[str] = set(direct_ev_ids)
+    for row in conn.execute(
+        "SELECT event_id FROM pa_maintenance_events WHERE payload_json->>'memory_id' = ?",
+        (memory_id,),
+    ).fetchall():
+        candidate_ev_ids.add(str(row["event_id"]))
+    if src_keys:
+        for row in conn.execute(
+            "SELECT event_id FROM pa_maintenance_events WHERE event_key = ANY(?)",
+            (src_keys,),
+        ).fetchall():
+            candidate_ev_ids.add(str(row["event_id"]))
+    for cid, umid in conv_msg_pairs:
+        for row in conn.execute(
+            "SELECT event_id FROM pa_maintenance_events WHERE event_type = 'turn_completed'"
+            " AND payload_json->>'conversation_id' = ? AND payload_json->>'message_id' = ?",
+            (cid, umid),
+        ).fetchall():
+            candidate_ev_ids.add(str(row["event_id"]))
+
+    ev_id_list = sorted(candidate_ev_ids)
+
+    like_pat = f"%{_escape_like_literal(memory_id)}%"
+    mem_match_json = json.dumps([{"memory_id": memory_id}], ensure_ascii=False)
+    msg_rows_pre = conn.execute(
+        """
+        SELECT message_id
+        FROM pa_messages
+        WHERE role = 'assistant'
+          AND (
+            memories_json @> ?::jsonb
+            OR created_memories_json @> ?::jsonb
+            OR maintenance_json @> ?::jsonb
+            OR blocks_json::text LIKE ? ESCAPE '\\'
+          )
+        ORDER BY message_id ASC
+        """,
+        (mem_match_json, mem_match_json, mem_match_json, like_pat),
+    ).fetchall()
+    msg_id_list = [str(r["message_id"]) for r in msg_rows_pre]
+
+    # 2) 按固定锁序获取行锁：maintenance_events -> memories -> maintenance_actions -> messages
+    locked_events = (
+        conn.execute(
+            "SELECT * FROM pa_maintenance_events WHERE event_id = ANY(?) ORDER BY event_id ASC FOR UPDATE",
+            (ev_id_list,),
+        ).fetchall()
+        if ev_id_list
+        else []
+    )
+    mem_locked = conn.execute("SELECT * FROM pa_memories WHERE memory_id = ? FOR UPDATE", (memory_id,)).fetchone()
+    if mem_locked is not None:
+        eff_norm_key = str(mem_locked["norm_key"] or eff_norm_key)
+        eff_category = str(mem_locked["category"] or eff_category)
+        digest = compute_suppression_digest(eff_norm_key)
+
+    locked_actions = conn.execute(
+        "SELECT * FROM pa_maintenance_actions WHERE memory_id = ? ORDER BY action_id ASC FOR UPDATE",
+        (memory_id,),
+    ).fetchall()
+    locked_messages = (
+        conn.execute(
+            "SELECT * FROM pa_messages WHERE message_id = ANY(?) AND role = 'assistant' ORDER BY message_id ASC FOR UPDATE",
+            (msg_id_list,),
+        ).fetchall()
+        if msg_id_list
+        else []
+    )
+
+    # 3) 清理 pa_maintenance_actions 衍生正文并标为 purged
+    cleaned_actions = 0
+    if locked_actions:
+        conn.execute(
+            """
+            UPDATE pa_maintenance_actions
+            SET summary = '已彻底删除的记忆记录',
+                before_content = NULL,
+                after_content = NULL,
+                proposed_json = '{}'::jsonb,
+                undone = TRUE,
+                resolved = TRUE,
+                resolution = 'purged',
+                undone_at = COALESCE(undone_at, ?),
+                resolved_at = COALESCE(resolved_at, ?)
+            WHERE memory_id = ?
+            """,
+            (ts, ts, memory_id),
+        )
+        cleaned_actions = len(locked_actions)
+
+    # 4) 清理 pa_maintenance_events 队列负载：已完成事件释放正文；待处理事件只剔除已删项工作
+    cleaned_events = 0
+    for ev in locked_events:
+        payload = _json_dict(ev["payload_json"])
+        ev_type = str(ev["event_type"])
+        ev_status = str(ev["status"])
+        if ev_type == "source_changed":
+            target_mid = str(payload.get("memory_id") or "")
+            if target_mid == memory_id or str(ev["event_id"]) in direct_ev_ids:
+                new_payload = {"memory_id": memory_id, "purged": True}
+                next_status = "skipped" if ev_status == "pending" else ev_status
+                conn.execute(
+                    "UPDATE pa_maintenance_events SET status = ?, payload_json = ?::jsonb, processed_at = COALESCE(processed_at, ?) WHERE event_id = ?",
+                    (next_status, json.dumps(new_payload, ensure_ascii=False), ts, ev["event_id"]),
+                )
+                cleaned_events += 1
+        elif ev_type == "turn_completed":
+            if ev_status != "pending":
+                stripped_payload = {
+                    "conversation_id": payload.get("conversation_id"),
+                    "message_id": payload.get("message_id"),
+                    "task_id": payload.get("task_id"),
+                    "released": True,
+                }
+                if payload != stripped_payload:
+                    conn.execute(
+                        "UPDATE pa_maintenance_events SET payload_json = ?::jsonb WHERE event_id = ?",
+                        (json.dumps(stripped_payload, ensure_ascii=False), ev["event_id"]),
+                    )
+                    cleaned_events += 1
+            else:
+                new_payload = dict(payload)
+                changed_p = False
+                if eff_category in ("preference", "") and new_payload.get("user_text"):
+                    new_payload["user_text"] = ""
+                    changed_p = True
+                if eff_category in ("source_note", "") and asset_ids and isinstance(new_payload.get("citations"), list):
+                    kept_cites = [
+                        c
+                        for c in new_payload["citations"]
+                        if str(((c or {}).get("ref") or {}).get("asset_id") or "") not in asset_ids
+                    ]
+                    if len(kept_cites) != len(new_payload["citations"]):
+                        new_payload["citations"] = kept_cites
+                        changed_p = True
+                if not str(new_payload.get("user_text") or "").strip() and not (new_payload.get("citations") or []):
+                    stripped_payload = {
+                        "conversation_id": payload.get("conversation_id"),
+                        "message_id": payload.get("message_id"),
+                        "task_id": payload.get("task_id"),
+                        "purged": True,
+                    }
+                    conn.execute(
+                        "UPDATE pa_maintenance_events SET status = 'skipped', payload_json = ?::jsonb, processed_at = COALESCE(processed_at, ?) WHERE event_id = ?",
+                        (json.dumps(stripped_payload, ensure_ascii=False), ts, ev["event_id"]),
+                    )
+                    cleaned_events += 1
+                elif changed_p:
+                    conn.execute(
+                        "UPDATE pa_maintenance_events SET payload_json = ?::jsonb WHERE event_id = ?",
+                        (json.dumps(new_payload, ensure_ascii=False), ev["event_id"]),
+                    )
+                    cleaned_events += 1
+
+    # 5) 清理 pa_messages（仅限 assistant 派生缓存、记忆卡片与摘要；绝不改写 role='user'）
+    cleaned_messages = 0
+    for mr in locked_messages:
+        changed, mems, created_mems, maint_acts, new_blocks, new_content = _scrub_assistant_message_memory(mr, memory_id)
+        if changed:
+            conn.execute(
+                """
+                UPDATE pa_messages
+                SET content = ?, blocks_json = ?::jsonb, memories_json = ?::jsonb,
+                    created_memories_json = ?::jsonb, maintenance_json = ?::jsonb, updated_at = ?
+                WHERE message_id = ?
+                """,
+                (
+                    new_content,
+                    json.dumps(new_blocks, ensure_ascii=False),
+                    json.dumps(mems, ensure_ascii=False),
+                    json.dumps(created_mems, ensure_ascii=False),
+                    json.dumps(maint_acts, ensure_ascii=False),
+                    ts,
+                    mr["message_id"],
+                ),
+            )
+            cleaned_messages += 1
+
+    # 6) 消除 pa_memory_events 中既有正文理由/明文抑制键，并写入摘要型防复活标记
+    legacy_events = conn.execute(
+        "SELECT event_id, suppressed_norm_key FROM pa_memory_events WHERE memory_id = ?",
+        (memory_id,),
+    ).fetchall()
+    for lev in legacy_events:
+        raw_snk = str(lev["suppressed_norm_key"] or "")
+        hashed_snk = compute_suppression_digest(raw_snk) if raw_snk else None
+        conn.execute(
+            "UPDATE pa_memory_events SET reason = '已彻底删除（无正文记录）', suppressed_norm_key = ? WHERE event_id = ?",
+            (hashed_snk, lev["event_id"]),
+        )
+
+    if mem_locked is not None:
         conn.execute("DELETE FROM pa_memories WHERE memory_id = ?", (memory_id,))
+
+    if insert_purge_event:
         conn.execute(
             """
             INSERT INTO pa_memory_events (
@@ -943,7 +1348,7 @@ def purge_memory(conn, memory_id: str, req: PurgeMemoryRequest) -> dict[str, Any
                 source_event_key, suppressed_norm_key, suppressed, created_at
             ) VALUES (?, ?, 'purge', 'user', '用户彻底删除（无正文记录）', ?, ?, TRUE, ?)
             """,
-            (_uid("pamev"), memory_id, src_keys[0] if src_keys else None, norm_key, now),
+            (_uid("pamev"), memory_id, src_keys[0] if src_keys else None, digest, ts),
         )
         for sk in src_keys[1:]:
             conn.execute(
@@ -953,9 +1358,39 @@ def purge_memory(conn, memory_id: str, req: PurgeMemoryRequest) -> dict[str, Any
                     source_event_key, suppressed_norm_key, suppressed, created_at
                 ) VALUES (?, ?, 'purge_suppress_key', 'user', '补充来源防复活标记', ?, ?, TRUE, ?)
                 """,
-                (_uid("pamev"), memory_id, sk, norm_key, now),
+                (_uid("pamev"), memory_id, sk, digest, ts),
             )
-    return {"memory_id": memory_id, "purged": True}
+
+    if fail_hook is not None:
+        fail_hook()
+
+    return {
+        "cleaned_actions": cleaned_actions,
+        "cleaned_events": cleaned_events,
+        "cleaned_messages": cleaned_messages,
+    }
+
+
+def purge_memory(
+    conn,
+    memory_id: str,
+    req: PurgeMemoryRequest,
+    *,
+    fail_hook: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    if not req.confirm:
+        raise PaError(400, "confirm_required", "彻底删除将永久清理正文与版本历史，请先确认")
+    now = store.now_iso_us()
+    with conn:
+        _require_memory(conn, memory_id)
+        counts = cleanup_purged_memory_derivatives(
+            conn,
+            memory_id=memory_id,
+            insert_purge_event=True,
+            now=now,
+            fail_hook=fail_hook,
+        )
+    return {"memory_id": memory_id, "purged": True, **counts}
 
 
 def create_from_explicit_instruction(
@@ -1084,9 +1519,9 @@ def forget_by_instruction(
             (
                 _uid("pamev"),
                 chosen["memory_id"],
-                f"用户指令忘掉：{target[:80]}",
+                "用户指令忘掉（无正文记录）",
                 src_keys[0] if src_keys else f"explicit:{conversation_id}:{message_id}",
-                chosen["norm_key"],
+                compute_suppression_digest(str(chosen["norm_key"] or "")),
                 now,
             ),
         )
@@ -1239,12 +1674,16 @@ def preview_conversation_delete(conn, conversation_id: str) -> dict[str, Any]:
         else:
             derived_auto.append(summary)
 
+    from . import followups as _followups  # noqa: PLC0415 - 避免与 maintenance 的模块级循环依赖
+
     return {
         "conversation_id": conversation_id,
         "derived_auto_count": len(derived_auto),
         "standalone_user_count": len(standalone_user),
         "derived_auto": derived_auto,
         "standalone_user": standalone_user,
+        # 删除对话会级联删除其跟进与发现，预览需列出受影响数量
+        "followups": _followups.conversation_followup_counts(conn, conversation_id),
     }
 
 

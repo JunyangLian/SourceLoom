@@ -340,7 +340,7 @@ export default function SettingsView({ ready }: { ready: boolean }) {
         <div className="panel-head">
           <h2>软件更新</h2>
           <span className="muted small-text">
-            当前版本 v{updateSettings?.current_version || "0.10.0"}
+            当前版本 v{updateSettings?.current_version || "0.11.0"}
             {updateCheck ? ` · 最新 v${updateCheck.latest_version}（${updateCheck.source_label}）` : ""}
           </span>
         </div>

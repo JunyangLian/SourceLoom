@@ -202,6 +202,7 @@ export default function Workspace({ active, ready }: { active: boolean; ready: b
 
   const [viewMode, setViewMode] = useState<"chat" | "memory" | "resume" | "manual">("chat");
   const [focusMemoryId, setFocusMemoryId] = useState<string | null>(null);
+  const [memoryRevisionTick, setMemoryRevisionTick] = useState(0);
   const manualOpen = viewMode === "manual";
 
   const terms = useMemo(() => topics(draft.terms), [draft.terms]);
@@ -2009,6 +2010,7 @@ export default function Workspace({ active, ready }: { active: boolean; ready: b
         pickerOpen={pickerOpen}
         libraries={libraries}
         recentTasks={tasks}
+        memoryRevisionTick={memoryRevisionTick}
         onOpenTask={(targetId) => handleNewOrSwitch({ kind: "switch", targetTaskId: targetId })}
         onOpenPreview={(t) => setPreview(t)}
         onOpenMemory={(memId) => {
@@ -2025,6 +2027,7 @@ export default function Workspace({ active, ready }: { active: boolean; ready: b
         focusMemoryId={focusMemoryId}
         onClearFocus={() => setFocusMemoryId(null)}
         onOpenPreview={(t) => setPreview(t)}
+        onMemoryMutated={() => setMemoryRevisionTick((n) => n + 1)}
       />
 
       <ResumePanel

@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -11,12 +12,16 @@ import type { KnowledgeLibrary } from "../api";
 import Icon from "../Icon";
 import type { PreviewTarget } from "../views/DocumentPreviewModal";
 import { ApiError, newRequestId, paApi } from "./api";
+import FollowupEditor from "./FollowupEditor";
+import FollowupsPanel from "./FollowupsPanel";
 import type {
   ConversationBlock,
   ConversationCitation,
   ConversationDeletePreview,
   ConversationMessage,
   ConversationSummary,
+  FollowupCard,
+  FollowupDetail,
   SavedTaskSummary,
   TurnSseEvent,
 } from "./types";
@@ -31,6 +36,7 @@ interface ConversationPanelProps {
   pickerOpen: boolean;
   libraries: KnowledgeLibrary[];
   recentTasks: SavedTaskSummary[];
+  memoryRevisionTick?: number;
   onOpenTask: (taskId: string) => void;
   onOpenPreview: (target: PreviewTarget) => void;
   onOpenMemory?: (memoryId: string) => void;
@@ -91,6 +97,30 @@ function stageLabel(stage?: string): string {
   }
 }
 
+const SYSTEM_GAP_RE = /(模型|权限|超时|离线|额度|未授权|授权|未启用|无法连接|网络|服务暂不可用|生成失败|降级提示)/;
+
+function isConcreteGap(msg: ConversationMessage, gap: string): boolean {
+  if (msg.role !== "assistant" || msg.status !== "completed") return false;
+  const text = (gap || "").trim();
+  if (text.length < 4) return false;
+  if (SYSTEM_GAP_RE.test(text)) return false;
+  return true;
+}
+
+function gapToFollowupText(gap: string): string {
+  const quoted = gap.match(/「([^」]{3,80})」/);
+  if (quoted && quoted[1]) return quoted[1].trim();
+  return gap.replace(/^[•\-\s]+/, "").trim();
+}
+
+function notifyFollowupsChanged() {
+  try {
+    window.dispatchEvent(new CustomEvent("pa-followups-changed", { detail: { source: "conversation-panel" } }));
+  } catch {
+    // 忽略受限环境
+  }
+}
+
 export default function ConversationPanel({
   active,
   ready,
@@ -98,6 +128,7 @@ export default function ConversationPanel({
   pickerOpen,
   libraries,
   recentTasks,
+  memoryRevisionTick = 0,
   onOpenTask,
   onOpenPreview,
   onOpenMemory,
@@ -145,12 +176,30 @@ export default function ConversationPanel({
   const [reviewBusyKey, setReviewBusyKey] = useState<string | null>(null);
   const [turnErrorByConv, setTurnErrorByConv] = useState<Record<string, string>>({});
 
+  // Beta 5.4B：主区在对话与跟进之间切换；跟进入口固定在会话列表顶部
+  const [mainView, setMainView] = useState<"chat" | "followups">("chat");
+  const [followupCounts, setFollowupCounts] = useState<{ new: number; unread: number }>({ new: 0, unread: 0 });
+  const followupCountsAtRef = useRef("");
+  const followupBadgeSeqRef = useRef(0);
+  const [followupEditor, setFollowupEditor] = useState<{ messageId: string; gapText: string } | null>(null);
+  const [followupNoticeByMsg, setFollowupNoticeByMsg] = useState<Record<string, { text: string; followupId: string }>>({});
+  const followupNoticeRef = useRef(followupNoticeByMsg);
+  followupNoticeRef.current = followupNoticeByMsg;
+  const followupNoticeTokensRef = useRef<Record<string, number>>({});
+  const followupNoticeSeqRef = useRef(0);
+  const [followupReceiptByMsg, setFollowupReceiptByMsg] = useState<Record<string, string>>({});
+  const followupReceiptTimersRef = useRef<Record<string, number>>({});
+  const [highlightMessageId, setHighlightMessageId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
   // 滚动位置管理：用户上翻时保持阅读位置，提供“回到底部”
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const userScrolledUpRef = useRef(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const prevMsgCountRef = useRef(0);
+  const prevMemTickRef = useRef(memoryRevisionTick);
+  const needsMemReloadRef = useRef(false);
 
   const convKey = activeConvId ?? NEW_CHAT_KEY;
   const activeConv = useMemo(
@@ -298,10 +347,148 @@ export default function ConversationPanel({
     }
   }, [active]);
 
+  // 当「我的记忆」发生彻删、修改或撤销时，清空其他会话缓存并在回到对话页时刷新当前消息
+  useEffect(() => {
+    if (memoryRevisionTick === prevMemTickRef.current) return;
+    prevMemTickRef.current = memoryRevisionTick;
+    setSavedMemNoticeByMsg({});
+    setMessagesByConv((prev) => {
+      const curId = activeConvIdRef.current;
+      if (!curId || !(curId in prev)) return {};
+      return { [curId]: prev[curId] };
+    });
+    needsMemReloadRef.current = true;
+    if (active && ready && !hidden && activeConvIdRef.current) {
+      needsMemReloadRef.current = false;
+      void loadMessages(activeConvIdRef.current);
+    }
+  }, [memoryRevisionTick, active, ready, hidden, loadMessages]);
+
+  useEffect(() => {
+    if (active && ready && !hidden && needsMemReloadRef.current && activeConvIdRef.current) {
+      needsMemReloadRef.current = false;
+      void loadMessages(activeConvIdRef.current);
+    }
+  }, [active, ready, hidden, loadMessages]);
+
+  // 跟进计数：以 counts.new（未读目标数）作为“有更新的跟进”，unread_total 仅作来源条数
+  const applyFollowupCounts = useCallback(
+    (counts?: { new?: number; unread?: number } | null, checkedAt?: string | null) => {
+      if (!counts) return;
+      const at = checkedAt || "";
+      if (at && followupCountsAtRef.current && at < followupCountsAtRef.current) return;
+      if (at) followupCountsAtRef.current = at;
+      setFollowupCounts({ new: Number(counts.new ?? 0), unread: Number(counts.unread ?? 0) });
+    },
+    [],
+  );
+
+  const refreshFollowupUnread = useCallback(async () => {
+    if (!active || !ready) return;
+    const seq = ++followupBadgeSeqRef.current;
+    try {
+      const res = await paApi.listFollowupsOverview({ limit: 1 }, new AbortController().signal);
+      if (seq !== followupBadgeSeqRef.current) return;
+      applyFollowupCounts(res?.counts, res?.checked_at);
+    } catch {
+      // 徽标刷新失败不打断对话
+    }
+  }, [active, ready, applyFollowupCounts]);
+
+  function describeFollowupCard(card: FollowupCard): string {
+    const p = card.primary;
+    if (p) {
+      if (!p.provisional) return `已找到：${p.summary}`;
+      return `仍在跟进：${p.pending?.[0] || p.summary}`;
+    }
+    if (card.pending_reason) return `待核实：${card.pending_reason}`;
+    if (card.can_reopen || card.status_label === "原依据已失效") {
+      return card.stopped_reason_label || "此前找到的原文已变化，需重新核对。";
+    }
+    if (card.status === "paused") return "跟进已暂停。";
+    if (card.status === "cancelled") return card.stopped_reason_label ? `跟进已取消：${card.stopped_reason_label}` : "跟进已取消。";
+    if (card.status === "expired") return card.stopped_reason_label ? `跟进已到期：${card.stopped_reason_label}` : "跟进已到期。";
+    if (card.status === "resolved") return `跟进已${card.status_label}。`;
+    return "已开始留意：资料入库并符合条件时会在「跟进」里提醒你。";
+  }
+
+  // 原对话内的跟进结论按跟进 ID 取最新概览，变化后及时更新或清除过时摘要
+  async function refreshFollowupNotice(messageId: string, followupId: string) {
+    const token = ++followupNoticeSeqRef.current;
+    followupNoticeTokensRef.current[messageId] = token;
+    try {
+      const res = await paApi.listFollowupsOverview(
+        { followup_id: followupId, limit: 1 },
+        new AbortController().signal,
+      );
+      if (followupNoticeTokensRef.current[messageId] !== token) return;
+      const card = res?.items?.find((c) => c.followup_id === followupId);
+      setFollowupNoticeByMsg((prev) => {
+        const next = { ...prev };
+        if (!card) {
+          delete next[messageId];
+          return next;
+        }
+        next[messageId] = { followupId, text: describeFollowupCard(card) };
+        return next;
+      });
+    } catch {
+      // 暂时保留已有结论，不打断对话
+    }
+  }
+
+  function refreshFollowupNotices() {
+    for (const [messageId, item] of Object.entries(followupNoticeRef.current)) {
+      void refreshFollowupNotice(messageId, item.followupId);
+    }
+  }
+
+  useEffect(() => {
+    if (!active || !ready) return;
+    void refreshFollowupUnread();
+    const onChange = () => {
+      void refreshFollowupUnread();
+      refreshFollowupNotices();
+    };
+    const onFocus = () => {
+      void refreshFollowupUnread();
+      refreshFollowupNotices();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshFollowupUnread();
+        refreshFollowupNotices();
+      }
+    };
+    window.addEventListener("pa-followups-changed", onChange);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden" && mainView === "chat") {
+        void refreshFollowupUnread();
+        refreshFollowupNotices();
+      }
+    }, 15000);
+    return () => {
+      window.removeEventListener("pa-followups-changed", onChange);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
+  }, [active, ready, mainView, refreshFollowupUnread]);
+
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+      for (const t of Object.values(followupReceiptTimersRef.current)) window.clearTimeout(t);
+    },
+    [],
+  );
+
   // 消息增长或流式块追加时：仅当用户未上翻阅读时自动滚动到底部
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || hidden) return;
+    if (!el || hidden || mainView !== "chat") return;
     const totalCount =
       currentMessages.length + (currentStream ? 1 + currentStream.blocks.length : 0);
     const changed = totalCount !== prevMsgCountRef.current;
@@ -331,6 +518,7 @@ export default function ConversationPanel({
   }
 
   function selectConversation(convId: string | null) {
+    setMainView("chat");
     setActiveConvId(convId);
     writeStoredConvId(convId);
     userScrolledUpRef.current = false;
@@ -346,6 +534,89 @@ export default function ConversationPanel({
   function startNewConversation() {
     setNewTaskLink(null);
     selectConversation(null);
+  }
+
+  function openFollowupEditorFor(messageId: string, gap: string) {
+    setFollowupEditor({ messageId, gapText: gapToFollowupText(gap) });
+  }
+
+  function showFollowupReceipt(messageId: string, text = "已建立跟进") {
+    setFollowupReceiptByMsg((prev) => ({ ...prev, [messageId]: text }));
+    const existing = followupReceiptTimersRef.current[messageId];
+    if (existing) window.clearTimeout(existing);
+    followupReceiptTimersRef.current[messageId] = window.setTimeout(() => {
+      delete followupReceiptTimersRef.current[messageId];
+      setFollowupReceiptByMsg((prev) => {
+        const next = { ...prev };
+        delete next[messageId];
+        return next;
+      });
+    }, 3000);
+  }
+
+  function handleFollowupSaved(detail: FollowupDetail, messageId: string) {
+    setFollowupEditor(null);
+    showFollowupReceipt(messageId, "已建立跟进");
+    void refreshFollowupNotice(messageId, detail.followup_id);
+    void refreshFollowupUnread();
+    notifyFollowupsChanged();
+  }
+
+  // “回到原对话”：定位到对应历史消息（必要时补取分页），保留当前线程草稿
+  async function openConversationAtMessage(convId: string, messageId: string | null) {
+    setMainView("chat");
+    setActiveConvId(convId);
+    writeStoredConvId(convId);
+    setDeletingId(null);
+    setMsgsError("");
+    userScrolledUpRef.current = false;
+    setShowScrollBottom(false);
+    if (messageId) setHighlightMessageId(messageId);
+    try {
+      const collected: ConversationMessage[] = [];
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      let found = false;
+      for (let page = 0; page < 12; page += 1) {
+        const res = await paApi.listMessages(convId, { cursor: cursor || undefined, limit: 30 });
+        const items = Array.isArray(res?.items) ? res.items : [];
+        for (const it of items) {
+          if (!seen.has(it.message_id)) {
+            seen.add(it.message_id);
+            collected.push(it);
+          }
+          if (messageId && it.message_id === messageId) found = true;
+        }
+        setCursorByConv((prev) => ({ ...prev, [convId]: res?.next_cursor ?? null }));
+        setHasMoreByConv((prev) => ({ ...prev, [convId]: !!res?.has_more }));
+        if (found || !res?.has_more || !res?.next_cursor) break;
+        cursor = res.next_cursor;
+      }
+      collected.sort((a, b) => a.seq - b.seq);
+      if (collected.length > 0) {
+        setMessagesByConv((prev) => ({ ...prev, [convId]: collected }));
+      } else if (!(convId in messagesByConv)) {
+        void loadMessages(convId);
+      }
+    } catch {
+      if (!(convId in messagesByConv)) void loadMessages(convId);
+    }
+    if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => setHighlightMessageId(null), 3200);
+    requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const container = scrollRef.current;
+        if (!container) return;
+        const target = messageId
+          ? (container.querySelector(`[data-message-id="${messageId}"]`) as HTMLElement | null)
+          : null;
+        if (target) {
+          target.scrollIntoView({ block: "center", behavior: "smooth" });
+        } else {
+          container.scrollTop = container.scrollHeight;
+        }
+      }, 80);
+    });
   }
 
   async function handleRenameSubmit(convId: string) {
@@ -455,6 +726,7 @@ export default function ConversationPanel({
         delete copy[convId];
         return copy;
       });
+      void refreshFollowupUnread();
     } catch (err) {
       setConvError(err instanceof ApiError ? err.message : "删除对话失败，请重试。");
     } finally {
@@ -909,6 +1181,26 @@ export default function ConversationPanel({
             </button>
           </div>
 
+          <button
+            type="button"
+            className={`pa-followups-entry ${mainView === "followups" ? "is-active" : ""}`}
+            aria-label="跟进"
+            aria-current={mainView === "followups" ? "page" : undefined}
+            onClick={() => {
+              setMainView("followups");
+              void refreshFollowupUnread();
+            }}
+          >
+            <span className="pa-followups-entry-label">跟进</span>
+            {followupCounts.new > 0 ? (
+              <span className="pa-badge pa-badge-new" title={followupCounts.unread > 0 ? `${followupCounts.unread} 条来源未读` : undefined}>
+                {followupCounts.new} 条有更新的跟进
+              </span>
+            ) : (
+              <small className="pa-muted">资料入库时自动留意</small>
+            )}
+          </button>
+
           <div className="pa-chat-search-box">
             <input
               type="search"
@@ -1033,6 +1325,15 @@ export default function ConversationPanel({
                                   {deletePreview.standalone_user_count} 条独立记录默认保留
                                 </small>
                               )}
+                            {deletePreview?.followups && deletePreview.followups.total > 0 && (
+                              <small className="pa-conv-del-meta">
+                                关联跟进：{deletePreview.followups.total} 项
+                                {deletePreview.followups.active > 0
+                                  ? `（${deletePreview.followups.active} 项进行中）`
+                                  : ""}
+                                将随对话删除
+                              </small>
+                            )}
                             {deletePreview && deletePreview.standalone_user_count > 0 && (
                               <label className="pa-inline-check">
                                 <input
@@ -1090,6 +1391,16 @@ export default function ConversationPanel({
         </aside>
       )}
 
+      {mainView === "followups" ? (
+        <FollowupsPanel
+          active={active && !hidden && ready}
+          ready={ready}
+          onOpenPreview={onOpenPreview}
+          onReturnToConversation={(convId, msgId) => void openConversationAtMessage(convId, msgId)}
+          onChanged={() => void refreshFollowupUnread()}
+          onCounts={applyFollowupCounts}
+        />
+      ) : (
       <div className="pa-chat-main">
         <div className="pa-chat-topbar">
           {sidebarCollapsed && (
@@ -1199,7 +1510,11 @@ export default function ConversationPanel({
             {currentMessages.map((msg) => {
               if (msg.role === "user") {
                 return (
-                  <div key={msg.message_id} className="pa-question">
+                  <div
+                    key={msg.message_id}
+                    data-message-id={msg.message_id}
+                    className={`pa-question ${highlightMessageId === msg.message_id ? "is-highlighted" : ""}`}
+                  >
                     {msg.content}
                   </div>
                 );
@@ -1211,9 +1526,10 @@ export default function ConversationPanel({
               const promptToRetry = findOriginalPrompt(currentMessages, msg);
 
               return (
+                <Fragment key={msg.message_id}>
                 <article
-                  key={msg.message_id}
-                  className={`pa-chat-assistant-card ${hasInvalidation ? "is-invalidated" : ""}`}
+                  data-message-id={msg.message_id}
+                  className={`pa-chat-assistant-card ${hasInvalidation ? "is-invalidated" : ""} ${highlightMessageId === msg.message_id ? "is-highlighted" : ""}`}
                   aria-label="助手整理结果"
                 >
                   <div className="pa-chat-card-meta">
@@ -1448,15 +1764,56 @@ export default function ConversationPanel({
 
                   {msg.gaps.length > 0 && (
                     <details className="pa-gaps-toggle">
-                      <summary>缺口与待核对提示（{msg.gaps.length}）</summary>
+                      <summary>
+                        缺口与待核对提示（{msg.gaps.length}）
+                        {msg.gaps.some((g) => isConcreteGap(msg, g)) && activeConvId ? " · 可帮我留意" : ""}
+                      </summary>
                       <div className="pa-gaps">
                         {msg.gaps.map((g, i) => (
-                          <p key={i}>• {g}</p>
+                          <div key={i} className="pa-gap-row">
+                            <p>• {g}</p>
+                            {isConcreteGap(msg, g) && activeConvId && (
+                              <button
+                                type="button"
+                                className="ghost small pa-gap-followup-btn"
+                                onClick={() => openFollowupEditorFor(msg.message_id, g)}
+                              >
+                                帮我留意
+                              </button>
+                            )}
+                          </div>
                         ))}
                       </div>
                     </details>
                   )}
                 </article>
+                {followupEditor?.messageId === msg.message_id && activeConvId && (
+                  <FollowupEditor
+                    compact
+                    initialText={followupEditor.gapText}
+                    conversationId={activeConvId}
+                    messageId={msg.message_id}
+                    questionText={promptToRetry}
+                    onCancel={() => setFollowupEditor(null)}
+                    onSaved={(detail) => handleFollowupSaved(detail, msg.message_id)}
+                  />
+                )}
+                {(followupReceiptByMsg[msg.message_id] || followupNoticeByMsg[msg.message_id]) && (
+                  <div className="pa-followup-inline-notice" role="status">
+                    {followupReceiptByMsg[msg.message_id] && (
+                      <span className="pa-followup-receipt">{followupReceiptByMsg[msg.message_id]}</span>
+                    )}
+                    {followupNoticeByMsg[msg.message_id] && (
+                      <span className="pa-followup-inline-text">{followupNoticeByMsg[msg.message_id].text}</span>
+                    )}
+                    {followupNoticeByMsg[msg.message_id] && (
+                      <button type="button" className="ghost small" onClick={() => setMainView("followups")}>
+                        查看跟进
+                      </button>
+                    )}
+                  </div>
+                )}
+                </Fragment>
               );
             })}
 
@@ -1573,6 +1930,7 @@ export default function ConversationPanel({
           </div>
         </form>
       </div>
+      )}
     </section>
   );
 }

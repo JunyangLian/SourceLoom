@@ -8,8 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from .. import db
-from . import compare, conversations, decisions, evidence, maintenance, memories, resume, tasks
+from . import compare, conversations, decisions, evidence, followups, maintenance, memories, resume, tasks
 from .conversation_models import CreateConversationRequest, TurnRequest, UpdateConversationRequest
+from .followups import (
+    CreateFollowupRequest,
+    FollowupFeedbackRequest,
+    FollowupSettingsRequest,
+    SuggestFollowupRequest,
+)
 from .maintenance import MaintenanceSettingsRequest, ResolveConflictRequest, RunMaintenanceRequest
 from .memory_models import (
     ArchiveMemoryRequest,
@@ -316,5 +322,92 @@ def build_router(get_conn) -> APIRouter:
         conn=Depends(get_conn),
     ) -> dict:
         return _run(maintenance.resolve_conflict, conn, action_id, payload)
+
+    # ------------------------------------------------------------ Beta 5.4A 主动跟进：静默发现（后端最小接口）
+    @router.get("/followups/status")
+    def followups_status_route(conn=Depends(get_conn)) -> dict:
+        return _run(followups.status, conn)
+
+    @router.patch("/followups/settings")
+    def followups_settings_route(payload: FollowupSettingsRequest, conn=Depends(get_conn)) -> dict:
+        return _run(followups.update_settings, conn, payload)
+
+    @router.post("/followups/run")
+    def followups_run_route(conn=Depends(get_conn)) -> dict:
+        """手动触发一轮后台核对（测试页复跑用）；与后台任务走同一入口。"""
+        return _run(followups.run_once, conn)
+
+    @router.post("/followups/suggest")
+    def followups_suggest_route(payload: SuggestFollowupRequest, conn=Depends(get_conn)) -> dict:
+        return _run(followups.suggest_followup, payload)
+
+    @router.get("/followups/overview")
+    def followups_overview_route(
+        cursor: str | None = Query(default=None, max_length=160),
+        limit: int = Query(default=20, ge=1, le=50),
+        followup_id: str | None = Query(default=None, max_length=64),
+        conn=Depends(get_conn),
+    ) -> dict:
+        return _run(followups.list_followups_overview, conn, cursor=cursor, limit=limit, followup_id=followup_id)
+
+    @router.get("/followups")
+    def followups_list_route(
+        status: str | None = Query(default=None, max_length=20),
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0),
+        conn=Depends(get_conn),
+    ) -> dict:
+        return _run(followups.list_followups, conn, status=status, limit=limit, offset=offset)
+
+    @router.post("/followups", status_code=201)
+    def followups_create_route(payload: CreateFollowupRequest, conn=Depends(get_conn)) -> dict:
+        return _run(followups.create_followup, conn, payload)
+
+    @router.get("/followups/{followup_id}")
+    def followups_get_route(followup_id: str, conn=Depends(get_conn)) -> dict:
+        return _run(followups.get_followup, conn, followup_id)
+
+    @router.post("/followups/{followup_id}/seen")
+    def followups_seen_route(followup_id: str, conn=Depends(get_conn)) -> dict:
+        return _run(followups.mark_followup_seen, conn, followup_id)
+
+    @router.post("/followups/{followup_id}/{action}")
+    def followups_action_route(followup_id: str, action: str, conn=Depends(get_conn)) -> dict:
+        if action not in ("pause", "resume", "resolve"):
+            raise HTTPException(status_code=422, detail={"code": "invalid_action", "message": "不支持的跟进操作"})
+        return _run(followups.set_followup_status, conn, followup_id, {"pause": "paused", "resume": "active", "resolve": "resolved"}[action])
+
+    @router.delete("/followups/{followup_id}")
+    def followups_cancel_route(followup_id: str, conn=Depends(get_conn)) -> dict:
+        return _run(followups.set_followup_status, conn, followup_id, "cancelled")
+
+    @router.get("/findings")
+    def findings_list_route(
+        followup_id: str | None = Query(default=None, max_length=64),
+        state: str | None = Query(default=None, max_length=20),
+        include_candidates: bool = Query(default=False),
+        limit: int = Query(default=50, ge=1, le=200),
+        conn=Depends(get_conn),
+    ) -> dict:
+        return _run(
+            followups.list_findings,
+            conn,
+            followup_id=followup_id,
+            state=state,
+            include_candidates=include_candidates,
+            limit=limit,
+        )
+
+    @router.post("/findings/{finding_id}/feedback")
+    def findings_feedback_route(finding_id: str, payload: FollowupFeedbackRequest, conn=Depends(get_conn)) -> dict:
+        return _run(followups.feedback_finding, conn, finding_id, payload)
+
+    @router.post("/findings/{finding_id}/retry")
+    def findings_retry_route(finding_id: str, conn=Depends(get_conn)) -> dict:
+        return _run(followups.retry_finding, conn, finding_id)
+
+    @router.post("/findings/{finding_id}/evidence/{index}/verify")
+    def findings_evidence_verify_route(finding_id: str, index: int, conn=Depends(get_conn)) -> dict:
+        return _run(followups.verify_finding_evidence, conn, finding_id, index)
 
     return router

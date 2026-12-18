@@ -786,6 +786,12 @@ export interface MemorySource {
   ref: RefInput | null;
   doc_name: string | null;
   excerpt: string;
+  path?: string | null;
+  ext?: string | null;
+  page?: number | null;
+  sheet?: string | null;
+  current_preview?: ReviewPreviewTarget | null;
+  is_historical?: boolean;
   local_only: boolean;
   state: string;
   reason: string | null;
@@ -897,6 +903,7 @@ export interface ConversationDeletePreview {
   standalone_user_count: number;
   derived_auto: MemorySummary[];
   standalone_user: MemorySummary[];
+  followups?: { total: number; active: number };
 }
 
 export interface MaintenanceStatus {
@@ -929,4 +936,170 @@ export interface MaintenanceAction {
   created_at: string;
   resolved_at: string | null;
   undone_at: string | null;
+}
+
+// ---------------------------------------------------------------- Beta 5.4B 应用内跟进
+
+export type FollowupStatus = "active" | "paused" | "resolved" | "cancelled" | "expired";
+export type FollowupCardState = "found" | "following" | "unverified" | "paused" | "cancelled" | "expired" | "resolved";
+
+export interface FollowupEvidence {
+  ref: RefInput | null;
+  doc_name: string | null;
+  excerpt: string | null;
+  page: number | null;
+  sheet: string | null;
+  heading: string | null;
+  snippet: string | null;
+  finding_id?: string;
+  evidence_index?: number;
+}
+
+export interface FollowupFinding {
+  finding_id: string;
+  followup_id: string;
+  state: "ready" | "candidate" | "resolved" | "dismissed" | "invalidated";
+  prev_state: string | null;
+  silence_reason: string | null;
+  summary: string;
+  evidence: FollowupEvidence[];
+  pending: string[];
+  blockers: string[];
+  provisional: boolean;
+  model: Record<string, unknown>;
+  depends: Record<string, unknown>;
+  version_id: string;
+  observed_at: string;
+  feedback: "resolved" | "dismissed" | "wrong_link" | null;
+  review_state: string | null;
+  review_attempts: number;
+  review_error: string | null;
+  review_next_at: string | null;
+  pending_reason: string | null;
+  can_retry: boolean;
+  seen_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FollowupCard {
+  followup_id: string;
+  title: string;
+  subject: string;
+  qualifiers: string[];
+  gap_text: string;
+  question_text: string;
+  origin_kind: string;
+  status: FollowupStatus;
+  card_state: FollowupCardState;
+  status_label: string;
+  stopped_reason: string | null;
+  stopped_reason_label: string | null;
+  conversation_id: string | null;
+  message_id: string | null;
+  task_id: string | null;
+  conversation_title: string | null;
+  due_at: string | null;
+  completion: Record<string, unknown>;
+  scope_type: string;
+  scope_source_id: string | null;
+  unread_count: number;
+  had_wrong_link: boolean;
+  pending_reason: string | null;
+  can_retry: boolean;
+  retry_finding_id: string | null;
+  background_work: boolean;
+  can_reopen?: boolean;
+  primary: FollowupFinding | null;
+  others: FollowupFinding[];
+  findings_total: number;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+export interface FollowupState {
+  enabled: boolean;
+  baseline_at: string | null;
+  paused_at: string | null;
+  last_run_at: string | null;
+  last_error: string | null;
+}
+
+export interface FollowupOverviewResponse {
+  items: FollowupCard[];
+  total: number;
+  limit: number;
+  next_cursor: string | null;
+  unread_total: number;
+  counts: {
+    total: number;
+    unread: number;
+    new: number;
+    active: number;
+    paused: number;
+    ended: number;
+  };
+  state: FollowupState;
+  checked_at: string;
+}
+
+export interface FollowupSuggestion {
+  text: string;
+  subject: string;
+  qualifiers: string[];
+  example: string;
+}
+
+export interface FollowupCreateInput {
+  conversation_id?: string | null;
+  message_id?: string | null;
+  task_id?: string | null;
+  gap_text: string;
+  question_text?: string;
+  subject: string;
+  qualifiers: string[];
+  scope_type?: "task" | "source" | "all";
+  scope_source_id?: string | null;
+  due_at?: string | null;
+  completion?: { once?: boolean } & Record<string, unknown>;
+  idempotency_key?: string | null;
+}
+
+export interface FollowupDetail {
+  followup_id: string;
+  conversation_id: string | null;
+  message_id: string | null;
+  task_id: string | null;
+  gap_text: string;
+  question_text: string;
+  subject: string;
+  qualifiers: string[];
+  status: FollowupStatus;
+  stopped_reason: string | null;
+  completion: Record<string, unknown>;
+  depends: Record<string, unknown>;
+  revision: number;
+  findings: FollowupFinding[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FindingEvidenceVerifyResult {
+  checked_at: string;
+  finding_id: string;
+  evidence_index: number;
+  state: ReferenceState;
+  reason: string | null;
+  notice: string | null;
+  name: string | null;
+  current_name: string | null;
+  ext?: string | null;
+  path: string | null;
+  page?: number | null;
+  sheet?: string | null;
+  snippet: string | null;
+  ref: RefInput | null;
+  finding_state: string | null;
+  followup_status: FollowupStatus | null;
 }

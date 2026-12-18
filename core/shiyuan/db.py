@@ -21,7 +21,7 @@ import psycopg
 from . import config
 from .config import db_path  # 兼容旧调用点（mcp_server 等）；PG 下不作为连接目标
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 21
 
 # 迁移为 PostgreSQL 后的完整结构（全新库，不再需要 SQLite 的补列/备份逻辑）。
 SCHEMA = """

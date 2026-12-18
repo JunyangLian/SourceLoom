@@ -20,6 +20,7 @@ interface MemoryPanelProps {
   focusMemoryId: string | null;
   onClearFocus: () => void;
   onOpenPreview?: (target: PreviewTarget) => void;
+  onMemoryMutated?: (info: { memoryId: string; kind: "purged" | "updated" | "deleted" | "undone" | "resolved" }) => void;
 }
 
 const CATEGORY_OPTIONS: Array<{ value: MemoryCategory; label: string }> = [
@@ -52,6 +53,34 @@ function statusBadgeClass(status: MemoryStatus): string {
   }
 }
 
+function explainVerifyReason(reason?: string | null): string {
+  switch (reason) {
+    case "no_matching_rule":
+      return "新版原件中未再找到与原摘记对应口径相符的规则，已保持旧版并标为待复核。";
+    case "ambiguous_rule_candidates":
+      return "新版原件同一条件下出现多条候选数值规则，系统已保持原值待你复核。";
+    case "direction_changed":
+      return "新版原件中的比较方向或边界条件发生变化，请打开新版确认。";
+    case "cohort_mismatch":
+      return "新版原件的适用轮次或分组限定与原摘记不一致，未自动改写。";
+    case "unit_missing_or_incompatible":
+      return "新版原件缺少单位或单位量纲不兼容，请打开新版核实。";
+    case "action_reversed":
+      return "新版原件把同一规则的处理动作反转了（如“排除”改为“不再排除”）。旧结论已退出当前事实，相反的新引用没有挂到原结论下，请人工核实。";
+    case "metric_scope_changed":
+      return "新版原件改变了规则的指标范围（如“作答时间”改为“首题作答时间”）。已保留原摘记与历史版本，未自动更新。";
+    case "object_changed":
+      return "新版原件改变了规则的适用对象（如“样本”改为“受试者”）。已保留原摘记，未自动更新。";
+    case "incomplete_scan":
+      return "文档分片较多未完整扫描，保守保留原摘记待核实。";
+    case "file_modified_unindexed":
+    case "indexing_incomplete":
+      return "原件文件已更新但尚未完成索引解析，暂保留原摘记并标为待复核。";
+    default:
+      return `原依据已发生变化或来源对话已移除（${reason || "unavailable"}）。`;
+  }
+}
+
 export default function MemoryPanel({
   active,
   ready,
@@ -59,6 +88,8 @@ export default function MemoryPanel({
   recentTasks,
   focusMemoryId,
   onClearFocus,
+  onOpenPreview,
+  onMemoryMutated,
 }: MemoryPanelProps) {
   const [items, setItems] = useState<MemorySummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -286,7 +317,8 @@ export default function MemoryPanel({
       setEditing(false);
       setConflictLatest(null);
       setActionNotice("已保存修改（已暂停自动覆盖此条记忆）。");
-      void loadList();
+      onMemoryMutated?.({ memoryId: updated.memory_id, kind: "updated" });
+      void Promise.all([loadList(), loadMaintenance()]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.code === "revision_conflict") {
         const detailObj = err.detail as Record<string, unknown> | undefined;
@@ -343,7 +375,8 @@ export default function MemoryPanel({
       setSelectedId(null);
       setEditing(false);
       setActionNotice("已移入回收站，并立即退出对话召回。");
-      void loadList();
+      onMemoryMutated?.({ memoryId: d.memory_id, kind: "deleted" });
+      void Promise.all([loadList(), loadMaintenance()]);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "删除失败。");
     } finally {
@@ -396,9 +429,12 @@ export default function MemoryPanel({
       await paApi.purgeMemory(d.memory_id, true);
       setDetail(null);
       setSelectedId(null);
+      setEditing(false);
+      setConflictLatest(null);
       setPurgeConfirm(false);
       setActionNotice("已彻底清除正文、版本历史与索引，旧事件不再自动重建该记录。");
-      void loadList();
+      onMemoryMutated?.({ memoryId: d.memory_id, kind: "purged" });
+      await Promise.all([loadList(), loadMaintenance()]);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "彻底删除失败。");
     } finally {
@@ -450,10 +486,24 @@ export default function MemoryPanel({
       const updated = await paApi.undoMaintenanceAction(actionId);
       setMaintActions((prev) => prev.map((a) => (a.action_id === actionId ? updated : a)));
       setActionNotice("已撤销该条自动维护操作，相同事件不再自动生效。");
-      void loadList();
+      if (updated.memory_id) {
+        onMemoryMutated?.({ memoryId: updated.memory_id, kind: "undone" });
+      }
+      void Promise.all([loadList(), loadMaintenance()]);
       if (selectedId) void loadDetail(selectedId);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "撤销自动操作失败。");
+      if (err instanceof ApiError && err.status === 409) {
+        setActionError(err.message);
+        void Promise.all([loadList(), loadMaintenance()]);
+        if (err.code === "memory_purged") {
+          setDetail(null);
+          setSelectedId(null);
+        } else if (selectedId) {
+          void loadDetail(selectedId);
+        }
+      } else {
+        setActionError(err instanceof ApiError ? err.message : "撤销自动操作失败。");
+      }
     } finally {
       setMaintBusy(false);
     }
@@ -473,11 +523,24 @@ export default function MemoryPanel({
             ? "已按新版资料更新该记录。"
             : "已将新版资料分开保存为独立摘记。",
       );
-      void loadList();
-      void loadMaintenance();
+      if (updated.memory_id) {
+        onMemoryMutated?.({ memoryId: updated.memory_id, kind: "resolved" });
+      }
+      void Promise.all([loadList(), loadMaintenance()]);
       if (selectedId) void loadDetail(selectedId);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "冲突仲裁失败，请重试。");
+      if (err instanceof ApiError && err.status === 409) {
+        setActionError(err.message);
+        void Promise.all([loadList(), loadMaintenance()]);
+        if (err.code === "memory_purged") {
+          setDetail(null);
+          setSelectedId(null);
+        } else if (selectedId) {
+          void loadDetail(selectedId);
+        }
+      } else {
+        setActionError(err instanceof ApiError ? err.message : "冲突仲裁失败，请重试。");
+      }
     } finally {
       setMaintBusy(false);
     }
@@ -1033,17 +1096,82 @@ export default function MemoryPanel({
                     {detail.updated_by === "user" ? "用户" : "系统/Agent"}）
                   </p>
                   {detail.verify_state !== "current" && (
-                    <p className="pa-ref-reason">
-                      核验提示：原依据已发生变化或来源对话已移除（{detail.verify_reason || detail.verify_state}）。
+                    <p className="pa-ref-reason" role="status">
+                      核验提示：{explainVerifyReason(detail.verify_reason || detail.verify_state)}
                     </p>
                   )}
                   {detail.sources.map((src) => (
                     <div key={src.memory_source_id} className="pa-mem-src-row">
-                      <span className="pa-badge">{src.source_kind}</span>
-                      {src.doc_name && <strong>{src.doc_name}</strong>}
-                      {src.state !== "current" && (
-                        <span className="pa-badge pa-badge-warn">已失效（{src.reason || "unavailable"}）</span>
-                      )}
+                      <div className="pa-row">
+                        <div className="pa-row-inline">
+                          <span className="pa-badge">{src.source_kind}</span>
+                          {src.doc_name && <strong>{src.doc_name}</strong>}
+                          {src.is_historical ? (
+                            <span className="pa-badge">历史版本来源</span>
+                          ) : (
+                            src.state !== "current" && (
+                              <span className="pa-badge pa-badge-warn">
+                                {src.state === "changed" ? "原件已改版" : `已失效（${src.reason || "unavailable"}）`}
+                              </span>
+                            )
+                          )}
+                        </div>
+                        <div className="pa-actions">
+                          {src.source_kind === "document_ref" &&
+                            !src.is_historical &&
+                            (src.state === "current" || src.state === "pending") &&
+                            src.ref &&
+                            src.path &&
+                            onOpenPreview && (
+                              <button
+                                type="button"
+                                className="ghost small"
+                                onClick={() =>
+                                  onOpenPreview({
+                                    locationId: src.ref!.location_id,
+                                    name: src.doc_name || src.ref!.location_id,
+                                    ext: src.ext || "md",
+                                    path: src.path!,
+                                    focus: {
+                                      page: src.page ?? null,
+                                      sheet: src.sheet ?? null,
+                                      snippet: src.excerpt || "",
+                                      match: src.excerpt || "",
+                                    },
+                                  })
+                                }
+                              >
+                                查看原文
+                              </button>
+                            )}
+                          {src.source_kind === "document_ref" &&
+                            !src.is_historical &&
+                            src.state === "changed" &&
+                            src.current_preview?.path &&
+                            onOpenPreview && (
+                              <button
+                                type="button"
+                                className="ghost small"
+                                onClick={() =>
+                                  onOpenPreview({
+                                    locationId: src.current_preview!.location_id,
+                                    name: src.current_preview!.name || src.doc_name || "新版原件",
+                                    ext: src.current_preview!.ext || src.ext || "md",
+                                    path: src.current_preview!.path,
+                                    focus: {
+                                      page: null,
+                                      sheet: null,
+                                      snippet: "",
+                                      match: "",
+                                    },
+                                  })
+                                }
+                              >
+                                打开新版核实
+                              </button>
+                            )}
+                        </div>
+                      </div>
                       {src.excerpt && <p className="pa-snippet">{src.excerpt}</p>}
                     </div>
                   ))}

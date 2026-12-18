@@ -470,7 +470,22 @@ def index_pending(conn: sqlite3.Connection, source_id: str | None = None,
             store.log_event(conn, "index_failed", source_id,
                             detail="; ".join(failures[:5]), outcome="partial")
         conn.commit()
+    if processed and _indexed_hook is not None:
+        # 只作为“有新版本完成索引”的唤醒信号；订阅方须自行按数据库现状复核，不信任本信号
+        try:
+            _indexed_hook(source_id)
+        except Exception:  # noqa: BLE001 - 唤醒失败不影响索引主流程
+            pass
     return counters
+
+
+_indexed_hook = None
+
+
+def set_indexed_hook(fn) -> None:
+    """注册索引完成后的轻量唤醒回调（Personal Agent 跟进服务），签名 fn(source_id | None)。"""
+    global _indexed_hook
+    _indexed_hook = fn
 
 
 def index_incremental_in_new_connection(source_id: str | None = None,

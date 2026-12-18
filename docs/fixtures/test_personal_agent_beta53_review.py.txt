@@ -1,0 +1,104 @@
+"""v0.10.0 的验收补测。与 test_personal_agent_maintenance.py 放在同一测试目录。"""
+
+import pytest
+
+from shiyuan import indexer, scanner
+from test_personal_agent_maintenance import _parse_sse, _uid, maint_env  # noqa: F401
+
+BASE = "/api/personal-agent"
+
+
+def _ask(client, text):
+    conv = client.post(f"{BASE}/conversations", json={"title": "维护回归"})
+    conv.raise_for_status()
+    cid = conv.json()["conversation_id"]
+    response = client.post(
+        f"{BASE}/conversations/{cid}/turns",
+        json={"request_id": _uid(), "text": text},
+    )
+    response.raise_for_status()
+    _, done = _parse_sse(response)
+    assert done["event"] == "done"
+    return cid
+
+
+def test_purged_preference_has_no_derived_text(maint_env):
+    client = maint_env["client"]
+    conn = maint_env["conn"]
+    marker = "forgetcheck" + _uid()
+    cid = _ask(client, f"以后每次测试总结都要标注 {marker}")
+    prefs = client.get(f"{BASE}/memories?category=preference").json()["items"]
+    matches = [m for m in prefs if marker in m["content"]]
+    assert len(matches) == 1
+    mid = matches[0]["memory_id"]
+    url = f"{BASE}/memories/{mid}"
+    client.delete(url).raise_for_status()
+    client.post(f"{url}/purge", json={"confirm": True}).raise_for_status()
+    assert client.get(url).status_code == 404
+
+    # 只核对派生数据。用户在原对话中主动输入的话应保留。
+    messages = client.get(f"{BASE}/conversations/{cid}/messages")
+    messages.raise_for_status()
+    assert marker in messages.text
+    actions = client.get(f"{BASE}/maintenance/actions")
+    actions.raise_for_status()
+    checks = {
+        "actions_api": actions.text,
+        "actions_storage": conn.execute(
+            "SELECT summary, before_content, after_content, proposed_json FROM pa_maintenance_actions"
+        ).fetchall(),
+        "message_cache": conn.execute(
+            "SELECT memories_json, created_memories_json, maintenance_json FROM pa_messages"
+        ).fetchall(),
+        "assistant_blocks": conn.execute(
+            "SELECT content, blocks_json FROM pa_messages WHERE role = 'assistant'"
+        ).fetchall(),
+        "queue": conn.execute("SELECT payload_json FROM pa_maintenance_events").fetchall(),
+        "suppression": conn.execute(
+            "SELECT suppressed_norm_key, reason FROM pa_memory_events WHERE memory_id = ?", (mid,)
+        ).fetchall(),
+    }
+    retained = [name for name, data in checks.items() if marker in str(data).lower()]
+    assert not retained, f"彻底删除后仍含正文标记的位置：{retained}"
+
+
+@pytest.mark.parametrize(
+    "new_rules,unique",
+    [
+        pytest.param("星桥研究规则：作答时间不足 45 秒的样本排除。", True, id="single-control"),
+        pytest.param(
+            "星桥研究规则：问卷回收时间上限 7 天。\n星桥研究规则：作答时间不足 45 秒的样本排除。",
+            True, id="second-rule",
+        ),
+        pytest.param("星桥研究规则：问卷回收时间上限 7 天。", False, id="no-match"),
+        pytest.param(
+            "星桥研究规则：作答时间不足 45 秒的样本排除。\n星桥研究规则：作答时间不足 60 秒的样本排除。",
+            False, id="ambiguous",
+        ),
+    ],
+)
+def test_source_update_tracks_original_rule(maint_env, new_rules, unique):
+    client = maint_env["client"]
+    conn = maint_env["conn"]
+    _ask(client, "星桥研究的排除规则怎么定？")
+    notes = client.get(f"{BASE}/memories?category=source_note").json()["items"]
+    old = next(m for m in notes if "不足 30 秒" in m["content"])
+    url = f"{BASE}/memories/{old['memory_id']}"
+    (maint_env["lib_b"] / "导师意见.md").write_text(
+        f"# 导师组会意见（修订版）\n{new_rules}\n", encoding="utf-8"
+    )
+    scanner.scan_source(conn, maint_env["src_b"])
+    indexer.index_pending(conn, maint_env["src_b"], ignore_budget=True)
+    for _ in range(2):
+        client.post(f"{BASE}/maintenance/run", json={"scan_sources": True}).raise_for_status()
+        after = client.get(url).json()
+        print(after["current_revision"], after["status"], after["content"])
+        if unique:
+            assert "不足 45 秒" in after["content"] and "回收时间" not in after["content"]
+            assert after["current_revision"] == old["current_revision"] + 1
+            assert after["status"] == "active"
+            assert any(v["content"] == old["content"] for v in after["versions"])
+        else:
+            assert after["content"] == old["content"]
+            assert after["current_revision"] == old["current_revision"]
+            assert after["status"] == "needs_review"

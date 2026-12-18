@@ -30,6 +30,7 @@ from . import (__version__, agent, app_updater, config, db, duplicates, embeddin
                smart_search, task_context, task_memory, translation, updates, upgrade, usage_ledger,
                versioning, watcher)
 from .config import db_path
+from .personal_agent import followups as pa_followups
 
 
 def _request_token(request: Request) -> str:
@@ -125,9 +126,16 @@ async def lifespan(app: FastAPI):
     knowledge.start_worker()
     # 语义向量缓存后台预热，避免第一次检索等建缓存。
     embeddings.warm_cache_async()
+    # Personal Agent 主动跟进（Beta 5.4A）：独立后台任务，索引完成信号只用于唤醒；退出后由游标补查。
+    followup_service = pa_followups.FollowupService(db_path())
+    indexer.set_indexed_hook(followup_service.wake)
+    followup_service.start()
+    app.state.followups = followup_service
     try:
         yield
     finally:
+        followup_service.stop()
+        indexer.set_indexed_hook(None)
         knowledge.stop_worker()
         if origin_monitor is not None:
             origin_monitor.stop()

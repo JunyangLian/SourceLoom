@@ -462,6 +462,181 @@ CREATE INDEX IF NOT EXISTS idx_pa_maint_actions_created
     ON pa_maintenance_actions(created_at DESC);
 """
 
+_MIGRATION_0017_SQL = """
+ALTER TABLE pa_memory_sources ADD COLUMN IF NOT EXISTS heading_context TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_pa_maint_actions_mem
+    ON pa_maintenance_actions(memory_id) WHERE memory_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pa_maint_actions_event
+    ON pa_maintenance_actions(event_id) WHERE event_id IS NOT NULL;
+"""
+
+
+def _migrate_v17_hook(conn) -> None:
+    from ..personal_agent import maintenance
+
+    maintenance.run_v17_upgrade_repair(conn)
+
+
+_MIGRATION_0018_SQL = """
+CREATE TABLE IF NOT EXISTS pa_followup_state (
+    singleton_id  INTEGER PRIMARY KEY DEFAULT 1 CHECK (singleton_id = 1),
+    enabled       BOOLEAN NOT NULL DEFAULT TRUE,
+    baseline_at   TEXT,
+    paused_at     TEXT,
+    last_run_at   TEXT,
+    last_error    TEXT,
+    updated_at    TEXT NOT NULL
+);
+INSERT INTO pa_followup_state (singleton_id, enabled, baseline_at, paused_at, last_run_at, last_error, updated_at)
+VALUES (1, TRUE, NULL, NULL, NULL, NULL, '2026-12-17T00:00:00+00:00')
+ON CONFLICT (singleton_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS pa_followups (
+    followup_id        TEXT PRIMARY KEY,
+    conversation_id    TEXT REFERENCES pa_conversations(conversation_id) ON DELETE CASCADE,
+    message_id         TEXT,
+    task_id            TEXT,
+    origin_kind        TEXT NOT NULL DEFAULT 'conversation_gap'
+        CHECK (origin_kind IN ('conversation_gap', 'deferred_decision', 'task')),
+    gap_text           TEXT NOT NULL,
+    question_text      TEXT NOT NULL DEFAULT '',
+    subject            TEXT NOT NULL,
+    qualifiers_json    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    scope_type         TEXT NOT NULL DEFAULT 'all' CHECK (scope_type IN ('task', 'source', 'all')),
+    scope_source_id    TEXT,
+    scope_task_id      TEXT,
+    source_object_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    start_ref_json     JSONB,
+    due_at             TEXT,
+    status             TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'paused', 'resolved', 'cancelled')),
+    completion_json    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    reminder_json      JSONB NOT NULL DEFAULT '{}'::jsonb,
+    depends_json       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    idempotency_key    TEXT UNIQUE,
+    checked_until      TEXT,
+    last_checked_at    TEXT,
+    last_check_count   INTEGER NOT NULL DEFAULT 0,
+    revision           INTEGER NOT NULL DEFAULT 1,
+    created_at         TEXT NOT NULL,
+    updated_at         TEXT NOT NULL,
+    resolved_at        TEXT,
+    CHECK (jsonb_typeof(qualifiers_json) = 'array'),
+    CHECK (jsonb_typeof(source_object_json) = 'object'),
+    CHECK (jsonb_typeof(completion_json) = 'object'),
+    CHECK (jsonb_typeof(reminder_json) = 'object'),
+    CHECK (jsonb_typeof(depends_json) = 'object')
+);
+CREATE INDEX IF NOT EXISTS idx_pa_followups_status
+    ON pa_followups(status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pa_followups_conversation
+    ON pa_followups(conversation_id) WHERE conversation_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS pa_findings (
+    finding_id     TEXT PRIMARY KEY,
+    followup_id    TEXT NOT NULL REFERENCES pa_followups(followup_id) ON DELETE CASCADE,
+    dedup_key      TEXT NOT NULL,
+    state          TEXT NOT NULL DEFAULT 'ready'
+        CHECK (state IN ('ready', 'candidate', 'resolved', 'dismissed', 'invalidated')),
+    silence_reason TEXT,
+    summary        TEXT NOT NULL DEFAULT '',
+    evidence_json  JSONB NOT NULL DEFAULT '[]'::jsonb,
+    pending_json   JSONB NOT NULL DEFAULT '{}'::jsonb,
+    model_json     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    depends_json   JSONB NOT NULL DEFAULT '{}'::jsonb,
+    asset_id       TEXT NOT NULL DEFAULT '',
+    version_id     TEXT NOT NULL DEFAULT '',
+    observed_at    TEXT NOT NULL,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    feedback       TEXT,
+    CHECK (jsonb_typeof(evidence_json) = 'array'),
+    CHECK (jsonb_typeof(pending_json) = 'object'),
+    CHECK (jsonb_typeof(model_json) = 'object'),
+    CHECK (jsonb_typeof(depends_json) = 'object')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pa_findings_dedup
+    ON pa_findings(followup_id, dedup_key);
+CREATE INDEX IF NOT EXISTS idx_pa_findings_followup_state
+    ON pa_findings(followup_id, state);
+"""
+
+
+def _migrate_v18_hook(conn) -> None:
+    from ..personal_agent import maintenance
+
+    maintenance.revalidate_pending_conflicts(conn)
+
+
+_MIGRATION_0019_SQL = """
+ALTER TABLE pa_followups
+    ADD COLUMN IF NOT EXISTS cursor_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    ADD COLUMN IF NOT EXISTS lookback_at TEXT,
+    ADD COLUMN IF NOT EXISTS stopped_reason TEXT;
+ALTER TABLE pa_followups DROP CONSTRAINT IF EXISTS pa_followups_status_check;
+ALTER TABLE pa_followups
+    ADD CONSTRAINT pa_followups_status_check
+        CHECK (status IN ('active', 'paused', 'resolved', 'cancelled', 'expired')),
+    ADD CONSTRAINT pa_followups_cursor_check CHECK (jsonb_typeof(cursor_json) = 'object');
+
+ALTER TABLE pa_findings
+    ADD COLUMN IF NOT EXISTS review_key TEXT,
+    ADD COLUMN IF NOT EXISTS claimed_at TEXT,
+    ADD COLUMN IF NOT EXISTS prev_state TEXT;
+ALTER TABLE pa_findings DROP CONSTRAINT IF EXISTS pa_findings_state_check;
+ALTER TABLE pa_findings
+    ADD CONSTRAINT pa_findings_state_check
+        CHECK (state IN ('ready', 'candidate', 'reviewing', 'resolved', 'dismissed', 'invalidated'));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pa_findings_review
+    ON pa_findings(followup_id, review_key) WHERE review_key IS NOT NULL;
+-- 静默候选仍按 (跟进, 原因+片段) 去重；复核行改由 review_key 唯一索引约束，避免两个唯一索引同时冲突
+DROP INDEX IF EXISTS idx_pa_findings_dedup;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pa_findings_dedup
+    ON pa_findings(followup_id, dedup_key) WHERE review_key IS NULL;
+"""
+
+
+def _migrate_v19_hook(conn) -> None:
+    from ..personal_agent import followups
+
+    followups.reconcile_orphans(conn)
+
+
+_MIGRATION_0020_SQL = """
+ALTER TABLE pa_followups
+    ADD COLUMN IF NOT EXISTS resolved_by_finding_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_pa_followups_resolved_by
+    ON pa_followups(resolved_by_finding_id) WHERE resolved_by_finding_id IS NOT NULL;
+"""
+
+
+def _migrate_v20_hook(conn) -> None:
+    from ..personal_agent import followups
+
+    followups.compat_v19_records(conn)
+
+
+_MIGRATION_0021_SQL = """
+ALTER TABLE pa_findings
+    ADD COLUMN IF NOT EXISTS review_state TEXT,
+    ADD COLUMN IF NOT EXISTS review_attempts INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS review_next_at TEXT,
+    ADD COLUMN IF NOT EXISTS review_error TEXT,
+    ADD COLUMN IF NOT EXISTS seen_at TEXT;
+ALTER TABLE pa_findings DROP CONSTRAINT IF EXISTS pa_findings_review_state_check;
+ALTER TABLE pa_findings
+    ADD CONSTRAINT pa_findings_review_state_check
+        CHECK (review_state IS NULL OR review_state IN ('pending', 'reviewing', 'done', 'rejected', 'exhausted', 'legacy'));
+CREATE INDEX IF NOT EXISTS idx_pa_findings_review_pending
+    ON pa_findings(review_state, review_next_at) WHERE review_state IS NOT NULL;
+"""
+
+
+def _migrate_v21_hook(conn) -> None:
+    from ..personal_agent import followups
+
+    followups.compat_v20_records(conn)
+
 
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
@@ -476,6 +651,11 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(version=14, name="0014_personal_agent_conversations", sql=_MIGRATION_0014_SQL),
     Migration(version=15, name="0015_personal_agent_memories", sql=_MIGRATION_0015_SQL),
     Migration(version=16, name="0016_personal_agent_maintenance", sql=_MIGRATION_0016_SQL),
+    Migration(version=17, name="0017_personal_agent_beta53_fixes", sql=_MIGRATION_0017_SQL, hook=_migrate_v17_hook),
+    Migration(version=18, name="0018_personal_agent_followups", sql=_MIGRATION_0018_SQL, hook=_migrate_v18_hook),
+    Migration(version=19, name="0019_personal_agent_followup_review", sql=_MIGRATION_0019_SQL, hook=_migrate_v19_hook),
+    Migration(version=20, name="0020_personal_agent_followup_completion", sql=_MIGRATION_0020_SQL, hook=_migrate_v20_hook),
+    Migration(version=21, name="0021_personal_agent_followup_review_queue", sql=_MIGRATION_0021_SQL, hook=_migrate_v21_hook),
 )
 
 

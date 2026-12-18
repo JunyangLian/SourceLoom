@@ -1,0 +1,137 @@
+"""Beta 5.4A independent acceptance probes. Run alongside test_personal_agent_beta54a_followups.py."""
+
+import json
+
+from shiyuan import db, knowledge, store
+from test_personal_agent_beta54a_followups import (
+    BASE, FU, XINGQIAO_RULE, _add_doc, _configure_external_model, _create, _index,
+    _ready, _run, _uid, fu_env,
+)
+
+
+def add_rule(env, text=XINGQIAO_RULE):
+    return _add_doc(env, "lib_b", env["src_b"], "纪要.md", "# 组会纪要\n" + text + "\n")
+
+
+def test_batch_progress(fu_env):
+    c = fu_env["client"]
+    fid = _create(c)["followup_id"]
+    for i in range(21):
+        (fu_env["lib_b"] / f"材料{i:02}.md").write_text(f"无关材料第{i}份。", encoding="utf-8")
+    _index(fu_env, fu_env["src_b"])
+    target = add_rule(fu_env)
+    # Ensure the newly arrived version sorts after all the unrelated files,
+    # even when the scanner stores their timestamps at one-second resolution.
+    conn = fu_env["conn"]
+    conn.execute(
+        "UPDATE content_versions SET observed_at=? WHERE asset_id IN"
+        " (SELECT asset_id FROM asset_locations WHERE path=?)",
+        (store.now_iso_us(), str(target)),
+    )
+    conn.commit()
+    cursors = []
+    for _ in range(4):
+        _run(c)
+        cursors.append(c.get(f"{FU}/{fid}").json()["checked_until"])
+    print("batch", cursors, len(_ready(c, fid)))
+    assert len(_ready(c, fid)) == 1
+
+
+def test_selected_second_ref(fu_env, monkeypatch):
+    c = fu_env["client"]
+    _configure_external_model(fu_env["conn"])
+    fid = _create(c)["followup_id"]
+    monkeypatch.setattr(knowledge, "_request", lambda *a, **k: json.dumps({"selected_ids": ["C2"]}))
+    add_rule(fu_env, XINGQIAO_RULE + "\n" + XINGQIAO_RULE.replace("30", "45"))
+    _run(c)
+    card, = _ready(c, fid)
+    print("selected", card["model"], card["summary"], card["evidence"][0]["snippet"])
+    assert card["model"]["selected_ids"] == ["C2"]
+    assert "45 秒" in card["summary"] and "45 秒" in card["evidence"][0]["snippet"]
+
+
+def test_disagreement_charged_once(fu_env, monkeypatch):
+    c, conn = fu_env["client"], fu_env["conn"]
+    _configure_external_model(conn)
+    calls = []
+
+    def disagree(*args, **kwargs):
+        calls.append(1)
+        return json.dumps({"selected_ids": []})
+
+    monkeypatch.setattr(knowledge, "_request", disagree)
+    fid = _create(c)["followup_id"]
+    add_rule(fu_env)
+    for _ in range(3):
+        _run(c)
+    ledger = conn.execute("SELECT COUNT(*) AS n FROM cognitive_usage_ledger").fetchone()["n"]
+    print("disagree", len(calls), ledger, len(_ready(c, fid)))
+    assert len(calls) == ledger == 1 and not _ready(c, fid)
+
+
+def test_withdraw_during_review(fu_env, monkeypatch):
+    c, conn = fu_env["client"], fu_env["conn"]
+    _configure_external_model(conn)
+    fid = _create(c)["followup_id"]
+    path = add_rule(fu_env)
+    changes = []
+
+    def withdraw(*args, **kwargs):
+        other = db.connect(fu_env["tmp_path"] / "beta54a.db")
+        try:
+            other.execute("UPDATE asset_locations SET selected=0 WHERE path=?", (str(path),))
+            other.commit()
+            changes.append(1)
+        finally:
+            other.close()
+        return json.dumps({"selected_ids": ["C1"]})
+
+    monkeypatch.setattr(knowledge, "_request", withdraw)
+    stats = _run(c)
+    ready_before_get = conn.execute(
+        "SELECT COUNT(*) AS n FROM pa_findings WHERE followup_id=? AND state='ready'", (fid,)
+    ).fetchone()["n"]
+    default_hits = c.get(f"{BASE}/findings").json()["items"]
+    detail = c.get(f"{FU}/{fid}").json()["findings"]
+    old_excerpt = "不足 30 秒" in json.dumps(detail, ensure_ascii=False)
+    print("withdraw", changes, stats["ready"], ready_before_get, len(default_hits), old_excerpt)
+    assert changes == [1]
+    assert not default_hits and not old_excerpt and not ready_before_get and not stats["ready"]
+
+
+def test_deleted_task_stops_scoped_search(fu_env):
+    c, conn = fu_env["client"], fu_env["conn"]
+    tid = f"patask_{_uid()}"
+    conn.execute(
+        "INSERT INTO pa_tasks (task_id, source_id, source_label, revision, created_at, updated_at)"
+        " VALUES (?, ?, '甲库', 1, ?, ?)",
+        (tid, fu_env["src_a"], store.now_iso_us(), store.now_iso_us()),
+    )
+    conn.commit()
+    fid = _create(c, task_id=tid, scope_type="task")["followup_id"]
+    c.delete(f"{BASE}/tasks/{tid}", params={"revision": 1}).raise_for_status()
+    add_rule(fu_env)
+    _run(c)
+    hits = _ready(c, fid)
+    print("deleted task, hits from B", len(hits), [x["evidence"][0]["ref"]["source_id"] == fu_env["src_b"] for x in hits])
+    assert not hits
+
+
+def test_inline_round(fu_env):
+    c = fu_env["client"]
+    fid = _create(c, qualifiers=["第一轮", "样本排除标准"])["followup_id"]
+    add_rule(fu_env, "星桥研究第二轮问卷：作答时间不足 30 秒的样本排除。")
+    _run(c)
+    hits = _ready(c, fid)
+    print("other cohort", [x["summary"] for x in hits])
+    assert not hits
+
+
+def test_gap_is_not_answer(fu_env):
+    c = fu_env["client"]
+    fid = _create(c)["followup_id"]
+    add_rule(fu_env, "星桥研究的样本排除标准尚未确定，等待导师确认。")
+    _run(c)
+    hits = _ready(c, fid)
+    print("missing answer", [x["summary"] for x in hits])
+    assert not hits

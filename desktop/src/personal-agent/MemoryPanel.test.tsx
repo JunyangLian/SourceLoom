@@ -497,4 +497,296 @@ describe("Personal Agent Beta 5.2 MemoryPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     await screen.findByText(/已撤销该条自动维护操作/);
   });
+
+  it("Beta 5.3 修复：彻删刷新最近变更并失效对话缓存；查看原文高亮命中规则，待复核解释并可打开新版", async () => {
+    const conv = {
+      conversation_id: "conv_fix",
+      title: "星桥核查会话",
+      pinned: false,
+      pinned_at: null,
+      linked_task_id: null,
+      linked_task: null,
+      source_id: null,
+      message_count: 2,
+      created_at: "2026-12-17T10:00:00+08:00",
+      updated_at: "2026-12-17T10:00:00+08:00",
+      last_message_at: null,
+    };
+    localStorage.setItem("pa_active_conversation_v1", "conv_fix");
+    let prefDeleted = false;
+    let purged = false;
+    let acts = [
+      {
+        action_id: "act_pref_fix",
+        event_id: "ev_1",
+        memory_id: "mem_pref_fix",
+        action_type: "created",
+        summary: "已记住：科研测试标注 FIXMARK",
+        before_revision: null,
+        after_revision: 1,
+        before_content: null,
+        after_content: "科研测试标注 FIXMARK",
+        proposed: {},
+        resolved: false,
+        resolution: null,
+        undone: false,
+        created_at: "2026-12-17T10:01:00+08:00",
+        resolved_at: null,
+        undone_at: null,
+      },
+    ];
+    const prefMem = makeMem("mem_pref_fix", {
+      title: "测试偏好 FIXMARK",
+      content: "科研测试标注 FIXMARK",
+    });
+    const noteCurrent = makeMem("mem_note_cur", {
+      category: "source_note",
+      category_label: "资料摘记",
+      title: "星桥研究摘记",
+      content: "星桥研究规则：作答时间不足 45 秒的样本排除",
+      current_revision: 2,
+      sources: [
+        {
+          memory_source_id: "src_cur",
+          revision: 2,
+          source_kind: "document_ref",
+          conversation_id: null,
+          message_id: null,
+          task_id: null,
+          task_revision: null,
+          decision_id: null,
+          ref: {
+            source_id: "src_a",
+            location_id: "loc_b1",
+            asset_id: "ast_b1",
+            version_id: "ver_2",
+            chunk_id: "chk_2",
+            start: 10,
+            end: 35,
+            normalization: "ws-v1",
+            quote_hash: "qh_2",
+          },
+          doc_name: "导师意见.md",
+          excerpt: "星桥研究规则：作答时间不足 45 秒的样本排除",
+          path: "D:/docs/导师意见.md",
+          ext: "md",
+          page: null,
+          sheet: null,
+          current_preview: null,
+          is_historical: false,
+          local_only: false,
+          state: "current",
+          reason: null,
+          created_at: "2026-12-17T10:02:00+08:00",
+        },
+        {
+          memory_source_id: "src_hist",
+          revision: 1,
+          source_kind: "document_ref",
+          conversation_id: null,
+          message_id: null,
+          task_id: null,
+          task_revision: null,
+          decision_id: null,
+          ref: null,
+          doc_name: "导师意见.md",
+          excerpt: "星桥研究规则：作答时间不足 30 秒的样本排除",
+          is_historical: true,
+          local_only: false,
+          state: "superseded",
+          reason: "superseded_by_newer_version",
+          created_at: "2026-12-17T10:00:00+08:00",
+        },
+      ],
+    });
+    const noteAmbig = makeMem("mem_note_amb", {
+      category: "source_note",
+      category_label: "资料摘记",
+      title: "待复核摘记",
+      content: "星桥研究规则：作答时间不足 30 秒的样本排除",
+      status: "needs_review",
+      status_label: "待复核",
+      verify_state: "changed",
+      verify_reason: "ambiguous_rule_candidates",
+      sources: [
+        {
+          memory_source_id: "src_amb",
+          revision: 1,
+          source_kind: "document_ref",
+          conversation_id: null,
+          message_id: null,
+          task_id: null,
+          task_revision: null,
+          decision_id: null,
+          ref: null,
+          doc_name: "导师意见.md",
+          excerpt: "",
+          path: null,
+          ext: "md",
+          page: null,
+          sheet: null,
+          current_preview: {
+            location_id: "loc_b1",
+            name: "导师意见.md",
+            ext: "md",
+            path: "D:/docs/导师意见.md",
+            page: null,
+            sheet: null,
+          },
+          is_historical: false,
+          local_only: false,
+          state: "changed",
+          reason: "version_changed",
+          created_at: "2026-12-17T10:00:00+08:00",
+        },
+      ],
+    });
+
+    mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+      const method = init?.method || "GET";
+      if (path.startsWith("/api/files/preview") || path.startsWith("/api/locations/")) {
+        return { text: "# 修订\n星桥研究规则：作答时间不足 45 秒的样本排除。" };
+      }
+      if (path.startsWith("/api/personal-agent/tasks")) {
+        return { items: [], total: 0, limit: 20, offset: 0 };
+      }
+      if (path.startsWith("/api/personal-agent/conversations?")) {
+        return { items: [conv], total: 1, limit: 50, offset: 0 };
+      }
+      if (path.includes("/messages")) {
+        return {
+          conversation: conv,
+          items: [
+            {
+              message_id: "u_fix",
+              conversation_id: "conv_fix",
+              seq: 1,
+              role: "user",
+              request_id: "r_fix",
+              reply_to_message_id: null,
+              status: "completed",
+              mode: "local",
+              scope: { source_id: null, source_label: "全部知识库" },
+              content: "帮我整理进展",
+              blocks: [],
+              gaps: [],
+              clarification: null,
+              citations: [],
+              invalidated_citations: [],
+              memories: [],
+              created_memories: [],
+              maintenance_actions: [],
+              stats: { model_calls: 0, retrieval_calls: 0, elapsed_ms: 1 },
+              created_at: "2026-12-17T10:00:00+08:00",
+              updated_at: "2026-12-17T10:00:00+08:00",
+            },
+            {
+              message_id: "a_fix",
+              conversation_id: "conv_fix",
+              seq: 2,
+              role: "assistant",
+              request_id: "r_fix",
+              reply_to_message_id: "u_fix",
+              status: "completed",
+              mode: "local",
+              scope: { source_id: null, source_label: "全部知识库" },
+              content: purged ? "该条个人记忆已彻底删除。" : "已参考记忆 M1。",
+              blocks: purged
+                ? []
+                : [{ kind: "progress", label: "个人记忆（跨会话参考，点击可查详情）", content: "[M1] 科研测试标注 FIXMARK", citations: [] }],
+              gaps: [],
+              clarification: null,
+              citations: [],
+              invalidated_citations: [],
+              memories: purged ? [] : [{
+                id: "M1",
+                memory_id: "mem_pref_fix",
+                category: "preference",
+                category_label: "个人偏好",
+                title: "测试偏好 FIXMARK",
+                content: "科研测试标注 FIXMARK",
+                why_remembered: "自动记住",
+                scope_type: "topic",
+                scope_label: "全局",
+                source_summary: "对话自动识别偏好",
+                user_confirmed: false,
+                locked: false,
+                verify_state: "current",
+                source_warning: null,
+                local_only: false,
+              }],
+              created_memories: [],
+              maintenance_actions: [],
+              stats: { model_calls: 0, retrieval_calls: 0, elapsed_ms: 5 },
+              created_at: "2026-12-17T10:01:00+08:00",
+              updated_at: "2026-12-17T10:01:00+08:00",
+            },
+          ],
+          next_cursor: null,
+          has_more: false,
+        };
+      }
+      if (path.startsWith("/api/personal-agent/memories?")) {
+        const url = new URL("http://localhost" + path);
+        if (url.searchParams.get("status") === "deleted") {
+          return { items: purged ? [] : [prefMem], total: purged ? 0 : 1, limit: 50, offset: 0 };
+        }
+        const list = purged ? [noteCurrent, noteAmbig] : [prefMem, noteCurrent, noteAmbig];
+        return { items: list, total: list.length, limit: 50, offset: 0 };
+      }
+      if (path === "/api/personal-agent/memories/mem_pref_fix") {
+        if (method === "DELETE") {
+          prefDeleted = true;
+          return { ...prefMem, status: "deleted", status_label: "回收站" };
+        }
+        return prefDeleted ? { ...prefMem, status: "deleted", status_label: "回收站" } : prefMem;
+      }
+      if (path === "/api/personal-agent/memories/mem_pref_fix/purge" && method === "POST") {
+        purged = true;
+        acts = [];
+        return { memory_id: "mem_pref_fix", purged: true };
+      }
+      if (path === "/api/personal-agent/memories/mem_note_cur") return noteCurrent;
+      if (path === "/api/personal-agent/memories/mem_note_amb") return noteAmbig;
+      if (path === "/api/personal-agent/maintenance/status") {
+        return { enabled: true, paused_at: null, updated_at: "2026-12-17T10:00:00+08:00", pending_events: 0, unresolved_conflicts: 0 };
+      }
+      if (path.startsWith("/api/personal-agent/maintenance/actions?")) {
+        return { items: acts };
+      }
+      return {};
+    });
+
+    render(<Workspace active ready />);
+    await screen.findByText(/\[M1\] 科研测试标注 FIXMARK/);
+
+    // 1. 查看第二条规则摘记（高亮预览）与待复核解释
+    fireEvent.click(screen.getByRole("button", { name: "我的记忆" }));
+    fireEvent.click(await screen.findByRole("button", { name: /查看记忆 星桥研究摘记/ }));
+    await screen.findByText("历史版本来源");
+    fireEvent.click(await screen.findByRole("button", { name: "查看原文" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("命中原文");
+    expect(dialog.textContent).toContain("作答时间不足 45 秒的样本排除");
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /查看记忆 待复核摘记/ }));
+    await screen.findByText(/同一条件下出现多条候选数值规则/);
+    expect(screen.getByRole("button", { name: "打开新版核实" })).toBeTruthy();
+
+    // 2. 彻删偏好 -> 最近变更立即刷新清空，回到对话后历史消息同步清除 M1 缓存
+    fireEvent.click(await screen.findByRole("button", { name: /查看记忆 测试偏好 FIXMARK/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "移入回收站" }));
+    fireEvent.click(screen.getByLabelText("回收站"));
+    fireEvent.click(await screen.findByRole("button", { name: /查看记忆 测试偏好 FIXMARK/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "彻底删除" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认彻底删除" }));
+    await waitFor(() => {
+      expect(screen.queryByLabelText("最近自动变更与冲突")).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "返回对话" }));
+    await screen.findByText("该条个人记忆已彻底删除。");
+    expect(screen.queryByText(/\[M1\] 科研测试标注 FIXMARK/)).toBeNull();
+  });
 });

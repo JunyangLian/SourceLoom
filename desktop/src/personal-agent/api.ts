@@ -14,6 +14,11 @@ import type {
   DecisionEvaluateResponse,
   DecisionListResponse,
   DecisionSaveResponse,
+  FindingEvidenceVerifyResult,
+  FollowupCreateInput,
+  FollowupDetail,
+  FollowupOverviewResponse,
+  FollowupSuggestion,
   HistoryResponse,
   MaintenanceAction,
   MaintenanceStatus,
@@ -427,6 +432,80 @@ export const paApi = {
       method: "POST",
       body: JSON.stringify({ choice }),
     }),
+
+  // ------------------------------------------------------------ Beta 5.4B 应用内跟进
+  suggestFollowup: (input: { text: string }, signal?: AbortSignal) =>
+    request<FollowupSuggestion>("/api/personal-agent/followups/suggest", {
+      method: "POST",
+      body: JSON.stringify(input),
+      signal,
+    }),
+
+  listFollowupsOverview: (
+    params: { cursor?: string | null; limit?: number; followup_id?: string | null } = {},
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams();
+    if (params.cursor) query.set("cursor", params.cursor);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.followup_id) query.set("followup_id", params.followup_id);
+    const qs = query.toString();
+    return request<FollowupOverviewResponse>(
+      `/api/personal-agent/followups/overview${qs ? `?${qs}` : ""}`,
+      { signal },
+    );
+  },
+
+  createFollowup: (input: FollowupCreateInput, signal?: AbortSignal) =>
+    request<FollowupDetail>("/api/personal-agent/followups", {
+      method: "POST",
+      body: JSON.stringify(input),
+      signal,
+    }),
+
+  getFollowup: (followupId: string, signal?: AbortSignal) =>
+    request<FollowupDetail>(`/api/personal-agent/followups/${encodeURIComponent(followupId)}`, { signal }),
+
+  markFollowupSeen: (followupId: string) =>
+    request<{ followup_id: string; marked: number; unread_count: number }>(
+      `/api/personal-agent/followups/${encodeURIComponent(followupId)}/seen`,
+      { method: "POST" },
+    ),
+
+  setFollowupsEnabled: (enabled: boolean) =>
+    request<{ enabled: boolean; paused_at: string | null }>("/api/personal-agent/followups/settings", {
+      method: "PATCH",
+      body: JSON.stringify({ enabled }),
+    }),
+
+  followupAction: (followupId: string, action: "pause" | "resume" | "resolve") =>
+    request<FollowupDetail>(
+      `/api/personal-agent/followups/${encodeURIComponent(followupId)}/${action}`,
+      { method: "POST" },
+    ),
+
+  cancelFollowup: (followupId: string) =>
+    request<FollowupDetail>(`/api/personal-agent/followups/${encodeURIComponent(followupId)}`, {
+      method: "DELETE",
+    }),
+
+  feedbackFinding: (findingId: string, feedback: "resolved" | "dismissed" | "wrong_link") =>
+    request<{ finding_id: string; state: string }>(
+      `/api/personal-agent/findings/${encodeURIComponent(findingId)}/feedback`,
+      { method: "POST", body: JSON.stringify({ feedback }) },
+    ),
+
+  retryFinding: (findingId: string) =>
+    request<{ finding_id: string; state: string; review_state: string | null; pending_reason: string | null }>(
+      `/api/personal-agent/findings/${encodeURIComponent(findingId)}/retry`,
+      { method: "POST" },
+    ),
+
+  verifyFindingEvidence: (findingId: string, index: number, signal?: AbortSignal) =>
+    request<FindingEvidenceVerifyResult>(
+      `/api/personal-agent/findings/${encodeURIComponent(findingId)}/evidence/${index}/verify`,
+      { method: "POST", signal },
+    ),
 };
 
 export function pickRefInput(ref: RefInput): RefInput {

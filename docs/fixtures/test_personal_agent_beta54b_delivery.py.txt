@@ -1,0 +1,60 @@
+"""Beta 5.4B 跟进页试用前回放。与 test_personal_agent_beta54a_followups.py 放在同一测试目录。"""
+from datetime import date, timedelta
+from test_personal_agent_beta54a_followups import (
+    BASE, FU, XINGQIAO_RULE, _add_doc, _create, _index, _run, fu_env,
+)
+
+
+def _card(client, fid):
+    response = client.get(f"{FU}/overview")
+    response.raise_for_status()
+    data = response.json()
+    card = next(c for c in data["items"] if c["followup_id"] == fid)
+    print("overview", data["unread_total"], data["counts"]["new"], card["status_label"],
+          card["stopped_reason_label"], card["unread_count"], bool(card["primary"]))
+    return card
+
+
+def test_resolving_valid_quote_clears_old_unread(fu_env):
+    client = fu_env["client"]
+    fid = _create(client, gap_text="工作站采购需要有效的报价，包含金额和有效期",
+                  subject="工作站采购", qualifiers=["报价", "金额", "有效期"])["followup_id"]
+    for amount, days in [(3, -30), (4, 30)]:
+        until = date.today() + timedelta(days=days)
+        _add_doc(fu_env, "lib_b", fu_env["src_b"], f"{amount}万.md",
+                 f"# 组会纪要\n工作站采购报价金额 {amount} 万元，有效期至 {until}。\n")
+        _run(client)
+    before = _card(client, fid)
+    assert "4 万元" in before["primary"]["summary"] and before["others"]
+    primary_id = before["primary"]["finding_id"]
+    client.post(f"{BASE}/findings/{primary_id}/feedback", json={"feedback": "resolved"}).raise_for_status()
+    after = _card(client, fid)
+    assert after["status_label"] == "已解决"
+    assert after["unread_count"] == 0
+
+
+def test_withdrawn_only_source_is_not_presented_as_found(fu_env):
+    client = fu_env["client"]
+    fid = _create(client)["followup_id"]
+    path = _add_doc(fu_env, "lib_b", fu_env["src_b"], "纪要.md", "# 组会纪要\n" + XINGQIAO_RULE + "\n")
+    _run(client)
+    assert _card(client, fid)["primary"]
+    conn = fu_env["conn"]
+    conn.execute("UPDATE asset_locations SET selected = 0 WHERE path = ?", (str(path),))
+    conn.commit()
+    after = _card(client, fid)
+    assert not after["primary"] and not after["unread_count"]
+    assert "已找到满足条件" not in (after["stopped_reason_label"] or "")
+
+
+def test_once_after_unrelated_edit_before_open(fu_env):
+    client = fu_env["client"]
+    fid = _create(client)["followup_id"]
+    path = _add_doc(fu_env, "lib_b", fu_env["src_b"], "纪要.md", "# 组会纪要\n" + XINGQIAO_RULE + "\n")
+    _run(client)
+    path.write_text("# 组会纪要\n" + XINGQIAO_RULE + "\n会议室改至二楼。\n", encoding="utf-8")
+    _index(fu_env, fu_env["src_b"])
+    _run(client)
+    after = _card(client, fid)
+    assert after["primary"] and "30 秒" in after["primary"]["summary"]
+    assert after["unread_count"] == 1

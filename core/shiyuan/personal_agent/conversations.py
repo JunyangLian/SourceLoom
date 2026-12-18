@@ -495,7 +495,10 @@ def _reverify_and_project_message(conn, msg_row, cite_rows: list[Any]) -> dict[s
         "invalidated_citations": invalidated,
         "memories": _json_list(msg_row["memories_json"]) if "memories_json" in row_keys else [],
         "created_memories": _json_list(msg_row["created_memories_json"]) if "created_memories_json" in row_keys else [],
-        "maintenance_actions": _json_list(msg_row["maintenance_json"]) if "maintenance_json" in row_keys else [],
+        "maintenance_actions": [
+            a for a in (_json_list(msg_row["maintenance_json"]) if "maintenance_json" in row_keys else [])
+            if isinstance(a, dict) and a.get("resolution") != "purged"
+        ],
         "stats": {
             "model_calls": int(msg_row["model_calls"] or 0),
             "retrieval_calls": int(msg_row["retrieval_calls"] or 0),
@@ -1448,7 +1451,15 @@ def _load_recent_valid_context(
                 for b in blocks
                 if b.get("kind") in {"fact", "suggestion"} and b.get("content")
             ]
-            txt = "；".join(summary_parts) or (r["content"] or "")
+            non_mem_parts = [
+                str(b.get("content") or "")
+                for b in blocks
+                if b.get("block_subtype") not in {"recalled_memories", "memory_created"}
+                and not str(b.get("label") or "").startswith("个人记忆")
+                and b.get("label") != "已记住到我的记忆"
+                and b.get("content")
+            ]
+            txt = "；".join(summary_parts) or "；".join(non_mem_parts)
             if txt:
                 recent_history.append({"role": "assistant", "content": txt[:260]})
 
@@ -1577,6 +1588,8 @@ def stream_prepared_turn(
                 created_mems = [mem_obj]
                 blocks = [{
                     "kind": "notice",
+                    "block_subtype": "memory_created",
+                    "memory_id": mem_obj["memory_id"],
                     "label": "已记住到我的记忆",
                     "content": f"已记住：{mem_obj['content']}（适用范围：{mem_obj['scope_label']}；可在“我的记忆”中编辑、锁定或撤销）",
                     "citations": [],
@@ -2122,6 +2135,8 @@ def stream_prepared_turn(
             ]
             blocks.append({
                 "kind": "progress",
+                "block_subtype": "recalled_memories",
+                "memory_ids": [m["memory_id"] for m in recalled_memories],
                 "label": "个人记忆（跨会话参考，点击可查详情）",
                 "content": "\n".join(mem_lines),
                 "citations": [],
@@ -2244,7 +2259,7 @@ def stream_prepared_turn(
 
         # Beta 5.3：仅针对完整交付且非显式记忆命令的轮次触发有界自动维护
         try:
-            maintenance.enqueue_turn_event(
+            turn_ev_id = maintenance.enqueue_turn_event(
                 conn,
                 event_key=f"turn:{conversation_id}:{req.request_id}",
                 conversation_id=conversation_id,
@@ -2256,7 +2271,11 @@ def stream_prepared_turn(
             )
             maintenance.scan_source_changes(conn)
             mres = maintenance.process_pending_events(conn, max_batch=5)
-            maint_actions = mres.get("actions") or []
+            maint_actions = [
+                a
+                for a in (mres.get("actions") or [])
+                if not turn_ev_id or a.get("event_id") == turn_ev_id
+            ]
             if maint_actions:
                 with conn:
                     conn.execute(
