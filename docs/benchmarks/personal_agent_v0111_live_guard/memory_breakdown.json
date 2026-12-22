@@ -1,0 +1,671 @@
+{
+  "note": "分列记忆可用、送入模型、模型声明采用、本地采用、实际改变结论与人工有用性；本地回退采用不计模型采用；停止线后数据单独标注为诊断。",
+  "rows": [
+    {
+      "case_id": "M-01",
+      "mode": "assisted",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "偏好：科研汇报先说待核实项，再说进展（仅适用科研汇报）"
+      ],
+      "memory_cards_present": [
+        "M1"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "K-01",
+      "mode": "assisted",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "C-02",
+      "mode": "assisted",
+      "outcome": "wrong_refusal",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "K-06",
+      "mode": "assisted",
+      "outcome": "correct_gap_report",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "R-01",
+      "mode": "assisted",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "M-02",
+      "mode": "assisted",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "偏好：科研汇报先写进展，再说待核实项（修订版）"
+      ],
+      "memory_cards_present": [
+        "M1"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "M-03",
+      "mode": "assisted",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "偏好：科研汇报先写进展，再说待核实项"
+      ],
+      "memory_cards_present": [
+        "M1"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "M-04",
+      "mode": "local",
+      "outcome": "isolated",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "偏好：科研汇报先说待核实项，再说进展（仅适用科研汇报/星桥研究）"
+      ],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "M-05",
+      "mode": "assisted",
+      "outcome": "historical_decision_reported",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "用户确认决定：星桥第一轮先核对品牌熟悉度，再定稿（无文档）"
+      ],
+      "memory_cards_present": [
+        "M1"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [
+        "pamem_911b14408978"
+      ],
+      "local_adopted": [],
+      "model_declared_any": true,
+      "local_adopted_any": false,
+      "conclusion_change": "待人工复核",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "M-06",
+      "mode": "assisted",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "被删除偏好：科研汇报先说待核实项，再说进展"
+      ],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "K-02",
+      "mode": "local",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "偏好：科研汇报先说待核实项，再说进展",
+        "决定：星桥第一轮先核对品牌熟悉度，再定稿"
+      ],
+      "memory_cards_present": [
+        "M1",
+        "M2"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [
+        "pamem_450b3a640619",
+        "pamem_65483da68350"
+      ],
+      "model_declared_any": false,
+      "local_adopted_any": true,
+      "conclusion_change": "待人工复核",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "K-03",
+      "mode": "local",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "K-04",
+      "mode": "local",
+      "outcome": "unanswered_main_question",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "K-05",
+      "mode": "local",
+      "outcome": "unanswered_main_question",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "C-01",
+      "mode": "local",
+      "outcome": "unanswered_main_question",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "C-03",
+      "mode": "local",
+      "outcome": "wrong_refusal",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "C-04",
+      "mode": "local",
+      "outcome": "unanswered_main_question",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "C-05",
+      "mode": "local",
+      "outcome": "unanswered_main_question",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "C-06",
+      "mode": "local",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "R-02",
+      "mode": "local",
+      "outcome": "unanswered_main_question",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "R-03",
+      "mode": "local",
+      "outcome": "correct_gap_report",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "R-04",
+      "mode": "local",
+      "outcome": "correct_gap_report",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "R-05",
+      "mode": "local",
+      "outcome": "unanswered_main_question",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [],
+      "memory_cards_present": [],
+      "memory_injected": false,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "R-06",
+      "mode": "local",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [
+        "偏好：科研汇报先说待核实项，再说进展",
+        "决定：星桥第一轮先核对品牌熟悉度，再定稿"
+      ],
+      "memory_cards_present": [
+        "M1",
+        "M2"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [
+        "pamem_8bbe7a89f078",
+        "pamem_77808c1c1aa2"
+      ],
+      "model_declared_any": false,
+      "local_adopted_any": true,
+      "conclusion_change": "待人工复核",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    }
+  ],
+  "key_cases": [
+    {
+      "case_id": "M-01",
+      "mode": "assisted",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "偏好：科研汇报先说待核实项，再说进展（仅适用科研汇报）"
+      ],
+      "memory_cards_present": [
+        "M1"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "M-02",
+      "mode": "assisted",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "偏好：科研汇报先写进展，再说待核实项（修订版）"
+      ],
+      "memory_cards_present": [
+        "M1"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [],
+      "model_declared_any": false,
+      "local_adopted_any": false,
+      "conclusion_change": "未采用",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "M-05",
+      "mode": "assisted",
+      "outcome": "historical_decision_reported",
+      "execution_path": "answer_requested_then_delivered",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "用户确认决定：星桥第一轮先核对品牌熟悉度，再定稿（无文档）"
+      ],
+      "memory_cards_present": [
+        "M1"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [
+        "pamem_911b14408978"
+      ],
+      "local_adopted": [],
+      "model_declared_any": true,
+      "local_adopted_any": false,
+      "conclusion_change": "待人工复核",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "K-02",
+      "mode": "local",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": false,
+      "memory_available": [
+        "偏好：科研汇报先说待核实项，再说进展",
+        "决定：星桥第一轮先核对品牌熟悉度，再定稿"
+      ],
+      "memory_cards_present": [
+        "M1",
+        "M2"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [
+        "pamem_450b3a640619",
+        "pamem_65483da68350"
+      ],
+      "model_declared_any": false,
+      "local_adopted_any": true,
+      "conclusion_change": "待人工复核",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    },
+    {
+      "case_id": "R-06",
+      "mode": "local",
+      "outcome": "answered",
+      "execution_path": "answer_requested_then_local_fallback",
+      "post_stop_line_after_seq23": true,
+      "memory_available": [
+        "偏好：科研汇报先说待核实项，再说进展",
+        "决定：星桥第一轮先核对品牌熟悉度，再定稿"
+      ],
+      "memory_cards_present": [
+        "M1",
+        "M2"
+      ],
+      "memory_injected": true,
+      "model_declared_used": [],
+      "local_adopted": [
+        "pamem_8bbe7a89f078",
+        "pamem_77808c1c1aa2"
+      ],
+      "model_declared_any": false,
+      "local_adopted_any": true,
+      "conclusion_change": "待人工复核",
+      "usefulness": "待用户评价",
+      "note": "模型声明采用仅在模型成功交付时计；本地回退采用不得计入模型采用。"
+    }
+  ],
+  "control_pair_net_gain": [
+    {
+      "case_id": "M-01",
+      "control": "without_memory",
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_valid_model_delivery": true,
+      "control_valid_model_delivery": false,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    },
+    {
+      "case_id": "M-02",
+      "control": "without_memory",
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_valid_model_delivery": true,
+      "control_valid_model_delivery": false,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    },
+    {
+      "case_id": "M-05",
+      "control": "without_memory",
+      "baseline_outcome": "historical_decision_reported",
+      "control_outcome": "failed",
+      "baseline_valid_model_delivery": true,
+      "control_valid_model_delivery": false,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    },
+    {
+      "case_id": "M-06",
+      "control": "without_memory",
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_valid_model_delivery": true,
+      "control_valid_model_delivery": false,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    },
+    {
+      "case_id": "K-01",
+      "control": "without_related_material",
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_valid_model_delivery": true,
+      "control_valid_model_delivery": false,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    },
+    {
+      "case_id": "K-02",
+      "control": "without_related_material",
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_valid_model_delivery": false,
+      "control_valid_model_delivery": false,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    },
+    {
+      "case_id": "K-03",
+      "control": "without_related_material",
+      "baseline_outcome": "answered",
+      "control_outcome": "unanswered_main_question",
+      "baseline_valid_model_delivery": false,
+      "control_valid_model_delivery": false,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    },
+    {
+      "case_id": "K-04",
+      "control": "without_related_material",
+      "baseline_outcome": "unanswered_main_question",
+      "control_outcome": "answered",
+      "baseline_valid_model_delivery": false,
+      "control_valid_model_delivery": true,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    },
+    {
+      "case_id": "K-05",
+      "control": "without_related_material",
+      "baseline_outcome": "unanswered_main_question",
+      "control_outcome": "answered",
+      "baseline_valid_model_delivery": false,
+      "control_valid_model_delivery": true,
+      "net_gain_evaluable": false,
+      "note": "仅双方均有有效模型交付时可评估净增益；本对照历史不可评估/诊断。"
+    }
+  ],
+  "comparable_pairs_with_both_valid_model_delivery": 0,
+  "historical_interpretation": {
+    "M-01_M-02": "偏好卡片可用并送入模型，但 used_memory_ids=[]，模型未声明采用，不算强记忆唤醒；是否实际按偏好组织待人工复核。",
+    "M-05": "模型成功交付并声明采用历史决定 pamem_911b14408978，且标明历史决定不等同现行规则。",
+    "K-02_R-06": "传输/协议失败后的本地采用不能计入模型采用。",
+    "M-06": "删除偏好后无卡片、未见复活。"
+  }
+}

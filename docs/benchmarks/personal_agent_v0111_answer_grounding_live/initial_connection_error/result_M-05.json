@@ -1,0 +1,1748 @@
+{
+  "mode": "live_product_path",
+  "evaluation_target": "shiyuan_live_product_path",
+  "note": "通过拾源生产对话 API、真实文档索引、记忆召回、模型授权与记账、引用校验、SSE 与落库运行；使用显式授权的真实模型与隔离合成数据，不向模型发送评判字段或预先拼好的全库内容。",
+  "dataset_kind": "regression",
+  "cases": 1,
+  "elapsed_ms": 11595,
+  "call_attempts": 0,
+  "transport_success": 0,
+  "parseable_outputs": 0,
+  "valid_answers": 0,
+  "correct_refusals": 0,
+  "wrong_refusals": 0,
+  "invalid_outputs": 2,
+  "invalid_citations": 0,
+  "verification_downgrades": 0,
+  "guard_blocked_excluded_from_model_score": 0,
+  "answer_stage_requested_then_local": 0,
+  "answer_stage_requested_then_delivered": 0,
+  "planning_only": 0,
+  "pure_local": 0,
+  "auth_or_model_blocked": 0,
+  "guard_blocked_rounds": 0,
+  "model_score_eligible_rounds": 0,
+  "planned_requests": 4,
+  "unsent_requests": 4,
+  "control_summary": {
+    "executed": 1,
+    "call_attempts": 0,
+    "transport_success": 0,
+    "parseable_outputs": 0,
+    "fallback_breakdown": {
+      "answer_stage_requested_then_local": 0,
+      "source_verification": 0,
+      "question_mismatch": 0,
+      "comparison_incomplete": 0,
+      "memory_changed": 0,
+      "transport_or_model_failure": 0,
+      "unknown": 0
+    },
+    "model_metrics": {
+      "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+      "excluded_guard_blocked_rounds": 0,
+      "sent_to_model": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "over_extension": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "candidate_evidence_coverage": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "candidate_evidence_miss": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "unanswered_main_question": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "wrong_refusal": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "correct_gap_report": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "evidence_lookup": {
+        "denominator": 0,
+        "candidate_evidence_coverage": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "answered": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "unanswered_main_question": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "wrong_refusal": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "answer_block_bound_locatable": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "manual_content_support_pending": 0,
+        "status": "不可判定（分母为 0）"
+      },
+      "gap_or_refusal": {
+        "denominator": 0,
+        "correct_gap_report": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "unanswered_main_question": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "manual_content_support_pending": 0,
+        "status": "不可判定（分母为 0）"
+      },
+      "preference_isolation": {
+        "denominator": 0,
+        "isolated": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "leaked": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "status": "不可判定（分母为 0）"
+      },
+      "historical_decision": {
+        "denominator": 0,
+        "historical_decision_reported": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "failed": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "status": "不可判定（分母为 0）"
+      },
+      "answer_block_binding": {
+        "numerator": 0,
+        "denominator": 0,
+        "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+      },
+      "manual_content_support_pending": 0,
+      "execution_paths": {
+        "rounds": 0,
+        "pure_local": 0,
+        "planning_only_then_local": 0,
+        "auth_or_model_blocked": 0,
+        "answer_requested_then_delivered": 0,
+        "answer_requested_then_local_fallback": 0,
+        "case_error": 0
+      },
+      "fallback_breakdown": {
+        "answer_stage_requested_then_local": 0,
+        "source_verification": 0,
+        "question_mismatch": 0,
+        "comparison_incomplete": 0,
+        "memory_changed": 0,
+        "transport_or_model_failure": 0,
+        "unknown": 0
+      },
+      "useful_discovery": {
+        "numerator": null,
+        "denominator": 0,
+        "status": "待人工判定"
+      },
+      "scope": "model_valid_samples_only",
+      "valid_model_samples": 0,
+      "excluded_model_samples": 1,
+      "excluded_reasons": {
+        "planning_only_or_no_answer_attempt": 1
+      },
+      "status": "不可判定（无有效模型样本）"
+    },
+    "model_score_eligible_rounds": 0,
+    "model_comparable_pairs": 0,
+    "model_comparison_status": "不可判定（无可比对照）",
+    "model_comparison_excluded_reasons": {
+      "baseline_not_valid_model_delivery": 1,
+      "control_not_valid_model_delivery": 1
+    }
+  },
+  "batch": {
+    "batch_file": "D:/1_yanjiusheng/实习项目/拾源/docs/benchmarks/personal_agent_v0111_answer_grounding_live/batch.json",
+    "total_request_budget": 8,
+    "used_requests": 0,
+    "settled_requests": 0,
+    "reserved_requests": 0,
+    "skipped_tasks": [],
+    "first_failures": [
+      "error: unknown"
+    ],
+    "tasks_total": 2
+  },
+  "fallback_breakdown": {
+    "answer_stage_requested_then_local": 0,
+    "source_verification": 0,
+    "question_mismatch": 0,
+    "comparison_incomplete": 0,
+    "memory_changed": 0,
+    "transport_or_model_failure": 0,
+    "unknown": 0
+  },
+  "execution_paths": {
+    "rounds": 2,
+    "baseline_rounds": 1,
+    "control_rounds": 1,
+    "pure_local": 0,
+    "planning_only_then_local": 0,
+    "auth_or_model_blocked": 0,
+    "answer_requested_then_delivered": 0,
+    "answer_requested_then_local_fallback": 0,
+    "case_error": 2
+  },
+  "manual_judgment_pending": 1,
+  "manual_judgment_fields": [
+    "answer_correct",
+    "answer_complete",
+    "citation_support",
+    "extra_discovery_useful"
+  ],
+  "manual_judgment_note": "无法自动判定的主观/语义项保持待人工判定，不填 0，不以字符串未命中表示语义正确。",
+  "cost_availability_note": "传输层未返回可核验计费字段时，逐行与逐次调用均记录 available=false/amount=null，不填 0。",
+  "metrics_scope_note": "metrics/product_metrics 为产品交付视角；model_metrics 仅统计回答阶段协议成功、最终模型交付且未被阻断的有效模型样本；无有效样本时标不可判定。",
+  "metrics": {
+    "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+    "excluded_guard_blocked_rounds": 0,
+    "sent_to_model": {
+      "numerator": 0,
+      "denominator": 1
+    },
+    "over_extension": {
+      "numerator": 0,
+      "denominator": 1
+    },
+    "candidate_evidence_coverage": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "candidate_evidence_miss": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "unanswered_main_question": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "partial_answer": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "wrong_refusal": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "incorrect_answer": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "correct_gap_report": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "evidence_lookup": {
+      "denominator": 0,
+      "candidate_evidence_coverage": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "candidate_evidence_miss": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "answered": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "unanswered_main_question": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "wrong_refusal": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "answer_block_bound_locatable": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "manual_content_support_pending": 0
+    },
+    "gap_or_refusal": {
+      "denominator": 0,
+      "correct_gap_report": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "unanswered_main_question": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "manual_content_support_pending": 0
+    },
+    "preference_isolation": {
+      "denominator": 0,
+      "isolated": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "leaked": {
+        "numerator": 0,
+        "denominator": 0
+      }
+    },
+    "historical_decision": {
+      "denominator": 0,
+      "historical_decision_reported": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "failed": {
+        "numerator": 0,
+        "denominator": 0
+      }
+    },
+    "answer_block_binding": {
+      "numerator": 0,
+      "denominator": 0,
+      "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+    },
+    "manual_content_support_pending": 1,
+    "execution_paths": {
+      "rounds": 1,
+      "pure_local": 0,
+      "planning_only_then_local": 0,
+      "auth_or_model_blocked": 0,
+      "answer_requested_then_delivered": 0,
+      "answer_requested_then_local_fallback": 0,
+      "case_error": 1
+    },
+    "fallback_breakdown": {
+      "answer_stage_requested_then_local": 0,
+      "source_verification": 0,
+      "question_mismatch": 0,
+      "comparison_incomplete": 0,
+      "memory_changed": 0,
+      "transport_or_model_failure": 0,
+      "unknown": 1
+    },
+    "useful_discovery": {
+      "numerator": null,
+      "denominator": 1,
+      "status": "待人工判定"
+    }
+  },
+  "product_metrics": {
+    "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+    "excluded_guard_blocked_rounds": 0,
+    "sent_to_model": {
+      "numerator": 0,
+      "denominator": 1
+    },
+    "over_extension": {
+      "numerator": 0,
+      "denominator": 1
+    },
+    "candidate_evidence_coverage": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "candidate_evidence_miss": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "unanswered_main_question": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "partial_answer": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "wrong_refusal": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "incorrect_answer": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "correct_gap_report": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "evidence_lookup": {
+      "denominator": 0,
+      "candidate_evidence_coverage": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "candidate_evidence_miss": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "answered": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "unanswered_main_question": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "wrong_refusal": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "answer_block_bound_locatable": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "manual_content_support_pending": 0
+    },
+    "gap_or_refusal": {
+      "denominator": 0,
+      "correct_gap_report": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "unanswered_main_question": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "manual_content_support_pending": 0
+    },
+    "preference_isolation": {
+      "denominator": 0,
+      "isolated": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "leaked": {
+        "numerator": 0,
+        "denominator": 0
+      }
+    },
+    "historical_decision": {
+      "denominator": 0,
+      "historical_decision_reported": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "failed": {
+        "numerator": 0,
+        "denominator": 0
+      }
+    },
+    "answer_block_binding": {
+      "numerator": 0,
+      "denominator": 0,
+      "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+    },
+    "manual_content_support_pending": 1,
+    "execution_paths": {
+      "rounds": 1,
+      "pure_local": 0,
+      "planning_only_then_local": 0,
+      "auth_or_model_blocked": 0,
+      "answer_requested_then_delivered": 0,
+      "answer_requested_then_local_fallback": 0,
+      "case_error": 1
+    },
+    "fallback_breakdown": {
+      "answer_stage_requested_then_local": 0,
+      "source_verification": 0,
+      "question_mismatch": 0,
+      "comparison_incomplete": 0,
+      "memory_changed": 0,
+      "transport_or_model_failure": 0,
+      "unknown": 1
+    },
+    "useful_discovery": {
+      "numerator": null,
+      "denominator": 1,
+      "status": "待人工判定"
+    }
+  },
+  "model_metrics": {
+    "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+    "excluded_guard_blocked_rounds": 0,
+    "sent_to_model": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "over_extension": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "candidate_evidence_coverage": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "candidate_evidence_miss": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "unanswered_main_question": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "partial_answer": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "wrong_refusal": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "incorrect_answer": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "correct_gap_report": {
+      "numerator": 0,
+      "denominator": 0
+    },
+    "evidence_lookup": {
+      "denominator": 0,
+      "candidate_evidence_coverage": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "candidate_evidence_miss": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "answered": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "unanswered_main_question": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "wrong_refusal": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "answer_block_bound_locatable": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "manual_content_support_pending": 0,
+      "status": "不可判定（分母为 0）"
+    },
+    "gap_or_refusal": {
+      "denominator": 0,
+      "correct_gap_report": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "unanswered_main_question": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "manual_content_support_pending": 0,
+      "status": "不可判定（分母为 0）"
+    },
+    "preference_isolation": {
+      "denominator": 0,
+      "isolated": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "leaked": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "status": "不可判定（分母为 0）"
+    },
+    "historical_decision": {
+      "denominator": 0,
+      "historical_decision_reported": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "failed": {
+        "numerator": 0,
+        "denominator": 0
+      },
+      "status": "不可判定（分母为 0）"
+    },
+    "answer_block_binding": {
+      "numerator": 0,
+      "denominator": 0,
+      "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+    },
+    "manual_content_support_pending": 0,
+    "execution_paths": {
+      "rounds": 0,
+      "pure_local": 0,
+      "planning_only_then_local": 0,
+      "auth_or_model_blocked": 0,
+      "answer_requested_then_delivered": 0,
+      "answer_requested_then_local_fallback": 0,
+      "case_error": 0
+    },
+    "fallback_breakdown": {
+      "answer_stage_requested_then_local": 0,
+      "source_verification": 0,
+      "question_mismatch": 0,
+      "comparison_incomplete": 0,
+      "memory_changed": 0,
+      "transport_or_model_failure": 0,
+      "unknown": 0
+    },
+    "useful_discovery": {
+      "numerator": null,
+      "denominator": 0,
+      "status": "待人工判定"
+    },
+    "scope": "model_valid_samples_only",
+    "valid_model_samples": 0,
+    "excluded_model_samples": 1,
+    "excluded_reasons": {
+      "planning_only_or_no_answer_attempt": 1
+    },
+    "status": "不可判定（无有效模型样本）"
+  },
+  "splits": {
+    "development": {
+      "cases": 0,
+      "metrics": {
+        "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+        "excluded_guard_blocked_rounds": 0,
+        "sent_to_model": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "over_extension": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_coverage": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "unanswered_main_question": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "wrong_refusal": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "correct_gap_report": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "evidence_lookup": {
+          "denominator": 0,
+          "candidate_evidence_coverage": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "candidate_evidence_miss": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answered": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "wrong_refusal": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answer_block_bound_locatable": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0
+        },
+        "gap_or_refusal": {
+          "denominator": 0,
+          "correct_gap_report": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0
+        },
+        "preference_isolation": {
+          "denominator": 0,
+          "isolated": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "leaked": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "historical_decision": {
+          "denominator": 0,
+          "historical_decision_reported": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "failed": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "answer_block_binding": {
+          "numerator": 0,
+          "denominator": 0,
+          "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+        },
+        "manual_content_support_pending": 0,
+        "execution_paths": {
+          "rounds": 0,
+          "pure_local": 0,
+          "planning_only_then_local": 0,
+          "auth_or_model_blocked": 0,
+          "answer_requested_then_delivered": 0,
+          "answer_requested_then_local_fallback": 0,
+          "case_error": 0
+        },
+        "fallback_breakdown": {
+          "answer_stage_requested_then_local": 0,
+          "source_verification": 0,
+          "question_mismatch": 0,
+          "comparison_incomplete": 0,
+          "memory_changed": 0,
+          "transport_or_model_failure": 0,
+          "unknown": 0
+        },
+        "useful_discovery": {
+          "numerator": null,
+          "denominator": 0,
+          "status": "待人工判定"
+        }
+      },
+      "product_metrics": {
+        "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+        "excluded_guard_blocked_rounds": 0,
+        "sent_to_model": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "over_extension": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_coverage": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "unanswered_main_question": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "wrong_refusal": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "correct_gap_report": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "evidence_lookup": {
+          "denominator": 0,
+          "candidate_evidence_coverage": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "candidate_evidence_miss": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answered": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "wrong_refusal": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answer_block_bound_locatable": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0
+        },
+        "gap_or_refusal": {
+          "denominator": 0,
+          "correct_gap_report": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0
+        },
+        "preference_isolation": {
+          "denominator": 0,
+          "isolated": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "leaked": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "historical_decision": {
+          "denominator": 0,
+          "historical_decision_reported": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "failed": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "answer_block_binding": {
+          "numerator": 0,
+          "denominator": 0,
+          "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+        },
+        "manual_content_support_pending": 0,
+        "execution_paths": {
+          "rounds": 0,
+          "pure_local": 0,
+          "planning_only_then_local": 0,
+          "auth_or_model_blocked": 0,
+          "answer_requested_then_delivered": 0,
+          "answer_requested_then_local_fallback": 0,
+          "case_error": 0
+        },
+        "fallback_breakdown": {
+          "answer_stage_requested_then_local": 0,
+          "source_verification": 0,
+          "question_mismatch": 0,
+          "comparison_incomplete": 0,
+          "memory_changed": 0,
+          "transport_or_model_failure": 0,
+          "unknown": 0
+        },
+        "useful_discovery": {
+          "numerator": null,
+          "denominator": 0,
+          "status": "待人工判定"
+        }
+      },
+      "model_metrics": {
+        "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+        "excluded_guard_blocked_rounds": 0,
+        "sent_to_model": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "over_extension": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_coverage": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "unanswered_main_question": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "wrong_refusal": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "correct_gap_report": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "evidence_lookup": {
+          "denominator": 0,
+          "candidate_evidence_coverage": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "candidate_evidence_miss": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answered": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "wrong_refusal": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answer_block_bound_locatable": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0,
+          "status": "不可判定（分母为 0）"
+        },
+        "gap_or_refusal": {
+          "denominator": 0,
+          "correct_gap_report": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0,
+          "status": "不可判定（分母为 0）"
+        },
+        "preference_isolation": {
+          "denominator": 0,
+          "isolated": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "leaked": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "status": "不可判定（分母为 0）"
+        },
+        "historical_decision": {
+          "denominator": 0,
+          "historical_decision_reported": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "failed": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "status": "不可判定（分母为 0）"
+        },
+        "answer_block_binding": {
+          "numerator": 0,
+          "denominator": 0,
+          "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+        },
+        "manual_content_support_pending": 0,
+        "execution_paths": {
+          "rounds": 0,
+          "pure_local": 0,
+          "planning_only_then_local": 0,
+          "auth_or_model_blocked": 0,
+          "answer_requested_then_delivered": 0,
+          "answer_requested_then_local_fallback": 0,
+          "case_error": 0
+        },
+        "fallback_breakdown": {
+          "answer_stage_requested_then_local": 0,
+          "source_verification": 0,
+          "question_mismatch": 0,
+          "comparison_incomplete": 0,
+          "memory_changed": 0,
+          "transport_or_model_failure": 0,
+          "unknown": 0
+        },
+        "useful_discovery": {
+          "numerator": null,
+          "denominator": 0,
+          "status": "待人工判定"
+        },
+        "scope": "model_valid_samples_only",
+        "valid_model_samples": 0,
+        "excluded_model_samples": 0,
+        "excluded_reasons": {},
+        "status": "不可判定（无有效模型样本）"
+      },
+      "first_failures": 0
+    },
+    "held_out": {
+      "cases": 1,
+      "metrics": {
+        "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+        "excluded_guard_blocked_rounds": 0,
+        "sent_to_model": {
+          "numerator": 0,
+          "denominator": 1
+        },
+        "over_extension": {
+          "numerator": 0,
+          "denominator": 1
+        },
+        "candidate_evidence_coverage": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "unanswered_main_question": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "wrong_refusal": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "correct_gap_report": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "evidence_lookup": {
+          "denominator": 0,
+          "candidate_evidence_coverage": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "candidate_evidence_miss": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answered": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "wrong_refusal": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answer_block_bound_locatable": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0
+        },
+        "gap_or_refusal": {
+          "denominator": 0,
+          "correct_gap_report": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0
+        },
+        "preference_isolation": {
+          "denominator": 0,
+          "isolated": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "leaked": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "historical_decision": {
+          "denominator": 0,
+          "historical_decision_reported": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "failed": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "answer_block_binding": {
+          "numerator": 0,
+          "denominator": 0,
+          "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+        },
+        "manual_content_support_pending": 1,
+        "execution_paths": {
+          "rounds": 1,
+          "pure_local": 0,
+          "planning_only_then_local": 0,
+          "auth_or_model_blocked": 0,
+          "answer_requested_then_delivered": 0,
+          "answer_requested_then_local_fallback": 0,
+          "case_error": 1
+        },
+        "fallback_breakdown": {
+          "answer_stage_requested_then_local": 0,
+          "source_verification": 0,
+          "question_mismatch": 0,
+          "comparison_incomplete": 0,
+          "memory_changed": 0,
+          "transport_or_model_failure": 0,
+          "unknown": 1
+        },
+        "useful_discovery": {
+          "numerator": null,
+          "denominator": 1,
+          "status": "待人工判定"
+        }
+      },
+      "product_metrics": {
+        "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+        "excluded_guard_blocked_rounds": 0,
+        "sent_to_model": {
+          "numerator": 0,
+          "denominator": 1
+        },
+        "over_extension": {
+          "numerator": 0,
+          "denominator": 1
+        },
+        "candidate_evidence_coverage": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "unanswered_main_question": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "wrong_refusal": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "correct_gap_report": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "evidence_lookup": {
+          "denominator": 0,
+          "candidate_evidence_coverage": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "candidate_evidence_miss": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answered": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "wrong_refusal": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answer_block_bound_locatable": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0
+        },
+        "gap_or_refusal": {
+          "denominator": 0,
+          "correct_gap_report": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0
+        },
+        "preference_isolation": {
+          "denominator": 0,
+          "isolated": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "leaked": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "historical_decision": {
+          "denominator": 0,
+          "historical_decision_reported": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "failed": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "answer_block_binding": {
+          "numerator": 0,
+          "denominator": 0,
+          "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+        },
+        "manual_content_support_pending": 1,
+        "execution_paths": {
+          "rounds": 1,
+          "pure_local": 0,
+          "planning_only_then_local": 0,
+          "auth_or_model_blocked": 0,
+          "answer_requested_then_delivered": 0,
+          "answer_requested_then_local_fallback": 0,
+          "case_error": 1
+        },
+        "fallback_breakdown": {
+          "answer_stage_requested_then_local": 0,
+          "source_verification": 0,
+          "question_mismatch": 0,
+          "comparison_incomplete": 0,
+          "memory_changed": 0,
+          "transport_or_model_failure": 0,
+          "unknown": 1
+        },
+        "useful_discovery": {
+          "numerator": null,
+          "denominator": 1,
+          "status": "待人工判定"
+        }
+      },
+      "model_metrics": {
+        "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对；guard_blocked 的本地兜底行已从模型成绩分母排除。",
+        "excluded_guard_blocked_rounds": 0,
+        "sent_to_model": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "over_extension": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_coverage": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "unanswered_main_question": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "wrong_refusal": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "correct_gap_report": {
+          "numerator": 0,
+          "denominator": 0
+        },
+        "evidence_lookup": {
+          "denominator": 0,
+          "candidate_evidence_coverage": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "candidate_evidence_miss": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answered": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "wrong_refusal": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "answer_block_bound_locatable": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0,
+          "status": "不可判定（分母为 0）"
+        },
+        "gap_or_refusal": {
+          "denominator": 0,
+          "correct_gap_report": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "manual_content_support_pending": 0,
+          "status": "不可判定（分母为 0）"
+        },
+        "preference_isolation": {
+          "denominator": 0,
+          "isolated": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "leaked": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "status": "不可判定（分母为 0）"
+        },
+        "historical_decision": {
+          "denominator": 0,
+          "historical_decision_reported": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "failed": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "status": "不可判定（分母为 0）"
+        },
+        "answer_block_binding": {
+          "numerator": 0,
+          "denominator": 0,
+          "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+        },
+        "manual_content_support_pending": 0,
+        "execution_paths": {
+          "rounds": 0,
+          "pure_local": 0,
+          "planning_only_then_local": 0,
+          "auth_or_model_blocked": 0,
+          "answer_requested_then_delivered": 0,
+          "answer_requested_then_local_fallback": 0,
+          "case_error": 0
+        },
+        "fallback_breakdown": {
+          "answer_stage_requested_then_local": 0,
+          "source_verification": 0,
+          "question_mismatch": 0,
+          "comparison_incomplete": 0,
+          "memory_changed": 0,
+          "transport_or_model_failure": 0,
+          "unknown": 0
+        },
+        "useful_discovery": {
+          "numerator": null,
+          "denominator": 0,
+          "status": "待人工判定"
+        },
+        "scope": "model_valid_samples_only",
+        "valid_model_samples": 0,
+        "excluded_model_samples": 1,
+        "excluded_reasons": {
+          "planning_only_or_no_answer_attempt": 1
+        },
+        "status": "不可判定（无有效模型样本）"
+      },
+      "first_failures": 1
+    }
+  },
+  "controls": [
+    {
+      "case_id": "M-05",
+      "control": "without_memory",
+      "baseline_memory_cards": 0,
+      "control_memory_cards": 0,
+      "baseline_used_memory_ids": [],
+      "control_used_memory_ids": [],
+      "baseline_memory_sent": false,
+      "control_memory_sent": false,
+      "baseline_visible_answer": "",
+      "control_visible_answer": "",
+      "baseline_outcome": null,
+      "control_outcome": null,
+      "baseline_execution_path": "case_error",
+      "control_execution_path": "case_error",
+      "control_gaps": [],
+      "control_call_records": [],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "control_first_failure": "error: unknown",
+      "baseline_model_valid": false,
+      "control_model_valid": false,
+      "model_comparable": false,
+      "model_comparison_exclusion_reasons": [
+        "baseline_not_valid_model_delivery",
+        "control_not_valid_model_delivery"
+      ]
+    }
+  ],
+  "scope_leak_cases": [],
+  "results": [
+    {
+      "id": "M-05",
+      "category": "memory_awakening",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "",
+      "error": "unknown",
+      "error_category": "unknown",
+      "error_label": "未知",
+      "first_failure": "error: unknown",
+      "latency_ms": 143,
+      "model_requests": 0,
+      "attempted_requests": 0,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "call_records": [],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "case_error",
+      "fallback_from_answer_request": false,
+      "fallback_category": "unknown",
+      "verification": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "verification_calls": [],
+      "guard_blocked": false,
+      "guard_blocked_calls": 0,
+      "guard_stop_reason": null,
+      "model_score_eligible": false,
+      "memory_send_attempted": false,
+      "memory_written_to_pending": false,
+      "memory_sent_to_model": false,
+      "model_declared_memory_codes": [],
+      "model_declared_memory_ids": [],
+      "product_adopted_memory_ids": [],
+      "dataset_kind": "regression"
+    }
+  ],
+  "authorized_model": "deepseek-v4-1-flash-261214",
+  "model": "deepseek-v4-1-flash-261214",
+  "endpoint_host": "ark.cn-beijing.volces.com",
+  "config_group": "LIVE",
+  "request_cap": 4,
+  "request_budget": 4,
+  "used_requests": 0,
+  "budget_blocked_calls": 0,
+  "real_model": {
+    "status": "已执行（真实模型，合成隔离数据）",
+    "executed": 0,
+    "credential_redacted": true
+  },
+  "guard": {
+    "guard_version": 2,
+    "consecutive_failures": 0,
+    "stopped": false,
+    "stop_reason": null,
+    "stop_seq": null,
+    "write_failed": false,
+    "events": [],
+    "conflicts": []
+  },
+  "guard_events": [],
+  "guard_stopped": false,
+  "guard_stop_reason": null,
+  "guard_stop_seq": null,
+  "guard_consecutive_failures": 0,
+  "status": "completed",
+  "guard_integrity_failed": false,
+  "transport_attempts": 0,
+  "real_calls_executed": 0,
+  "output_file": "D:/1_yanjiusheng/实习项目/拾源/docs/benchmarks/personal_agent_v0111_answer_grounding_live/result_M-05.json",
+  "export": {
+    "ok": true,
+    "error": null,
+    "output_file": "D:/1_yanjiusheng/实习项目/拾源/docs/benchmarks/personal_agent_v0111_answer_grounding_live/result_M-05.json",
+    "mode": "atomic_json"
+  }
+}

@@ -1,21 +1,19 @@
-"""L2 深度解析：默认用随包的 PP-OCRv6（RapidOCR）识别图片与无文本层 PDF。
+"""L2 深度解析：用随包的 PP-OCRv6（RapidOCR）识别图片与无文本层 PDF。
 
-精度优先：默认引擎为 RapidOCR，并对超高图片按水平带切分，保证小字分辨率；
-Windows 系统 OCR 仅作为显式选择或 RapidOCR 不可用时的回退。两者都本地运行、不联网。
+精度优先：引擎固定为 RapidOCR，并对超高图片按水平带切分，保证小字分辨率；
+全程本地运行、不联网，不再依赖 Windows 系统 OCR。
 识别结果只是"另一路文本来源"，按行保留像素坐标（x/y/w/h），PDF 页面定位到页码；
 图片没有页码，但同样保留行坐标。混合版式 PDF 可以只识别缺失文本层的页。
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import math
 import re
 import sqlite3
 import tempfile
 import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,20 +23,16 @@ MAX_PDF_PAGES = 30
 MAX_PPTX_IMAGES = 20
 MAX_PPTX_IMAGE_BYTES = 20 * 1024 * 1024
 
-PREFERRED_LANGUAGES = ("zh-hans", "zh", "en-us", "en")
-
 SETTINGS_KEY = "ocr"
 POLICIES = {"rapidocr"}
 # 强制锁定随包分发的离线 PP-OCRv6 small，不再开放引擎切换选项。
 DEFAULT_SETTINGS = {"policy": "rapidocr"}
 ENGINE_LABELS = {
-    "windows": "Windows OCR",
     "rapidocr": "PP-OCRv6 small",
 }
 
 _CJK = r"\u4e00-\u9fff"
 
-_ENGINE_CACHE: tuple[float, dict] | None = None
 _RAPID_AVAILABLE: bool | None = None
 _RAPID_ENGINE = None
 _RAPID_LOCK = threading.Lock()
@@ -53,7 +47,7 @@ class Section:
 
 
 class OcrUnavailable(RuntimeError):
-    """系统没有可用的 OCR 引擎或语言包。"""
+    """随包 PP-OCRv6（RapidOCR）不可用。"""
 
 
 class OcrEmptyFile(RuntimeError):
@@ -63,12 +57,6 @@ class OcrEmptyFile(RuntimeError):
 class OcrImageTooLarge(RuntimeError):
     """图片过大，预处理阶段无法安全读取。"""
 
-
-WINDOWS_MAX_IMAGE_DIM = 10000
-WINDOWS_TILE_TRIGGER = 20000
-WINDOWS_TILE_SIZE = 8000
-WINDOWS_TILE_OVERLAP = 200
-MAX_PREPROCESS_PIXELS = 800_000_000
 
 # RapidOCR 精度参数：检测输入的最短边提高到 1280（默认 736 会把整页小字压糊），
 # 超高图片再按 1400px 水平带重叠切分，保证每行文字在检测时仍有足够像素高度。
@@ -82,14 +70,8 @@ RAPID_TILE_TRIGGER = 1800
 MAX_RAPID_PIXELS = 120_000_000
 
 
-def _language_tags() -> list[str]:
-    from winsdk.windows.media.ocr import OcrEngine
-
-    return [str(language.language_tag) for language in OcrEngine.available_recognizer_languages]
-
-
 def rapidocr_available() -> bool:
-    """RapidOCR/PP-OCRv6 是否随包可用；不可用时自动回退 Windows OCR。"""
+    """RapidOCR/PP-OCRv6 是否随包可用。"""
     global _RAPID_AVAILABLE
     if _RAPID_AVAILABLE is None:
         try:
@@ -101,39 +83,17 @@ def rapidocr_available() -> bool:
     return _RAPID_AVAILABLE
 
 
-def _windows_info() -> dict:
-    global _ENGINE_CACHE
-    now = time.monotonic()
-    if _ENGINE_CACHE is not None and now - _ENGINE_CACHE[0] < 30:
-        return _ENGINE_CACHE[1]
-    try:
-        tags = _language_tags()
-    except Exception as exc:  # winsdk 缺失、系统版本过低等
-        info = {"available": False, "engine": "windows-ocr", "label": ENGINE_LABELS["windows"],
-                "languages": [], "message": f"Windows OCR 不可用：{exc}"}
-    else:
-        info = {
-            "available": bool(tags),
-            "engine": "windows-ocr",
-            "label": ENGINE_LABELS["windows"],
-            "languages": tags,
-            "message": None if tags else "系统未安装 OCR 语言包（设置 → 时间和语言 → 语言 → 可选功能）",
-        }
-    _ENGINE_CACHE = (now, info)
-    return info
-
-
-def engine_info(engine: str = "windows") -> dict:
-    if engine == "rapidocr":
-        available = rapidocr_available()
-        return {
-            "available": available,
-            "engine": "rapidocr",
-            "label": ENGINE_LABELS["rapidocr"],
-            "languages": ["zh-Hans", "en"] if available else [],
-            "message": None if available else "未安装 RapidOCR（需要 rapidocr + onnxruntime 与 PP-OCRv6 模型）",
-        }
-    return _windows_info()
+def engine_info(engine: str = "rapidocr") -> dict:
+    if engine != "rapidocr":
+        raise ValueError("OCR 引擎已固定使用内置 PP-OCRv6 small，不支持 Windows OCR")
+    available = rapidocr_available()
+    return {
+        "available": available,
+        "engine": "rapidocr",
+        "label": ENGINE_LABELS["rapidocr"],
+        "languages": ["zh-Hans", "en"] if available else [],
+        "message": None if available else "未安装 RapidOCR（需要 rapidocr + onnxruntime 与 PP-OCRv6 模型）",
+    }
 
 
 # ---------------------------------------------------------------- 策略设置
@@ -168,26 +128,8 @@ def plan_engines(conn: sqlite3.Connection) -> dict:
     settings = load_settings(conn)
     return {
         "policy": settings["policy"],
-        "windows": engine_info()["available"],
         "rapidocr": rapidocr_available(),
     }
-
-
-def _create_engine():
-    from winsdk.windows.globalization import Language
-    from winsdk.windows.media.ocr import OcrEngine
-
-    tags = _language_tags()
-    for preferred in PREFERRED_LANGUAGES:
-        for tag in tags:
-            if tag.lower().startswith(preferred):
-                engine = OcrEngine.try_create_from_language(Language(tag))
-                if engine is not None:
-                    return engine
-    engine = OcrEngine.try_create_from_user_profile_languages()
-    if engine is None:
-        raise OcrUnavailable("系统未安装可用的 OCR 语言包")
-    return engine
 
 
 def normalize(text: str) -> str:
@@ -198,166 +140,6 @@ def normalize(text: str) -> str:
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
-
-
-def _line_box(line) -> list[int] | None:
-    rects = [word.bounding_rect for word in line.words]
-    if not rects:
-        return None
-    left = min(rect.x for rect in rects)
-    top = min(rect.y for rect in rects)
-    right = max(rect.x + rect.width for rect in rects)
-    bottom = max(rect.y + rect.height for rect in rects)
-    return [int(round(left)), int(round(top)),
-            int(round(right - left)), int(round(bottom - top))]
-
-
-def _section(result, page: int | None) -> Section | None:
-    """把识别结果转成「按行文本 + 行坐标」；坐标只在本次识别内有效。"""
-    lines: list[str] = []
-    boxes: list[list[int]] = []
-    for line in result.lines:
-        text = normalize(line.text)
-        if not text:
-            continue
-        box = _line_box(line)
-        lines.append(text)
-        boxes.append(box if box is not None else [0, 0, 0, 0])
-    text = "\n".join(lines)
-    if not text.strip():
-        return None
-    return Section(text=text, page=page, boxes=boxes)
-
-
-async def _recognize_image(engine, path: Path) -> Section | None:
-    from winsdk.windows.graphics.imaging import BitmapDecoder
-    from winsdk.windows.storage import StorageFile
-
-    file = await StorageFile.get_file_from_path_async(str(path))
-    stream = await file.open_async(0)  # FileAccessMode.Read
-    decoder = await BitmapDecoder.create_async(stream)
-    bitmap = await decoder.get_software_bitmap_async()
-    result = await engine.recognize_async(bitmap)
-    return _section(result, None)
-
-
-async def _recognize_pdf(engine, path: Path, max_pages: int,
-                         skip_pages: set[int] | None = None) -> list[Section]:
-    from winsdk.windows.data.pdf import PdfDocument
-    from winsdk.windows.graphics.imaging import BitmapDecoder
-    from winsdk.windows.storage import StorageFile
-    from winsdk.windows.storage.streams import InMemoryRandomAccessStream
-
-    skip = skip_pages or set()
-    file = await StorageFile.get_file_from_path_async(str(path))
-    document = await PdfDocument.load_from_file_async(file)
-    sections: list[Section] = []
-    for index in range(min(document.page_count, max_pages)):
-        page_number = index + 1
-        if page_number in skip:
-            continue
-        page = document.get_page(index)
-        try:
-            stream = InMemoryRandomAccessStream()
-            await page.render_to_stream_async(stream)
-            stream.seek(0)
-            decoder = await BitmapDecoder.create_async(stream)
-            bitmap = await decoder.get_software_bitmap_async()
-            result = await engine.recognize_async(bitmap)
-            section = _section(result, page_number)
-            if section is not None:
-                sections.append(section)
-        finally:
-            page.close()
-    return sections
-
-
-def _temp_png(image) -> Path:
-    import tempfile
-
-    handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
-    path = Path(handle.name)
-    handle.close()
-    image.save(path, format="PNG")
-    return path
-
-
-def _windows_tiles(path: Path) -> list[tuple[Path, int, int, Path | None]]:
-    """把超过 Windows OCR 上限的图片缩放或切块，返回 (图片, x偏移, y偏移, 临时文件)。
-
-    Windows OCR 的 max_image_dimension 为 10000；13k 以上的科研图很常见。
-    普通超大图先整体缩放；极宽/极高的图按 8000px 重叠切块，保留小字。
-    """
-    try:
-        from PIL import Image
-    except ImportError as exc:
-        raise OcrUnavailable("缺少 Pillow，无法处理超大图片") from exc
-    Image.MAX_IMAGE_PIXELS = None
-    try:
-        with Image.open(path) as image:
-            width, height = image.size
-            if width <= 0 or height <= 0:
-                raise OcrEmptyFile("图片尺寸为 0")
-            if max(width, height) <= WINDOWS_MAX_IMAGE_DIM:
-                return [(path, 0, 0, None)]
-            if max(width, height) <= WINDOWS_TILE_TRIGGER or width * height > MAX_PREPROCESS_PIXELS:
-                scale = WINDOWS_MAX_IMAGE_DIM / max(width, height)
-                size = (max(1, round(width * scale)), max(1, round(height * scale)))
-                resized = image.convert("RGB").resize(size, Image.LANCZOS)
-                temp = _temp_png(resized)
-                return [(temp, 0, 0, temp)]
-            step = WINDOWS_TILE_SIZE - WINDOWS_TILE_OVERLAP
-            tiles: list[tuple[Path, int, int, Path | None]] = []
-            try:
-                for top in range(0, height, step):
-                    for left in range(0, width, step):
-                        box = (
-                            left, top,
-                            min(left + WINDOWS_TILE_SIZE, width),
-                            min(top + WINDOWS_TILE_SIZE, height),
-                        )
-                        tile = image.crop(box).convert("RGB")
-                        temp = _temp_png(tile)
-                        tiles.append((temp, left, top, temp))
-            except Exception:
-                for _, _, _, temp in tiles:
-                    if temp is not None:
-                        temp.unlink(missing_ok=True)
-                raise
-            return tiles
-    except MemoryError as exc:
-        raise OcrImageTooLarge("图片过大，内存不足，无法预处理") from exc
-
-
-def extract_image(path: str | Path) -> list[Section]:
-    source = Path(path)
-    if source.stat().st_size == 0:
-        raise OcrEmptyFile("文件为空（0 字节）")
-    tiles = _windows_tiles(source)
-    engine = _create_engine()
-    texts: list[str] = []
-    boxes: list[list[int]] = []
-    try:
-        for tile_path, offset_x, offset_y, _ in tiles:
-            section = asyncio.run(_recognize_image(engine, tile_path))
-            if section is None:
-                continue
-            texts.append(section.text)
-            for box in (section.boxes or []):
-                boxes.append([box[0] + offset_x, box[1] + offset_y, box[2], box[3]])
-    finally:
-        for _, _, _, temp in tiles:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
-    if not texts:
-        return []
-    return [Section(text="\n".join(texts), page=None, boxes=boxes or None)]
-
-
-def extract_pdf(path: str | Path, max_pages: int = MAX_PDF_PAGES,
-                skip_pages: set[int] | None = None) -> list[Section]:
-    engine = _create_engine()
-    return asyncio.run(_recognize_pdf(engine, Path(path), max_pages, skip_pages))
 
 
 # ---------------------------------------------------------------- RapidOCR
@@ -653,6 +435,17 @@ def extract_pdf_rapid(path: str | Path, max_pages: int = MAX_PDF_PAGES,
     return sections
 
 
+def extract_image(path: str | Path) -> list[Section]:
+    """统一图片 OCR 入口：只使用随包 PP-OCRv6（RapidOCR）。"""
+    return extract_image_rapid(path)
+
+
+def extract_pdf(path: str | Path, max_pages: int = MAX_PDF_PAGES,
+                skip_pages: set[int] | None = None) -> list[Section]:
+    """统一 PDF OCR 入口：只使用随包 PP-OCRv6（RapidOCR）。"""
+    return extract_pdf_rapid(path, max_pages=max_pages, skip_pages=skip_pages)
+
+
 def _iter_picture_shapes(shapes):
     from pptx.enum.shapes import MSO_SHAPE_TYPE
 
@@ -663,7 +456,7 @@ def _iter_picture_shapes(shapes):
             yield shape
 
 
-def extract_pptx(path: str | Path, rapid: bool = False) -> list[Section]:
+def extract_pptx(path: str | Path, rapid: bool = True) -> list[Section]:
     """识别 PPTX 内嵌图片中的文字，页码对应幻灯片序号。"""
     from pptx import Presentation
 
@@ -688,7 +481,7 @@ def extract_pptx(path: str | Path, rapid: bool = False) -> list[Section]:
                 temp_path = Path(handle.name)
                 handle.write(blob)
             try:
-                result = extract_image_rapid(temp_path) if rapid else extract_image(temp_path)
+                result = extract_image(temp_path)
             except OcrUnavailable:
                 raise
             except Exception:

@@ -1,0 +1,39 @@
+{
+  "status": "stopped_on_consecutive_transport_failures",
+  "reason": "阶段 B 自 K-03 起连续两题以上全部模型调用传输/协议失败（KnowledgeError），阶段 C 首个任务 RV-01 处于 in_progress 后立即停止后续外发；未自动重试、未用替身补成绩。",
+  "stop_stage": "B->C transition",
+  "confirmed_requests": {
+    "phase_A": 10,
+    "phase_B": 56,
+    "phase_A+B": 66
+  },
+  "occupied_reserved": {
+    "phase_C_RV-01": 2,
+    "total_used_in_manifest": 68,
+    "batch_total_budget": 82
+  },
+  "transport_and_parseable": {
+    "phase_A": {
+      "calls": 10,
+      "transport_success": 10,
+      "parseable_outputs": 10
+    },
+    "phase_B": {
+      "calls": 56,
+      "transport_success": 15,
+      "parseable_outputs": 15
+    },
+    "failed_calls_total": 41
+  },
+  "scope_leaks": {
+    "phase_A": 0,
+    "phase_B": 0
+  },
+  "stage_C": {
+    "RV-01": "unknown_in_progress_reserved_2_no_output",
+    "RV-02..RV-08": "not_executed",
+    "result_file": null
+  },
+  "cost": "不可得（传输层未返回可核验计费字段，不填 0）",
+  "note": "保留阶段 A/B 独立 JSON、batch_state 断点、首次失败与逐题 CSV；未再发送后续外发请求。"
+}

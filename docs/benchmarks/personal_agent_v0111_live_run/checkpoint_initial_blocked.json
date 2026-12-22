@@ -1,0 +1,41 @@
+{
+  "batch_id": "personal_agent_v0111_live_20261218",
+  "status": "blocked_before_real_execution",
+  "reason": "missing_independent_api_key",
+  "authorized_model": "deepseek-v4-1-flash-261214",
+  "endpoint_host": "ark.cn-beijing.volces.com",
+  "total_request_budget": 82,
+  "used_requests": 0,
+  "settled_requests": 0,
+  "reserved_requests": 0,
+  "real_calls_executed": 0,
+  "stages": {
+    "A": {
+      "planned_cases": 5,
+      "planned_controls": 0,
+      "planned_rounds": 5,
+      "request_cap": 10,
+      "executed_rounds": 0,
+      "status": "not_started"
+    },
+    "B": {
+      "planned_cases": 19,
+      "planned_controls": 9,
+      "planned_rounds": 28,
+      "request_cap": 56,
+      "executed_rounds": 0,
+      "status": "not_started"
+    },
+    "C": {
+      "planned_cases": 8,
+      "planned_controls": 0,
+      "planned_rounds": 8,
+      "request_cap": 16,
+      "executed_rounds": 0,
+      "status": "not_started"
+    }
+  },
+  "tasks": {},
+  "run_files": [],
+  "note": "未执行任何真实阶段；未将未执行项计为成功或失败；恢复后使用同一批次清单继续。"
+}

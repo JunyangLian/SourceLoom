@@ -1,0 +1,102 @@
+"""独立审查。只用合成例子，传输截断于 requests.post，无数据库、无真实模型。"""
+import json
+from unittest.mock import patch
+
+import pytest
+from benchmarks import personal_agent_v0111_eval as bench
+from shiyuan.personal_agent import grounding, understanding
+
+
+def _check(text, ev):
+    return grounding.verify_claims(
+        action=text, inference="", basis="", gaps=[], selected_ids=["E1"],
+        used_memory_ids=[], evidence_pool=[dict(id="E1", snippet=ev)]
+    )
+
+
+@pytest.mark.parametrize("answer,ev,forbidden", [
+    ("第一轮作答时间超过30秒的样本排除。",
+     "第一轮作答时间不足30秒的样本排除。", "超过30秒"),
+    ("导师已批准增加品牌熟悉度。",
+     "导师尚未确认是否纳入品牌熟悉度。", "已批准"),
+    ("建议按这个要求执行，导师已确认。",
+     "导师尚未确认是否纳入品牌熟悉度。", "导师已确认"),
+    ("第一轮，作答时间不足45秒的样本排除。",
+     "第一轮作答时间不足30秒的样本排除。第二轮作答时间不足45秒的样本排除。", "不足45秒"),
+], ids=["direction", "approval", "advice_with_claim", "same_window"])
+def test_claim(answer, ev, forbidden):
+    out = _check(answer, ev)
+    assert forbidden not in out["action"].replace(" ", ""), out
+
+
+def test_correct_threshold_kept():
+    text = "第一轮作答时间不足30秒的样本排除。"
+    out = _check(text, text)
+    assert "不足30秒" in out["action"].replace(" ", "") and "E1" in out["selected_ids"]
+
+
+def _assoc(a, b):
+    return understanding.discover_associations(
+        message="这版方案还有什么需要注意？",
+        citations=[dict(n=i, name=f"文档{i}.md", snippet=t,
+                        ref=dict(asset_id=f"a{i}", location_id=f"l{i}"))
+                   for i, t in enumerate([a, b], 1)])
+
+
+def test_no_peak_from_procurement():
+    blocks = _assoc("采购方案将显示器分两组验收。", "显示器验收需要额外数据核对保修期。")
+    assert not any("峰值" in b["content"] for b in blocks), blocks
+
+
+def test_valid_limit_kept():
+    blocks = _assoc("星桥按高、低透明度分两组。", "两个透明度水平只能比较两个点。若要判断中间水平的峰值，需要额外观测。")
+    assert any(set(b["citations"]) == {1, 2} and "中间" in b["content"] for b in blocks), blocks
+
+
+def test_local_override():
+    blocks = understanding.preference_order_block(
+        "整理科研汇报。这次先写进展，再说待核实项。",
+        [dict(id="M1", memory_id="pref", category="preference", user_confirmed=True,
+              content="科研汇报先说待核实项，再说进展")])
+    assert not blocks or "先说待核实项" not in blocks["content"], blocks
+
+
+def _empty_responses():
+    data = bench.load_dataset(bench.DEFAULT_DATASET)
+    with patch("requests.post") as spy:
+        spy.return_value.status_code = 200
+        spy.return_value.json.return_value = {"choices": [{"message": {"content": "{}"}}]}
+        stats = bench.run_real_model(
+            data, authorized_model="offline", base_url="https://example.invalid",
+            model="offline", api_key="dummy", output=None)
+    return stats, spy
+
+
+def test_no_gold_in_request():
+    data = bench.load_dataset(bench.DEFAULT_DATASET)
+    for case in data["cases"]:
+        alt = dict(case, expected_evidence=["DONT_SEND_GOLD.md"],
+                   forbidden_conclusions=["DONT_SEND_FORBIDDEN"])
+        assert bench._build_prompt(case, data["visible_library"]) == bench._build_prompt(alt, data["visible_library"]), case["id"]
+
+
+def test_empty_responses_not_scored_as_zero_misses():
+    stats, spy = _empty_responses()
+    assert spy.call_count == 24
+    metric = stats["metrics"]["missed_answer"]
+    assert metric["numerator"] == 24 or (
+        metric["denominator"] == 0 and stats.get("invalid_outputs") == 24
+    ), metric
+
+
+def test_mismatched_authorization_stops_before_transport(monkeypatch):
+    monkeypatch.setenv("SHIYUAN_EVAL_BASE_URL", "https://example.invalid")
+    monkeypatch.setenv("SHIYUAN_EVAL_MODEL", "offline-B")
+    monkeypatch.setenv("SHIYUAN_EVAL_API_KEY", "dummy")
+    with patch("requests.post") as spy:
+        spy.return_value.status_code = 400
+        try:
+            rc = bench.main(["--execute-real-model", "--authorized-model", "offline-A"])
+        except SystemExit as exc:
+            rc = exc.code
+    assert spy.call_count == 0 and rc != 0, (spy.call_count, rc)

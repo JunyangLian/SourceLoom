@@ -27,8 +27,10 @@ def _scan_and_index(conn, root: Path) -> str:
 
 
 def _fake_engine(monkeypatch, available: bool = True):
-    info = {"available": available, "engine": "windows-ocr", "label": "Windows OCR",
-            "languages": ["zh-Hans-CN"], "message": None if available else "无可用语言包"}
+    info = {"available": available, "engine": "rapidocr", "label": "PP-OCRv6 small",
+            "languages": ["zh-Hans", "en"] if available else [],
+            "message": None if available else "未安装 RapidOCR"}
+    monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", available)
     monkeypatch.setattr(ocr, "engine_info", lambda *args, **kwargs: info)
     return info
 
@@ -202,4 +204,4 @@ def test_pptx_embedded_images_enter_ocr(conn, tmp_path, monkeypatch):
         row["parser_signature"]
         for row in conn.execute("SELECT parser_signature FROM parse_artifacts")
     }
-    assert indexer.PPTX_OCR_SIGNATURES["windows"] in signatures
+    assert indexer.PPTX_OCR_SIGNATURES["rapidocr"] in signatures

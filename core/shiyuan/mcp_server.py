@@ -38,6 +38,7 @@ DEFAULT_PROTOCOL = "2025-06-18"
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 DEFAULT_LIMIT = 10
 MAX_LIMIT = 50
+MAX_QUERY_LENGTH = 2000
 DEFAULT_MAX_CHARS = 20_000
 MAX_MAX_CHARS = 100_000
 
@@ -127,7 +128,8 @@ def _tool_error(message: str) -> dict:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
-def _string(args: dict, name: str, *, required: bool = True) -> str | None:
+def _string(args: dict, name: str, *, required: bool = True,
+            max_length: int | None = None) -> str | None:
     value = args.get(name)
     if value is None:
         if required:
@@ -138,6 +140,8 @@ def _string(args: dict, name: str, *, required: bool = True) -> str | None:
         if required:
             raise ToolError(f"参数 {name} 不能为空")
         return None
+    if max_length is not None and len(text) > max_length:
+        raise ToolError(f"参数 {name} 过长，最多 {max_length} 个字符")
     return text
 
 
@@ -317,6 +321,7 @@ class MCPServer:
                     "properties": {
                         "query": {
                             "type": "string",
+                            "maxLength": MAX_QUERY_LENGTH,
                             "description": "Keywords or a natural-language question.",
                         },
                         "limit": {
@@ -1002,7 +1007,7 @@ class MCPServer:
 
 
     def _search(self, args: dict) -> dict:
-        query = _string(args, "query") or ""
+        query = _string(args, "query", max_length=MAX_QUERY_LENGTH) or ""
         limit = _integer(args, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)
         offset = _integer(args, "offset", 0, 0, 1000)
         ext = _string(args, "ext", required=False)

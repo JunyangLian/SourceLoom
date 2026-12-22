@@ -66,8 +66,9 @@ def test_budget_resets_on_new_day(conn):
 
 def test_daily_ocr_budget_limits_run(conn, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "daily_ocr_budget", lambda: 1)
-    monkeypatch.setattr(ocr, "engine_info", lambda: {
-        "available": True, "engine": "windows-ocr", "languages": ["zh-Hans-CN"], "message": None})
+    monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", True)
+    monkeypatch.setattr(ocr, "engine_info", lambda *args, **kwargs: {
+        "available": True, "engine": "rapidocr", "languages": ["zh-Hans", "en"], "message": None})
     monkeypatch.setattr(ocr, "extract_image",
                         lambda path: [ocr.Section(text="图片文字", page=None)])
     _, source_id = _source(conn, tmp_path, {
@@ -86,8 +87,9 @@ def test_daily_ocr_budget_limits_run(conn, tmp_path, monkeypatch):
 def test_low_quality_pdf_supplemented_by_ocr(conn, tmp_path, monkeypatch):
     monkeypatch.setattr(extractors, "extract",
                         lambda path, ext: [extractors.Section(text="\ufffd" * 200)])
-    monkeypatch.setattr(ocr, "engine_info", lambda: {
-        "available": True, "engine": "windows-ocr", "languages": ["zh-Hans-CN"], "message": None})
+    monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", True)
+    monkeypatch.setattr(ocr, "engine_info", lambda *args, **kwargs: {
+        "available": True, "engine": "rapidocr", "languages": ["zh-Hans", "en"], "message": None})
     monkeypatch.setattr(ocr, "extract_pdf",
                         lambda path, **kwargs: [ocr.Section(text="OCR 补充文本 麒麟", page=1)])
     import pypdf

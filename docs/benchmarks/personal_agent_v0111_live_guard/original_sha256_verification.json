@@ -1,0 +1,104 @@
+{
+  "note": "生成交付物后再次计算原运行目录、原运行报告、原 CSV 的 SHA-256，并与初始清单逐项比对。",
+  "captured_at": "2026-12-20T17:35:38",
+  "files_count": 19,
+  "files": [
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_review.csv",
+      "sha256": "40c2c687d7bcf821e79a7fceac2d59b6c9545b676c731990059e0f10c13d67b4",
+      "bytes": 31572
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run.md",
+      "sha256": "73a284e1a35891cb81bdec81ccfa1a2bfe6e6086bda8f3dbf1ee9d8ae14c5fb8",
+      "bytes": 14847
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/batch_state.json",
+      "sha256": "9d4c3baf0222a38c3ed900bfd52873494305d44d19a91e635864e3c6a53db9cc",
+      "bytes": 285287
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/blocker.json",
+      "sha256": "f6a7bd6d5c60f5beb0f9c8b3a9093e479d01fb7f528cb990e4c4f2b2e05b6739",
+      "bytes": 1917
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/checkpoint.json",
+      "sha256": "a0d97cd2ffc373b562699cb0b1c6734a4875fc98ff0b8ea1a16e3a42f2312e85",
+      "bytes": 286514
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/checkpoint_initial_blocked.json",
+      "sha256": "34c5a4a37102fc9b6324097da95ea66e5d4449a069744bb7f793149537c1ff6c",
+      "bytes": 1144
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/first_failures.json",
+      "sha256": "5b625d640c6a971cd312bf75cb22c553f834fa6d4c0a3845887aef01d6fce124",
+      "bytes": 619
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/first_failures_initial_blocked.json",
+      "sha256": "ef222782626af3f19190f3c477c77a19f2ffdfa4eef287a210cedb8aa99043a4",
+      "bytes": 242
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/phase_A_run1.json",
+      "sha256": "1c047c7000f7a3c852f42c699e71c9f8a4ba9fb386815d6dc5ff9baaa4c4a6e1",
+      "bytes": 54413
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/phase_B_run1.json",
+      "sha256": "aecfcfa2b3dab06e4e1ad80c16b1e4458c8f809e0de96d2f119dba7418f73dd7",
+      "bytes": 177486
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/plan_full.json",
+      "sha256": "a4987b700ce6b94a7b843ffbf8594dd0610d04331e84c7b02bcf451a86b2875a",
+      "bytes": 1084
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/plan_phase_A.json",
+      "sha256": "02367f1d7d3068026d8d630a5e0d735d11d25af2e4763c31aea52be7bc0935e5",
+      "bytes": 1081
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/plan_phase_B.json",
+      "sha256": "aa1b3bc1e3e0c56952759991429f28d15813d7527e44b3c045726dee3d30de8b",
+      "bytes": 1083
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/plan_phase_C.json",
+      "sha256": "c40c6e24a8e319007b15fb03be61ab8581dd0fc7136a9c35c7e205a144541ad7",
+      "bytes": 1077
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/plan_ready_full.json",
+      "sha256": "e6c19c9e52bbbc76568ec5d45d36cb494d7d4a19b334043ddc1025129e8f76bb",
+      "bytes": 988
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/plan_ready_phase_A.json",
+      "sha256": "ff045fb33d86f64ce57d8512e43106c5cc3fba9a8dbfcd43c32e23ac5f1703f7",
+      "bytes": 985
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/plan_ready_phase_B.json",
+      "sha256": "bede3f357d01a15d902f105a01fe47785e015131d03742421b82a6154c895701",
+      "bytes": 987
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/plan_ready_phase_C.json",
+      "sha256": "cbcd836d4d3c6c8d3a53b6f17b4ae9d417fa9ea6c5cc53910edbf91926dfc7bf",
+      "bytes": 981
+    },
+    {
+      "path": "docs/benchmarks/personal_agent_v0111_live_run/stop_record.json",
+      "sha256": "54d97bf76d4ef6dbf674b1ee3acb696cfe680006643121c4c3c39a2290d034e5",
+      "bytes": 1247
+    }
+  ],
+  "identical_to_initial_manifest": true,
+  "changed_files": []
+}

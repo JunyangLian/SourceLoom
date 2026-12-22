@@ -1,0 +1,31 @@
+{
+  "mode": "live_product_path_dry_run",
+  "status": "dry_run_zero_transport",
+  "dataset_kind": "reserve",
+  "phase": "C",
+  "cases": 8,
+  "controls": {
+    "with_memory_vs_without_memory": 0,
+    "without_related_material": 0,
+    "total": 0
+  },
+  "rounds": 8,
+  "max_model_calls_per_round": 2,
+  "request_cap": 16,
+  "request_budget": 16,
+  "authorized_model": "deepseek-v4-1-flash-261214",
+  "model": "deepseek-v4-1-flash-261214",
+  "endpoint_host": "ark.cn-beijing.volces.com",
+  "authorized_model_matched": true,
+  "config_group": "LIVE",
+  "config_complete": false,
+  "config_error": "LIVE 配置不完整，缺少：SHIYUAN_LIVE_API_KEY；已阻止调用，禁止混用 EVAL 字段",
+  "endpoint_allowed": true,
+  "policy_reason": null,
+  "local_test_endpoint": false,
+  "transport_attempts": 0,
+  "real_calls_executed": 0,
+  "zero_transport": true,
+  "reserve_cases_included": true,
+  "note": "dry run 只列计划，不读取个人配置、不连接数据库、不发起任何网络或模型传输；保留新题仅阶段 C 使用。"
+}

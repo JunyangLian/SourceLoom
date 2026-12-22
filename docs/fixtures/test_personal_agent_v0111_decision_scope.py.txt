@@ -1,0 +1,121 @@
+"""Offline tests. Direct execution uses no DB. See the handoff for test_api_scope."""
+from pathlib import Path
+import sys
+import unittest
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "core"))
+from shiyuan.personal_agent import conversations as c
+
+Q = "远帆采购第一批的现行规定是什么？我之前怎么决定的？"
+M1 = dict(id="M1", memory_id="d1", category="task_decision", status="active",
+          user_confirmed=True, content="远帆采购第一批先验收，再付款")
+M2 = dict(M1, id="M2", memory_id="d2", content="远帆采购第二批先付款，再验收")
+DRAFT = dict(n=1, name="远帆采购第一批讨论稿.md", snippet="远帆采购第一批付款条款仅为提议，尚未批准。")
+OTHER = dict(n=2, name="远帆采购第二批通知.md", snippet="远帆采购第二批现行规定为先付款，再验收。")
+VALID = dict(n=3, name="远帆采购第一批现行规定.md", snippet="远帆采购第一批现行规定为先验收，再付款。")
+
+
+def deliver(mems, docs, q=Q):
+    r = c._decision_delivery_blocks(q, [dict(x) for x in mems], [dict(x) for x in docs], None)
+    blocks = (r or {}).get("blocks", [])
+    return ("".join(b["content"] for b in blocks),
+            {m["memory_id"] for m in (r or {}).get("used_mems", [])},
+            {n for b in blocks for n in b.get("citations", [])})
+
+
+class DecisionScope(unittest.TestCase):
+    def test_history_only_uses_requested_batch(self):
+        text, used, _ = deliver([M2, M1], [])
+        self.assertEqual(used, {"d1"})
+        self.assertIn("先验收，再付款", text)
+        self.assertNotIn("先付款，再验收", text)
+
+    def test_other_batch_no_history(self):
+        text, used, _ = deliver([M2], [])
+        self.assertFalse(used)
+        self.assertNotIn("先付款，再验收", text)
+
+    def test_other_batch_not_current_rule(self):
+        text, _, refs = deliver([], [OTHER], "远帆采购第一批的现行规定是什么？")
+        self.assertFalse(refs)
+        self.assertNotIn(OTHER["name"], text)
+
+    def test_draft_and_unrelated_rule(self):
+        text, used, _ = deliver([M1], [DRAFT, OTHER])
+        self.assertEqual(used, {"d1"})
+        self.assertNotIn("现行规则可参考原文依据", text)
+        self.assertNotIn(OTHER["name"], text)
+
+    def test_valid_rule_keeps_source_number(self):
+        _, used, refs = deliver([M1], [OTHER, VALID])
+        self.assertEqual(used, {"d1"})
+        self.assertEqual(refs, {3})
+
+    def test_history_no_doc(self):
+        text, used, refs = deliver([M1], [])
+        self.assertIn("先验收，再付款", text)
+        self.assertEqual(used, {"d1"})
+        self.assertFalse(refs)
+
+    def test_current_only_no_adoption(self):
+        text, used, _ = deliver([M1], [VALID], "远帆采购第一批的现行规定是什么？")
+        self.assertFalse(used)
+        self.assertNotIn("你上次决定", text)
+
+
+@pytest.mark.parametrize("question", [Q, "只查远帆采购第一批的现行规定。"], ids=["both", "current_only"])
+def test_api_scope(tmp_path, monkeypatch, question):
+    """Use only in a fresh isolated PostgreSQL instance via pytest."""
+    import os, json, uuid
+    from urllib.parse import urlparse
+    from fastapi.testclient import TestClient
+    assert os.environ.get("PA_SCOPE_ISOLATED") == "1"
+    assert urlparse(os.environ["SHIYUAN_DATABASE_URL"]).hostname == "127.0.0.1"
+    from shiyuan import db, api, store, indexer, scanner, knowledge
+    def unexpected_model(*a, **kw):
+        raise AssertionError("offline")
+    monkeypatch.setattr(knowledge, "_request", unexpected_model)
+    conn = db.connect(tmp_path / "scope.db")
+    try:
+        db.init_db(conn)
+        lib = tmp_path / "lib"
+        lib.mkdir()
+        for doc in (DRAFT, OTHER):
+            (lib / doc["name"]).write_text("# " + doc["name"][:-3] + "\n" + doc["snippet"], encoding="utf-8")
+        sid = store.add_source(conn, lib, label="甲库")["source_id"]
+        scanner.scan_source(conn, sid)
+        indexer.index_pending(conn, sid, ignore_budget=True)
+        monkeypatch.setitem(api.app.dependency_overrides, api.get_conn, lambda: conn)
+        client = TestClient(api.app)
+        ids = []
+        for batch, m in (("第一批", M1), ("第二批", M2)):
+            res = client.post("/api/personal-agent/memories", json={
+                "category":"task_decision", "title":"远帆采购"+batch+"决定",
+                "scope_topic":"远帆采购 "+batch, "scope_type":"topic",
+                "content":m["content"], "why_remembered":"用户确认的决定",
+                "use_cases":["远帆采购", batch], "user_confirmed":True})
+            assert res.status_code == 201
+            ids.append(res.json()["memory_id"])
+        def check_turn(q):
+            cid = client.post("/api/personal-agent/conversations", json={"title":"远帆采购"}).json()["conversation_id"]
+            res = client.post(f"/api/personal-agent/conversations/{cid}/turns",
+                              json={"request_id":uuid.uuid4().hex, "text":q})
+            assert res.status_code == 200
+            msg = [json.loads(line[5:]) for line in res.text.splitlines() if line.startswith("data:")][-1]["message"]
+            answer = "\n".join(x["content"] for x in msg["blocks"] if x["kind"] in {"notice","suggestion","inference"})
+            assert msg["mode"] == "local"
+            assert set(msg.get("used_memory_ids") or []) == ({ids[0]} if q==Q else set())
+            assert "先付款，再验收" not in answer and OTHER["name"] not in answer
+            assert "现行规则可参考原文依据" not in answer
+            assert "知识库名称" not in answer
+            if q==Q:
+                assert "先验收，再付款" in answer
+            assert any(word in answer for word in ("未找到","未查到","未批准","未获批","没有找到","无法确认","缺少","不足以","尚未批准","不能确认"))
+        check_turn(question)
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

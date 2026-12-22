@@ -102,3 +102,33 @@ def test_settings_and_missing_model(tmp_path, monkeypatch):
         deleted = client.delete("/api/translate/models/zh-en")
         assert deleted.status_code == 200
         assert deleted.json()["state"] == "missing"
+
+
+def test_missing_translation_engine_is_reported(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from shiyuan.api import app
+
+    monkeypatch.setenv("SHIYUAN_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("SHIYUAN_WATCH", "0")
+    monkeypatch.setenv("SHIYUAN_ORIGIN_POLL_SECONDS", "0")
+    monkeypatch.setattr(translation, "engine_available", lambda: False)
+
+    status = translation.engine_status()
+    assert status["available"] is False
+    assert "ctranslate2" in status["message"]
+
+    conn = _open(tmp_path)
+    with pytest.raises(translation.ModelMissing, match="ctranslate2"):
+        translation.translate(conn, "你好", direction="zh-en")
+    with pytest.raises(translation.ModelMissing, match="ctranslate2"):
+        translation.start_download("zh-en")
+    conn.close()
+
+    with TestClient(app) as client:
+        engine = client.get("/api/translate/engine").json()
+        assert engine["available"] is False
+        assert "ctranslate2" in engine["message"]
+        blocked = client.post("/api/translate/models/download", json={"pair": "zh-en"})
+        assert blocked.status_code == 409
+        assert "ctranslate2" in blocked.json()["detail"]

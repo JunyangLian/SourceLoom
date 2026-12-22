@@ -363,3 +363,30 @@ def test_candidate_submission_stays_pending_when_enabled(conn, seeded, monkeypat
     })
     assert again["isError"] is False
     assert payload2["idempotent"] is True
+
+
+def test_search_knowledge_query_max_length_enforced(server, monkeypatch):
+    response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    tools = {tool["name"]: tool for tool in response["result"]["tools"]}
+    query_schema = tools["search_knowledge"]["inputSchema"]["properties"]["query"]
+    assert query_schema["maxLength"] == mcp_server.MAX_QUERY_LENGTH == 2000
+
+    called = False
+
+    def spy_search(*args, **kwargs):
+        nonlocal called
+        called = True
+        return {"items": [], "total": 0}
+
+    monkeypatch.setattr(mcp_server.search, "search", spy_search)
+    too_long, payload = _call(server, "search_knowledge", {"query": "中" * 2001})
+    assert too_long["isError"] is True
+    assert payload is None
+    assert "2000" in too_long["content"][0]["text"]
+    assert called is False
+
+    # 合法查询仍正常执行
+    monkeypatch.undo()
+    ok, ok_payload = _call(server, "search_knowledge", {"query": "NovaSeq"})
+    assert ok["isError"] is False
+    assert ok_payload["total"] == 1

@@ -1,0 +1,6 @@
+{
+  "status": "blocked_before_real_execution",
+  "reason": "missing_independent_api_key",
+  "first_failures": [],
+  "note": "真实调用 0 次，无首次失败记录；不把未执行或离线替身结果填作真实失败/成功。"
+}

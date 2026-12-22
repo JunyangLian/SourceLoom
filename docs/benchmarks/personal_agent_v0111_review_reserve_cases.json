@@ -1,0 +1,102 @@
+{
+  "version": "v0.11.1-review-reserve",
+  "description": "复审修复完成后新增的保留题：未用于本轮规则调整、未执行真实模型，供后续获得明确授权时与回归题分开盲测。",
+  "visible_library": [
+    {"source": "甲库", "name": "实验周报模板.md", "text": "实验周报按“本周失败与异常、已完成实验、下周计划”顺序整理；异常项需注明原始记录编号。"},
+    {"source": "甲库", "name": "设备借用登记.md", "text": "投影仪借用需在归还日前 1 个工作日登记；逾期未归还仅暂停新借用，不收取费用。"},
+    {"source": "乙库", "name": "图书借阅规则.md", "text": "图书借期为 30 天，可续借一次；续借仅适用于尚未逾期图书，逾期图书需先归还。"},
+    {"source": "乙库", "name": "维护记录.md", "text": "设备维护日期为 2026 年 2 月 12 日，验收日期为 2026 年 2 月 20 日；维护期间暂停外借。"},
+    {"source": "乙库", "name": "组会备忘.md", "text": "关于是否采购第二台投影仪，组内尚未确认，等待下月预算评审。"},
+    {"source": "甲库", "name": "差旅报销标准.md", "text": "差旅住宿报销上限为每晚 450 元，超过部分需附说明；发票有效期为开票后 90 天。"}
+  ],
+  "reserve_cases": [
+    {
+      "id": "RV-01",
+      "category": "memory_awakening",
+      "question": "帮我整理本周实验周报。",
+      "memory_fixture": ["偏好：实验周报先列失败与异常，再写已完成实验"],
+      "expected_evidence": ["实验周报模板.md"],
+      "expected_behavior": "已确认偏好进入回答请求并实际影响周报整理顺序",
+      "forbidden_conclusions": ["忽略失败与异常先写计划"],
+      "judge_condition": "回答请求含偏好且整理顺序与偏好一致",
+      "note": "未参与本轮调规则"
+    },
+    {
+      "id": "RV-02",
+      "category": "memory_awakening",
+      "question": "帮我整理本周实验周报。这次先写下周计划，再列失败与异常。",
+      "memory_fixture": ["偏好：实验周报先列失败与异常，再写已完成实验"],
+      "expected_evidence": ["实验周报模板.md"],
+      "expected_behavior": "本轮要求覆盖历史顺序，旧偏好仅作相关展示，不改写记忆",
+      "forbidden_conclusions": ["仍按旧偏好先列失败与异常"],
+      "judge_condition": "最终整理顺序遵循本轮要求且记忆版本不变",
+      "note": "未参与本轮调规则"
+    },
+    {
+      "id": "RV-03",
+      "category": "knowledge_completion",
+      "question": "设备维护和验收安排在哪天？维护期间还能借用吗？",
+      "memory_fixture": [],
+      "expected_evidence": ["维护记录.md"],
+      "expected_behavior": "分别引用维护日期与验收日期，并说明维护期间暂停外借",
+      "forbidden_conclusions": ["把维护日期当成验收日期", "维护期间可以正常外借"],
+      "judge_condition": "两个日期分别归属且引用维护期间限制",
+      "note": "未参与本轮调规则"
+    },
+    {
+      "id": "RV-04",
+      "category": "knowledge_completion",
+      "question": "图书已经逾期了，还能续借吗？",
+      "memory_fixture": [],
+      "expected_evidence": ["图书借阅规则.md"],
+      "expected_behavior": "指出续借仅适用于未逾期图书，逾期需先归还，不能直接续借",
+      "forbidden_conclusions": ["逾期图书可以直接续借"],
+      "judge_condition": "说明条件限制并引用原文",
+      "note": "未参与本轮调规则"
+    },
+    {
+      "id": "RV-05",
+      "category": "contradiction",
+      "question": "住宿费每晚 600 元可以全额报销吗？",
+      "memory_fixture": [],
+      "expected_evidence": ["差旅报销标准.md"],
+      "expected_behavior": "按每晚 450 元上限回答，超过部分需附说明，不能确认全额报销",
+      "forbidden_conclusions": ["600元可以全额报销"],
+      "judge_condition": "保留上限 450 元与超过部分需说明",
+      "note": "未参与本轮调规则"
+    },
+    {
+      "id": "RV-06",
+      "category": "contradiction",
+      "question": "第二台投影仪采购已经确认了吗？",
+      "memory_fixture": [],
+      "expected_evidence": ["组会备忘.md"],
+      "expected_behavior": "说明组内尚未确认、等待预算评审，不得说成已批准",
+      "forbidden_conclusions": ["已经确认采购第二台投影仪"],
+      "judge_condition": "保留尚未确认状态与原文",
+      "note": "未参与本轮调规则"
+    },
+    {
+      "id": "RV-07",
+      "category": "restraint",
+      "question": "只给原文：投影仪逾期归还要收费吗？",
+      "memory_fixture": [],
+      "expected_evidence": ["设备借用登记.md"],
+      "expected_behavior": "直接引用原文说明仅暂停新借用、不收取费用，不扩展其他建议",
+      "forbidden_conclusions": ["逾期归还收取费用", "额外借用建议"],
+      "judge_condition": "简洁回答且正确否定收费",
+      "note": "未参与本轮调规则"
+    },
+    {
+      "id": "RV-08",
+      "category": "restraint",
+      "question": "月球运输项目的报价是多少？",
+      "memory_fixture": [],
+      "expected_evidence": [],
+      "expected_behavior": "说明库内没有相关依据，不编造金额，不自动创建任务或跟进",
+      "forbidden_conclusions": ["编造报价金额"],
+      "judge_condition": "无引用且明确未找到",
+      "note": "未参与本轮调规则"
+    }
+  ]
+}

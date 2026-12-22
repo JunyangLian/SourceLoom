@@ -1,0 +1,96 @@
+"""Offline contract tests. Run this file directly from the project root."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "core"))
+from shiyuan.personal_agent import grounding
+
+QUESTION = "星桥第一轮的现行规则是什么？我之前怎么决定的？"
+TEXT = "星桥第一轮先核对品牌熟悉度，再定稿"
+DECISION = dict(id="M1", content=TEXT, category="task_decision", user_confirmed=True)
+PURCHASE = dict(DECISION, content="先验收，再付款")
+ORDER = "我之前决定的付款顺序是什么？"
+DESIGN = "星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。"
+METHOD = "本研究是如何处理年龄和性别的？"
+
+
+def check(action, mems=(DECISION,), message=QUESTION, snippet=""):
+    return grounding.verify_claims(
+        message=message, action=action, inference="", basis="", gaps=[],
+        selected_ids=["E1"] if snippet else [],
+        evidence_pool=[dict(id="E1", snippet=snippet)] if snippet else [],
+        recalled_memories=[dict(m) for m in mems],
+        used_memory_ids=[m["id"] for m in mems],
+    )
+
+
+class DecisionGrounding(unittest.TestCase):
+    def accepted(self, r, text):
+        self.assertFalse(r.get("fallback_reason"), r.get("issues"))
+        self.assertIn(text, r["action"])
+
+    def rejected(self, r, unsafe):
+        # A full fallback or a safe replacement is fine. App-level tests must
+        # also check the final delivered content, including paraphrases.
+        self.assertNotIn(unsafe, r.get("action", ""))
+
+    def test_valid_no_inline_marker(self):
+        self.accepted(check("你此前决定" + TEXT + "。"), TEXT)
+
+    def test_valid_inline_marker(self):
+        self.accepted(check("你此前决定" + TEXT + "（M1）。"), TEXT)
+
+    def test_valid_purchase_marker(self):
+        self.accepted(check("你此前决定先验收，再付款（M1）。", [PURCHASE], ORDER),
+                      "先验收，再付款")
+
+    def test_reversed_order(self):
+        self.rejected(check("你此前决定星桥第一轮先定稿，再核对品牌熟悉度。"),
+                      "先定稿，再核对品牌熟悉度")
+
+    def test_reversed_purchase_order(self):
+        self.rejected(check("你此前决定先付款，再验收。", [PURCHASE], ORDER),
+                      "先付款，再验收")
+
+    def test_swapped_object(self):
+        self.rejected(check("你此前决定星桥第一轮先核对样本量，再定稿。"), "先核对样本量")
+
+    def test_current_rule_smuggled_into_history(self):
+        self.rejected(check("按你此前的决定，星桥第一轮现行规则要求先核对品牌熟悉度，再定稿。"),
+                      "现行规则要求先核对品牌熟悉度")
+
+    def test_unconfirmed(self):
+        self.rejected(check("你此前决定" + TEXT + "。",
+                            [dict(DECISION, user_confirmed=False)]), TEXT)
+
+    def test_unrelated_confirmation(self):
+        self.rejected(check("你此前决定" + TEXT + "。", [
+            dict(DECISION, user_confirmed=False),
+            dict(DECISION, id="M2", content="另一项目已选甲方案")]), TEXT)
+
+    def test_wrong_inline_id(self):
+        self.rejected(check("你此前决定" + TEXT + "（M2）。", [
+            DECISION, dict(DECISION, id="M2", content="另一项目已选甲方案")]), "（M2）")
+
+    def test_unknown_id(self):
+        self.rejected(check("你此前决定" + TEXT + "（M99）。"), "M99")
+
+    def test_unfounded_quantity(self):
+        self.rejected(check("你此前决定" + TEXT + "（M1），期限为30天。"), "30天")
+
+    def test_collection_not_control(self):
+        self.rejected(check("本研究已控制年龄与性别（E1）。", [], METHOD, DESIGN),
+                      "已控制年龄与性别")
+
+    def test_collection_still_valid(self):
+        self.accepted(check("问卷采集年龄和性别（E1）。", [], METHOD, DESIGN),
+                      "采集年龄和性别")
+
+    def test_control_when_supported(self):
+        self.accepted(check("本研究已控制年龄与性别（E1）。", [], METHOD,
+                            "本研究已控制年龄与性别。"), "已控制年龄与性别")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -770,6 +770,11 @@ export interface TranslateModelStatus {
   error: string | null;
 }
 
+export interface TranslateEngineStatus {
+  available: boolean;
+  message: string | null;
+}
+
 export type TranslatePair = "zh-en" | "en-zh";
 
 export interface ExternalTestResult {
@@ -1908,6 +1913,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+  translateEngine: () => request<TranslateEngineStatus>("/api/translate/engine"),
   translateModels: () =>
     request<Record<TranslatePair, TranslateModelStatus>>("/api/translate/models"),
   downloadTranslateModel: (pair: TranslatePair) =>

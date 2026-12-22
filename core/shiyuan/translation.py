@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -31,6 +32,10 @@ BACKENDS = {"mt", "llm"}
 DIRECTIONS = {"auto", "zh-en", "en-zh"}
 PAIRS = ("zh-en", "en-zh")
 MAX_CHARS = 6000
+ENGINE_MISSING_MESSAGE = (
+    "当前安装包未内置本地离线翻译引擎（ctranslate2 / sentencepiece）。"
+    "请在「翻译」页切换为「已配置的生成模型」，或使用完整版安装包。"
+)
 
 # Argos 的模型包内部就是 CTranslate2 格式（model.bin + source.spm + target.spm）。
 ARGOS_INDEX_URL = os.environ.get(
@@ -57,6 +62,25 @@ _SENTENCE_RE = re.compile(r"(?<=[。！？!?；;])|(?<=\.\s)")
 
 class ModelMissing(RuntimeError):
     pass
+
+
+def engine_available() -> bool:
+    """本地小模型翻译所需的 CTranslate2 / SentencePiece 是否可用。"""
+    for name in ("ctranslate2", "sentencepiece"):
+        try:
+            if importlib.util.find_spec(name) is None:
+                return False
+        except (ImportError, ValueError):
+            return False
+    return True
+
+
+def engine_status() -> dict:
+    available = engine_available()
+    return {
+        "available": available,
+        "message": None if available else ENGINE_MISSING_MESSAGE,
+    }
 
 
 # ---------------------------------------------------------------- 设置
@@ -256,6 +280,8 @@ def _download_worker(pair: str) -> None:
 
 def start_download(pair: str) -> dict:
     _valid_pair(pair)
+    if not engine_available():
+        raise ModelMissing(ENGINE_MISSING_MESSAGE)
     if _model_ready(pair):
         return _pair_status(pair)
     if not _download_locks[pair].acquire(blocking=False):
@@ -293,7 +319,7 @@ def _load_translator(pair: str) -> tuple:
         import ctranslate2
         import sentencepiece
     except ImportError as exc:  # pragma: no cover - 缺依赖时给出可操作提示
-        raise ModelMissing("缺少本地翻译组件（ctranslate2 / sentencepiece）") from exc
+        raise ModelMissing(ENGINE_MISSING_MESSAGE) from exc
     with _translator_lock:
         cached = _translator_cache.get(pair)
         if cached is not None:
@@ -495,6 +521,8 @@ def translate(conn: sqlite3.Connection, text: str, *, direction: str | None = No
     if mode == "llm":
         return {"text": _translate_llm(conn, text, pair), "direction": pair, "backend": mode}
 
+    if not engine_available():
+        raise ModelMissing(ENGINE_MISSING_MESSAGE)
     if not _model_ready(pair):
         raise ModelMissing("翻译模型尚未下载，请先在翻译页下载模型")
     parts = prepare_markdown(text)

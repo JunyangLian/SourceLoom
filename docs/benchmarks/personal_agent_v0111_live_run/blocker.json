@@ -1,0 +1,36 @@
+{
+  "status": "blocked_before_real_execution",
+  "blocker": "missing_independent_api_key",
+  "reason": "环境变量 SHIYUAN_LIVE_API_KEY 不存在；按要求不寻找个人配置/历史密钥，不发起真实模型调用",
+  "authorized_model": "deepseek-v4-1-flash-261214",
+  "approved_endpoint": "https://ark.cn-beijing.volces.com/api/v3",
+  "approved_host": "ark.cn-beijing.volces.com",
+  "credential_presence_checked": false,
+  "credential_value_printed": false,
+  "real_requests_sent": 0,
+  "real_stages_executed": 0,
+  "first_failures": [],
+  "baseline": {
+    "head": "ccc8deedc57f5b3856a5fc5c395e996f294d86f7",
+    "eval_script_before_sha256": "8D58986852E96970A4B26D1738FBABE11D0E674294047BFF2A7C9EA24E8C1600",
+    "regression_dataset_sha256": "f91b76c67961a2573c976d5733fc09cb6d927d7867b866132c8426423529ba83",
+    "reserve_dataset_sha256": "fb99164d8772a8d45217f21d6624ef79997ec77e3e3507f08e06bc6a3beab056"
+  },
+  "current_tool_hashes": {
+    "eval_script": "1be04a0589a79f3b2bdf5cee9f8c0ece9a5c8fc50c4d74db7fb238a497719a9a",
+    "regression_dataset": "f91b76c67961a2573c976d5733fc09cb6d927d7867b866132c8426423529ba83",
+    "reserve_dataset": "fb99164d8772a8d45217f21d6624ef79997ec77e3e3507f08e06bc6a3beab056",
+    "live_prep_tests": "e9b2c7275ffbba731987fc5253e93fa048ca5d58b0f2e8b40aed422e5a391616"
+  },
+  "plans": {
+    "full": "plan_full.json",
+    "phase_A": "plan_phase_A.json",
+    "phase_B": "plan_phase_B.json",
+    "phase_C": "plan_phase_C.json"
+  },
+  "recovery": [
+    "在独立安全环境预置 SHIYUAN_LIVE_API_KEY（不要写入仓库、聊天或报告）",
+    "核实 SHIYUAN_DATABASE_URL 指向本轮新建的隔离测试 PostgreSQL，并设置 SHIYUAN_LIVE_BASE_URL 与 SHIYUAN_LIVE_MODEL",
+    "先重跑 dry run 确认零传输，再按阶段 A、B、C 顺序执行；同一 batch_file 追踪总预算，阶段 A 成功结果计入 24 题"
+  ]
+}

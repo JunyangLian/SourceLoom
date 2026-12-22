@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-from shiyuan import db, extractors, indexer, preview, scanner, search, store
+from shiyuan import db, extractors, indexer, ocr, preview, scanner, search, store
 
 
 @pytest.fixture()
@@ -391,7 +391,8 @@ def _make_pdf_blank(path: Path) -> None:
         writer.write(handle)
 
 
-def test_unsupported_types_are_not_indexed(conn, tmp_path):
+def test_unsupported_types_are_not_indexed(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", True)
     root = tmp_path / "资料"
     root.mkdir()
     (root / "截图.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)

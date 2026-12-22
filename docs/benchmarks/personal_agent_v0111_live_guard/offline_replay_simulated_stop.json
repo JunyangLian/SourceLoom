@@ -1,0 +1,40 @@
+{
+  "note": "使用 guardlib.replay_sequence 对 66 条历史成功/失败布尔序列离线回放；与 offline_replay_actual.json 分文件保存。",
+  "input_shape": "21 成功 + 2 失败 + 43 条后续记录（其中真实历史含 39 失败与 4 成功，均应在停止后不再执行）",
+  "simulated": {
+    "attempted": 23,
+    "successes": 21,
+    "failures": 2,
+    "skipped_not_executed": 43,
+    "blocked_attempted": 0,
+    "stop_seq": 23,
+    "stop_reason": "consecutive_transport_or_protocol_failures",
+    "consecutive_failures_at_stop": 2,
+    "total_input_events": 66,
+    "c_new_reservations": 0,
+    "historical_ledger_after_simulation": {
+      "used_requests": 68,
+      "settled_requests": 66,
+      "reserved_requests": 2,
+      "note": "模拟截停不回减历史账本；68/82 占用保留，RV-01 预留保留不重发。"
+    }
+  },
+  "compared_with_actual": {
+    "actual_attempted": 66,
+    "simulated_attempted": 23,
+    "actual_success": 25,
+    "simulated_success": 21,
+    "actual_failure": 41,
+    "simulated_failure": 2,
+    "actual_post_stop_attempts_would_be_blocked": 43,
+    "expected": {
+      "attempted": 23,
+      "success": 21,
+      "failure": 2,
+      "skipped_not_executed": 43,
+      "c_new_reservations": 0,
+      "stop_seq": 23
+    },
+    "matches_expected": true
+  }
+}

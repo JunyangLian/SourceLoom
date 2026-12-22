@@ -226,7 +226,6 @@ def _content_hits(conn: sqlite3.Connection, text: str, analysis: dict, *,
         target_id = trace["target"]
         trace["in_content"] = any(
             entry.get("chunk_id") == target_id
-            or any(p.get("chunk_id") == target_id for p in (entry.get("extra_passages") or []))
             for entry in hits.values()
         )
     return hits

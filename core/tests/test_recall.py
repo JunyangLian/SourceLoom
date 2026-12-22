@@ -711,3 +711,56 @@ def test_query_vector_cache_reuses_embedding(monkeypatch):
     second = embeddings._query_vector(settings, text)
     assert first == second == [0.1, 0.2, 0.3]
     assert len(calls) == 1
+
+
+def test_strip_locative_equivalence_and_boundaries():
+    cases = {
+        "专利里": "专利",
+        "专利里面": "专利",
+        "专利里边": "专利",
+        "实验方案中": "实验方案",
+        "合同内": "合同",
+        "文件夹里面中": "文件夹",
+        "资料里边内中": "资料",
+        "高中": "高中",
+        "国内": "国内",
+        "室内": "室内",
+        "中": "中",
+        "中里面": "中",
+        "中中中": "中中",
+        "专利": "专利",
+    }
+    for raw, expected in cases.items():
+        assert query._strip_locative(raw) == expected, raw
+
+    analysis = query.analyze("实验方案中的中位数是多少？")
+    phrases = {c["term"] for c in analysis["concepts"] if c.get("phrase")}
+    assert {"实验方案", "中位数"}.issubset(phrases)
+
+
+def test_strip_locative_linear_time_on_repeated_chars():
+    for ch, n in (("中", 32_000), ("里", 16_000), ("内", 16_000)):
+        payload = ch * n
+        start = time.perf_counter()
+        assert query._strip_locative(payload) == ch * 2
+        assert time.perf_counter() - start < 0.5
+
+    start = time.perf_counter()
+    res = query.analyze("中" * 32_000)
+    elapsed = time.perf_counter() - start
+    assert elapsed < 0.5
+    assert res["core"] == "中中"
+
+
+def test_api_search_enforces_query_max_length(conn):
+    from shiyuan import api
+
+    api.app.dependency_overrides[api.get_conn] = lambda: conn
+    client = TestClient(api.app)
+    try:
+        too_long = client.get("/api/search", params={"q": "中" * 2001})
+        assert too_long.status_code == 422
+        at_limit = client.get("/api/search", params={"q": "中" * 2000})
+        assert at_limit.status_code == 200
+    finally:
+        api.app.dependency_overrides.pop(api.get_conn, None)

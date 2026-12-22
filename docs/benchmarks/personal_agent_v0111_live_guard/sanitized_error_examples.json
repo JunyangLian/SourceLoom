@@ -1,0 +1,142 @@
+{
+  "note": "合成异常示例；仅输出白名单字段，不含异常原文、完整 URL、请求头、响应体或密钥；费用不可得继续为 null。",
+  "examples": [
+    {
+      "scenario": "401_auth_failed",
+      "sanitized": {
+        "error_category": "auth_failed",
+        "http_status": 401,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "403_auth_failed",
+      "sanitized": {
+        "error_category": "auth_failed",
+        "http_status": 403,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "404_model_unavailable",
+      "sanitized": {
+        "error_category": "model_unavailable",
+        "http_status": 404,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "429_rate_limited",
+      "sanitized": {
+        "error_category": "rate_limited",
+        "http_status": 429,
+        "retry_after_s": 7
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "500_server_error",
+      "sanitized": {
+        "error_category": "server_error",
+        "http_status": 500,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "502_proxy_failure",
+      "sanitized": {
+        "error_category": "server_error",
+        "http_status": 502,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "302_redirect_blocked",
+      "sanitized": {
+        "error_category": "redirect_blocked",
+        "http_status": 302,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "timeout",
+      "sanitized": {
+        "error_category": "timeout",
+        "http_status": null,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "dns_error",
+      "sanitized": {
+        "error_category": "dns_error",
+        "http_status": null,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "tls_error",
+      "sanitized": {
+        "error_category": "tls_error",
+        "http_status": null,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "connection_failed",
+      "sanitized": {
+        "error_category": "connection_failed",
+        "http_status": null,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "non_json_or_structure",
+      "sanitized": {
+        "error_category": "response_non_json",
+        "http_status": null,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "missing_field_or_unparseable",
+      "sanitized": {
+        "error_category": "missing_protocol_field",
+        "http_status": null,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "duplicate_billing_risk",
+      "sanitized": {
+        "error_category": "duplicate_billing_risk",
+        "http_status": null,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    },
+    {
+      "scenario": "knowledge_error_unknown",
+      "sanitized": {
+        "error_category": "unknown",
+        "http_status": null,
+        "retry_after_s": null
+      },
+      "contains_sensitive_marker": false
+    }
+  ],
+  "all_sensitive_markers_absent": true,
+  "historical_error_note": "历史现场仅有 KnowledgeError；无法判定 429/欠费/网络/超时，未按耗时猜测。"
+}

@@ -1,0 +1,104 @@
+"""Run with python -B docs/fixtures/test_personal_agent_v0111_live_gate.py.txt -v.
+Pure stdlib, no real endpoint, database, credentials or historical batch access.
+"""
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "core"))
+from benchmarks import personal_agent_v0111_eval as e
+
+
+class LiveGate(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.p = self.root / "batch.json"
+        self.data = {"cases": [{"id": "S-01"}]}
+        for mock in (
+            patch.dict(os.environ, {"SHIYUAN_DATABASE_URL": "offline-invalid"}),
+            patch.object(socket.socket, "connect", side_effect=AssertionError("offline")),
+            patch.object(socket, "getaddrinfo", side_effect=AssertionError("offline")),
+        ):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def gate(self, **options):
+        # Replace the entire execution layer before exercising entry checks.
+        with patch.object(e, "run_product_path", return_value={
+            "mode": "live_product_path", "status": "completed", "call_attempts": 0
+        }) as runner:
+            result = e.run_live_product_path(
+                self.data, authorized_model=e.LIVE_APPROVED_MODEL,
+                base_url=e.LIVE_APPROVED_BASE_URL, model=e.LIVE_APPROVED_MODEL,
+                api_key="synthetic", include_controls=False, request_budget=2, **options)
+            return result, runner.call_count
+
+    def manifest(self):
+        state, error = e._load_batch_state(
+            self.p, authorized_model=e.LIVE_APPROVED_MODEL,
+            model=e.LIVE_APPROVED_MODEL, endpoint_host="ark.cn-beijing.volces.com",
+            total_request_budget=2)
+        self.assertIsNone(error)
+        return state
+
+    def test_01_missing_batch_never_enters_execution(self):
+        result, calls = self.gate(batch_total_budget=2)
+        self.assertEqual(calls, 0)
+        self.assertIn(result.get("status"), ("blocked", "stopped_guard"))
+
+    def test_02_restart_must_not_expand_limit(self):
+        self.manifest()
+        self.gate(batch_file=self.p)
+        self.assertEqual(json.loads(self.p.read_text("utf-8"))["total_request_budget"], 2)
+
+    def check_damaged_state(self, body):
+        state = self.manifest()
+        guard = e.BatchGuard(self.p, state)
+        self.assertTrue(guard.initialize())
+        e._batch_reserve(self.p, state, "regression:case:S-01",
+                         kind="case", ident="S-01", dataset_kind="regression")
+        self.assertTrue(guard.before_send("regression:case:S-01", "planning")["allowed"])
+        if body is None:
+            self.p.rename(self.root / "saved.json")
+        else:
+            self.p.write_text(body, encoding="utf-8")
+        self.assertFalse(guard.before_network_send())
+
+    def test_03_manifest_missing_after_reservation(self):
+        self.check_damaged_state(None)
+
+    def test_04_manifest_non_object_after_reservation(self):
+        self.check_damaged_state("[]")
+
+    def test_05_manifest_incomplete_after_reservation(self):
+        self.check_damaged_state("{}")
+
+    def test_06_card_without_send(self):
+        summary = e.guardlib.summarize_memory_usage({
+            "memory_cards": [{"id": "M1"}], "memory_sent_to_model": False,
+            "mode": "local", "transport_success": 0, "used_memory_ids": []})
+        self.assertFalse(summary["memory_injected"])
+
+    def test_07_model_score_excludes_local_delivery(self):
+        row = dict(id="S-01", mode="local", outcome="answered", task_group="evidence_lookup",
+                   guard_blocked=False, model_score_eligible=False, attempted_requests=2,
+                   fallback_from_answer_request=True, fallback_category="question_mismatch")
+        with patch.object(e, "_run_product_case", return_value=row):
+            s = e.run_product_path(self.data, include_controls=False,
+                                  live_config={"model": "synthetic"})
+        self.assertEqual(s["model_score_eligible_rounds"], 0)
+        # A split report may keep the old fields for product delivery.
+        score = s.get("model_metrics", s["metrics"])
+        self.assertEqual(score["evidence_lookup"]["answered"]["numerator"], 0)
+        self.assertEqual(score["evidence_lookup"]["denominator"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

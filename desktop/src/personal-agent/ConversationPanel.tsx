@@ -1568,6 +1568,7 @@ export default function ConversationPanel({
                             <div className="pa-ref-title">
                               <span className="pa-badge pa-badge-mem">{mem.id}</span>
                               <span className="pa-badge">{mem.category_label}</span>
+                              {mem.used && <span className="pa-badge">已采用</span>}
                               <strong>{mem.title}</strong>
                               <small className="pa-muted">{mem.scope_label}</small>
                             </div>

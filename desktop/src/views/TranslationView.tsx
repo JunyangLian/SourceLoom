@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, formatSize } from "../api";
 import type {
+  TranslateEngineStatus,
   TranslateModelStatus,
   TranslatePair,
   TranslationSettings,
@@ -35,6 +36,7 @@ export default function TranslationView({
     backend: "mt",
     direction: "auto",
   });
+  const [engine, setEngine] = useState<TranslateEngineStatus | null>(null);
   const [models, setModels] = useState<Record<TranslatePair, TranslateModelStatus> | null>(null);
   const [sourceText, setSourceText] = useState("");
   const [sourceTitle, setSourceTitle] = useState("");
@@ -70,6 +72,11 @@ export default function TranslationView({
     }).catch((err) => {
       if (alive) setError(err instanceof Error ? err.message : String(err));
     });
+    void api.translateEngine().then((data) => {
+      if (alive) setEngine(data);
+    }).catch((err) => {
+      if (alive) setError(err instanceof Error ? err.message : String(err));
+    });
     void loadModels();
     return () => {
       alive = false;
@@ -96,6 +103,10 @@ export default function TranslationView({
   };
 
   const download = async (pair: TranslatePair) => {
+    if (engine && !engine.available) {
+      notify(engine.message || "当前安装包未内置本地翻译引擎", "error");
+      return;
+    }
     try {
       const status = await api.downloadTranslateModel(pair);
       setModels((current) => (current ? { ...current, [pair]: status } : current));
@@ -168,6 +179,8 @@ export default function TranslationView({
   const percent = progress && progress.total > 0
     ? Math.round((progress.done / progress.total) * 100)
     : 0;
+  const mtAvailable = engine?.available !== false;
+  const mtBlocked = !mtAvailable && settings.backend === "mt";
 
   return (
     <div className="view translation-view">
@@ -185,9 +198,16 @@ export default function TranslationView({
         <div className="panel-head">
           <h2>翻译设置</h2>
           <span className="muted small-text">
-            内置小模型离线运行；也可在设置里配置本地 / 云端生成模型后切换为高质量后端。
+            {mtAvailable
+              ? "内置小模型离线运行；也可在设置里配置本地 / 云端生成模型后切换为高质量后端。"
+              : "当前安装包未内置本地离线小模型；配置本地 / 云端生成模型后可使用高质量翻译后端。"}
           </span>
         </div>
+        {engine && !engine.available && (
+          <div className="alert warn" role="status">
+            {engine.message || "当前安装包未内置本地翻译引擎（ctranslate2 / sentencepiece）。"}
+          </div>
+        )}
         <div className="settings-grid">
           <label>
             翻译方向
@@ -214,7 +234,9 @@ export default function TranslationView({
                 void saveSettings({ backend });
               }}
             >
-              <option value="mt">内置小模型（离线）</option>
+              <option value="mt" disabled={!mtAvailable}>
+                内置小模型（离线）{!mtAvailable ? " · 当前版本未内置" : ""}
+              </option>
               <option value="llm">已配置的生成模型</option>
             </select>
           </label>
@@ -223,20 +245,23 @@ export default function TranslationView({
         <div className="model-grid">
           {(Object.keys(PAIR_LABEL) as TranslatePair[]).map((pair) => {
             const status = models?.[pair];
+            const unavailable = !mtAvailable;
             return (
               <div className="model-card" key={pair}>
                 <div className="model-card-head">
                   <strong>{PAIR_LABEL[pair]}</strong>
-                  <span className={`chip ${status?.state === "ready" ? "ok" : status?.state === "error" ? "warn" : ""}`}>
-                    {status ? STATE_LABEL[status.state] : "读取中…"}
+                  <span className={`chip ${unavailable ? "warn" : status?.state === "ready" ? "ok" : status?.state === "error" ? "warn" : ""}`}>
+                    {unavailable ? "组件缺失" : status ? STATE_LABEL[status.state] : "读取中…"}
                   </span>
                 </div>
                 <div className="muted small-text">
-                  {status?.state === "downloading"
-                    ? `${Math.round((status.progress || 0) * 100)}%`
-                    : status?.bytes
-                      ? formatSize(status.bytes)
-                      : "首次使用需下载模型（约 100–300MB）"}
+                  {unavailable
+                    ? "当前安装包未内置本地翻译引擎"
+                    : status?.state === "downloading"
+                      ? `${Math.round((status.progress || 0) * 100)}%`
+                      : status?.bytes
+                        ? formatSize(status.bytes)
+                        : "首次使用需下载模型（约 100–300MB）"}
                 </div>
                 {status?.error && <div className="alert error">{status.error}</div>}
                 <div className="panel-actions">
@@ -244,6 +269,8 @@ export default function TranslationView({
                     <button className="ghost small" onClick={() => void removeModel(pair)}>
                       删除模型
                     </button>
+                  ) : unavailable ? (
+                    <span className="muted small-text">仅完整版支持离线小模型</span>
                   ) : status?.state === "downloading" ? (
                     <span className="muted small-text">下载中，请稍候…</span>
                   ) : (
@@ -273,11 +300,14 @@ export default function TranslationView({
           }}
         />
         <div className="panel-actions">
-          <button className="primary" onClick={() => void runTranslate()} disabled={busy}>
+          <button className="primary" onClick={() => void runTranslate()} disabled={busy || mtBlocked}>
             {busy ? "翻译中…" : "开始翻译"}
           </button>
           {busy && (
             <button className="ghost small" onClick={stop}>停止</button>
+          )}
+          {mtBlocked && (
+            <span className="muted small-text">请切换为「已配置的生成模型」</span>
           )}
           {progress && (
             <span className="muted small-text">

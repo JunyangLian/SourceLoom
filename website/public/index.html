@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>拾源 SourceLoom · 本地优先的个人知识工作台</title>
+    <meta
+      name="description"
+      content="在自己的电脑上收集、检索和复用资料。拾源支持正文检索、原文核对、版本对比和版式翻译，适用于 Windows 10 和 11。"
+    />
+    <meta name="theme-color" content="#f8fbff" />
+    <link rel="icon" href="./assets/mark.svg" />
+    <link rel="preload" as="image" href="./assets/lake.webp" />
+    <link rel="stylesheet" href="./site.css" />
+    <script src="./site.js" defer></script>
+    <script src="./stats.js" defer></script>
+  </head>
+  <body id="top">
+    <svg xmlns="http://www.w3.org/2000/svg" style="position: absolute; height: 0; width: 0" aria-hidden="true">
+      <symbol id="i-down" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0Z M10 8.4l5.5 3.6-5.5 3.6Z" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <path d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM16 16l5 5" />
+      </symbol>
+      <symbol id="i-books" viewBox="0 0 24 24"><path d="M4 4v16M8 4v16M12 7v13m3-16 5 16" /></symbol>
+      <symbol id="i-inbox" viewBox="0 0 24 24">
+        <path d="M3 13l3-9h12l3 9v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM3 13h5l1.6 3h4.8l1.6-3h5" />
+      </symbol>
+      <symbol id="i-translate" viewBox="0 0 24 24">
+        <path d="M3 5h12M9 3v2M6 8q2 5 6 7M13 5Q12 13 3 17m9 4 5-12 5 12m-8.3-4h6.6" />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path d="M10 3q.8 8.2 8 9-7.2.8-8 9-.8-8.2-8-9 7.2-.8 8-9Zm9-1v6m-3-3h6m-3 12v4m-2-2h4" />
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24">
+        <path d="M3 6q0-2 2-2h5l2 2h7q2 0 2 2v10q0 2-2 2H5q-2 0-2-2ZM3 10h18" />
+      </symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16" /></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 2 3.8 5v6q0 7 8.2 11 8.2-4 8.2-11V5ZM8 12l3 3 5-6" />
+      </symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24">
+        <path d="m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5" />
+      </symbol>
+      <symbol id="i-link" viewBox="0 0 24 24">
+        <path d="M9 15l6-6m-5-2 2-2a5 5 0 1 1 7 7l-2 2m-3 3-2 2a5 5 0 1 1-7-7l2-2" />
+      </symbol>
+      <symbol id="i-top" viewBox="0 0 24 24"><path d="M12 21V4m-7 7 7-7 7 7" /></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H5V2ZM14 2v6h5M9 12h6M9 16h5" /></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2" />
+      </symbol>
+      <symbol id="i-outside" viewBox="0 0 24 24">
+        <path d="M13 4h7v7m0-7-10 10M9 5H5q-1 0-1 1v13q0 1 1 1h13q1 0 1-1v-4" />
+      </symbol>
+      <symbol id="i-tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" /></symbol>
+      <symbol id="i-win" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M1 4.5 10 3.2V11H1zm10.5-1.6L23 1.2V11H11.5zM1 12.5h9v8.1L1 19.3zm10.5 0H23v10.3L11.5 21z"
+        />
+      </symbol>
+      <symbol id="i-git" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M12 .7A11.6 11.6 0 0 0 8.35 23.3c.58.1.79-.25.79-.56v-2.15c-3.24.7-3.92-1.37-3.92-1.37-.53-1.35-1.3-1.7-1.3-1.7-1.07-.73.08-.72.08-.72 1.18.08 1.8 1.21 1.8 1.21 1.05 1.79 2.75 1.27 3.42.97.1-.76.41-1.27.75-1.56-2.59-.3-5.32-1.3-5.32-5.76 0-1.28.46-2.32 1.21-3.14-.12-.3-.52-1.49.12-3.1 0 0 .98-.31 3.2 1.2a11 11 0 0 1 5.84 0c2.22-1.51 3.2-1.2 3.2-1.2.64 1.61.24 2.8.12 3.1a4.51 4.51 0 0 1 1.21 3.14c0 4.48-2.74 5.46-5.34 5.75.42.36.79 1.07.79 2.16v3.17c0 .31.21.66.8.55A11.6 11.6 0 0 0 12 .7"
+        />
+      </symbol>
+    </svg>
+    <header>
+      <div class="nav wrap">
+        <a class="brand" href="#top"
+          ><img src="./assets/mark.svg" width="35" height="35" alt="" />拾源 <span>SourceLoom</span></a
+        >
+        <nav id="menu">
+          <a href="#features">功能介绍</a><a href="#guide">快速开始</a><a href="#faq">常见问题</a>
+        </nav>
+        <div class="actions">
+          <a
+            class="github"
+            href="https://github.com/JunyangLian/SourceLoom"
+            target="_blank"
+            rel="noopener"
+            aria-label="GitHub 仓库"
+            ><svg class="ic" aria-hidden="true"><use href="#i-git" /></svg><span>GitHub</span></a
+          >
+          <a class="primary small" href="#download"
+            ><svg class="ic" aria-hidden="true"><use href="#i-down" /></svg>免费下载</a
+          >
+          <button class="hamburger" aria-label="导航菜单" aria-expanded="false" aria-controls="menu">
+            <svg class="ic" aria-hidden="true"><use href="#i-menu" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="landscape" aria-hidden="true"></div>
+        <div class="intro wrap">
+          <a
+            class="release"
+            href="https://github.com/JunyangLian/SourceLoom/releases/tag/v0.12.0"
+            target="_blank"
+            rel="noopener"
+            ><i></i>v0.12.0 已发布 <svg class="ic" aria-hidden="true"><use href="#i-chevron" /></svg
+          ></a>
+          <h1>记得内容，<span>就能找到原文</span></h1>
+          <p>拾源是一款本地优先的个人知识工作台，<wbr />让散落的文档、表格和笔记随时可查。</p>
+          <div class="ctas">
+            <a
+              class="primary big"
+              download
+              href="./assets/SourceLoom_0.12.0_x64-setup.exe"
+              ><svg class="ic" aria-hidden="true"><use href="#i-win" /></svg>下载 Windows 版</a
+            ><button class="secondary big" data-movie>
+              <svg class="ic" aria-hidden="true"><use href="#i-play" /></svg>观看演示
+            </button>
+          </div>
+        </div>
+        <div class="stage" id="demo">
+          <button id="pet" title="认识桌面小精灵" aria-label="认识桌面小精灵">
+            <img src="./assets/hamster.svg" alt="" />
+          </button>
+          <div class="shell">
+            <aside>
+              <div class="mini-logo"><img src="./assets/mark.svg" width="27" height="27" alt="" />拾源</div>
+              <div class="side">
+                <button data-page="0" aria-pressed="true">
+                  <svg class="ic" aria-hidden="true"><use href="#i-search" /></svg>检索
+                </button>
+                <button data-page="1" aria-pressed="false">
+                  <svg class="ic" aria-hidden="true"><use href="#i-books" /></svg>知识库
+                </button>
+                <button data-page="2" aria-pressed="false">
+                  <svg class="ic" aria-hidden="true"><use href="#i-inbox" /></svg>收件箱
+                </button>
+                <button data-page="3" aria-pressed="false">
+                  <svg class="ic" aria-hidden="true"><use href="#i-translate" /></svg>翻译
+                </button>
+                <button data-page="4" aria-pressed="false">
+                  <svg class="ic" aria-hidden="true"><use href="#i-spark" /></svg>小精灵
+                </button>
+              </div>
+              <small><i></i> 交互演示</small>
+            </aside>
+            <div class="panel" id="panel"></div>
+          </div>
+        </div>
+      </section>
+      <section class="content wrap" id="features">
+        <div class="eyebrow">功能介绍</div>
+        <h2>从随手收集，到再次用上</h2>
+        <div class="feature-grid">
+          <article>
+            <div class="tile">
+              <svg class="ic" aria-hidden="true"><use href="#i-inbox" /></svg>
+            </div>
+            <h3>随手拖给小仓鼠</h3>
+            <p>把文件拖到桌面小精灵上，或右键粘贴文字和截图。先放进收件箱，等用到时再挑选入库。</p>
+            <button data-jump="4">
+              试试小精灵<svg class="ic" aria-hidden="true"><use href="#i-arrow" /></svg>
+            </button>
+          </article>
+          <article>
+            <div class="tile">
+              <svg class="ic" aria-hidden="true"><use href="#i-file" /></svg>
+            </div>
+            <h3>把表格带进笔记</h3>
+            <p>PDF、Word 和 Excel 都能提取正文，表格可复制为 Markdown。扫描件和图片也能在本机识别文字。</p>
+            <button data-jump="2">
+              查看解析结果<svg class="ic" aria-hidden="true"><use href="#i-arrow" /></svg>
+            </button>
+          </article>
+          <article>
+            <div class="tile">
+              <svg class="ic" aria-hidden="true"><use href="#i-layers" /></svg>
+            </div>
+            <h3>看清哪一版改了什么</h3>
+            <p>相关版本可以归到一起对照。原路径的文件改过了，拾源会提醒你，再由你决定保留哪一份。</p>
+            <button data-jump="1">
+              对比两版数据<svg class="ic" aria-hidden="true"><use href="#i-arrow" /></svg>
+            </button>
+          </article>
+          <article>
+            <div class="tile">
+              <svg class="ic" aria-hidden="true"><use href="#i-translate" /></svg>
+            </div>
+            <h3>对照原文读论文</h3>
+            <p>配置生成模型后，可为英文 PDF 生成保留版式的译文。左右对照，图表和文字更容易对上。</p>
+            <button data-jump="3">
+              查看对照译文<svg class="ic" aria-hidden="true"><use href="#i-arrow" /></svg>
+            </button>
+          </article>
+          <article>
+            <div class="tile">
+              <svg class="ic" aria-hidden="true"><use href="#i-link" /></svg>
+            </div>
+            <h3>让 AI 读同一份资料</h3>
+            <p>通过 MCP 把同一个项目只读共享给不同的 AI 助手。每个连接单独管理，随时可以撤销。</p>
+            <a href="https://github.com/JunyangLian/SourceLoom#mcp-接入" target="_blank" rel="noopener"
+              >了解 MCP 接入<svg class="ic" aria-hidden="true"><use href="#i-outside" /></svg
+            ></a>
+          </article>
+          <article>
+            <div class="tile">
+              <svg class="ic" aria-hidden="true"><use href="#i-shield" /></svg>
+            </div>
+            <h3>资料留在自己电脑上</h3>
+            <p>拾源保留文件副本，原件仍在原来的位置。正文检索默认离线，无需注册，也不必先接入大模型。</p>
+            <a href="#privacy"
+              >了解数据存储<svg class="ic" aria-hidden="true"><use href="#i-arrow" /></svg
+            ></a>
+          </article>
+        </div>
+      </section>
+      <section class="guide" id="guide">
+        <div class="wrap walkthrough">
+          <div>
+            <div class="eyebrow">快速开始</div>
+            <h2>第一次用拾源</h2>
+            <ol>
+              <li>
+                <b>安装 Windows 桌面版</b>
+                <p>运行安装包，按提示完成安装。无需另装 Python 或数据库。</p>
+              </li>
+              <li>
+                <b>选几份常用文件</b>
+                <p>拖给桌面小精灵。在收件箱勾选文件，点击「加入知识库」。</p>
+              </li>
+              <li>
+                <b>搜一句你还记得的话</b>
+                <p>在「检索」里输入表头或正文关键词，打开命中的文件核对原文。</p>
+              </li>
+            </ol>
+            <a href="https://github.com/JunyangLian/SourceLoom#快速开始" target="_blank" rel="noopener"
+              >阅读完整文档 <svg class="ic" aria-hidden="true"><use href="#i-outside" /></svg
+            ></a>
+          </div>
+          <button data-movie class="movie-card" aria-label="播放拾源介绍视频，2 分 09 秒">
+            <span class="mini-message"
+              ><b><span class="portrait"></span> 导师 <small>现在</small></b
+              >上次中期实验的那组数据<br />发我一下，急用。</span
+            ><span class="film-play"
+              ><svg class="ic" aria-hidden="true"><use href="#i-play" /></svg>观看完整演示
+              <small>02:09</small></span
+            >
+          </button>
+        </div>
+      </section>
+      <section class="wrap faq" id="faq">
+        <div>
+          <div class="eyebrow">常见问题</div>
+          <h2>下载前，你可能想问</h2>
+        </div>
+        <div class="questions">
+          <details>
+            <summary>
+              支持哪些系统？<svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>
+            </summary>
+            <p>目前提供 Windows 10 和 Windows 11 的 64 位（x64）安装包，暂未提供 macOS、Linux 或手机版。</p>
+          </details>
+          <details id="privacy">
+            <summary>
+              文件会被上传到云端吗？<svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>
+            </summary>
+            <p>
+              默认的解析、索引、OCR
+              和正文检索在本机完成。若主动接入在线模型，相关文本可能发给模型服务商。使用外部助手时，它也可以读取你授权的项目内容。
+            </p>
+          </details>
+          <details>
+            <summary>
+              不配置大模型也能用吗？<svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>
+            </summary>
+            <p>
+              可以。收集、解析、关键词检索、原文预览和版本对比都能独立使用。生成带引用的智能回答或版式译文需要配置生成模型。
+            </p>
+          </details>
+          <details>
+            <summary>
+              为什么拖进去的文件搜不到？<svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>
+            </summary>
+            <p>
+              收集和入库是两步。先在收件箱中勾选文件，选择目标知识库并加入。完成索引后，确认检索范围包含这个知识库。仅登记的文件没有可检索的正文。
+            </p>
+          </details>
+          <details id="site-stats">
+            <summary>官网会记录哪些数据？<svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg></summary>
+            <p>
+              本站按浏览器随机标识统计访问、来源类别、下载点击、演示播放和功能使用。标识保留 30 天，用于估算访客数。
+              统计脚本不发送搜索词、剪贴板内容或文件。关闭后不再发送这些事件，服务器仍会按站点设置保留访问日志并汇总安装包传输量。
+            </p>
+            <button id="stats-choice" hidden style="color:var(--blue);margin-top:12px">关闭访问统计</button>
+          </details>
+          <details>
+            <summary>
+              下载慢或无法下载怎么办？<svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg>
+            </summary>
+            <p>「下载 Windows 版」直接从本站下载安装包，无需访问 GitHub。如果下载中断，可以在浏览器的下载列表中继续下载，或尝试 GitHub 备用下载。</p>
+          </details>
+        </div>
+      </section>
+      <section class="download" id="download">
+        <div class="wrap">
+          <img src="./assets/mark.svg" alt="" width="60" height="60" />
+          <h2>下载拾源 SourceLoom</h2>
+          <p>v0.12.0　·　Windows 10 / 11 x64　·　177.2 MB</p>
+          <a
+            class="primary big"
+            download
+            href="./assets/SourceLoom_0.12.0_x64-setup.exe"
+            ><svg class="ic" aria-hidden="true"><use href="#i-win" /></svg>下载 Windows 版</a
+          >
+          <div class="mirrors">
+            <a href="https://github.com/JunyangLian/SourceLoom/releases/tag/v0.12.0" target="_blank" rel="noopener"
+              >GitHub 备用下载 <svg class="ic" aria-hidden="true"><use href="#i-outside" /></svg></a
+            ><a href="https://github.com/JunyangLian/SourceLoom/releases" target="_blank" rel="noopener"
+              >全部版本 <svg class="ic" aria-hidden="true"><use href="#i-outside" /></svg
+            ></a>
+          </div>
+          <details class="verify">
+            <summary>查看 SHA-256 校验值</summary>
+            <code>aa5121dce1505ee7b35b923dc005be4db3994dbbeb8d8a832ab364ed61b9e858</code>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="#top"
+          ><img src="./assets/mark.svg" width="35" height="35" alt="" />拾源 <span>SourceLoom</span></a
+        ><span>© 2026 SourceLoom</span
+        ><a href="https://github.com/JunyangLian/SourceLoom/issues" target="_blank" rel="noopener"
+          >反馈问题 <svg class="ic" aria-hidden="true"><use href="#i-outside" /></svg></a
+        ><a href="#top" aria-label="回到顶部"
+          ><svg class="ic" aria-hidden="true"><use href="#i-top" /></svg
+        ></a>
+      </div>
+    </footer>
+    <dialog id="viewer" aria-label="内容预览">
+      <button id="dismiss" aria-label="关闭预览">
+        <svg class="ic" aria-hidden="true"><use href="#i-close" /></svg>
+      </button>
+      <div id="viewer-body"></div>
+    </dialog>
+  </body>
+</html>

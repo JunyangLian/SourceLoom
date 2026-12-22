@@ -1,0 +1,51 @@
+"""对话回答相关性。合成材料、纯函数和离线替身，不访问模型或数据库。"""
+from unittest.mock import patch
+
+import pytest
+
+from shiyuan.personal_agent import conversations as conv
+
+_RULE = "星桥研究第一轮作答时间不足30秒的样本排除。"
+_NEXT = "星桥研究第二轮作答时间不足45秒的样本排除。"
+_COST = "星桥研究第一轮预算为3万元。"
+_MEETING = "星桥第一轮组会需要核对品牌熟悉度，导师尚未确认。"
+
+
+def _reply(question, docs, answer):
+    pool = [dict(id=f"E{i}", name=f"材料{i}.md", page=1, source_label="甲库", snippet=t)
+            for i, t in enumerate(docs, 1)]
+    model_reply = dict(selected_ids=[item["id"] for item in pool], action=answer,
+                       inference="", basis="", gaps=[], used_memory_ids=[], insufficient_evidence=False)
+    with patch.object(conv.resume_model, "_invoke_json_model", return_value=(model_reply, None, None)):
+        return conv._synthesize_conversation_model(
+            None, auth={}, budget=None, message=question, recent_history=[], task_summary="",
+            scope_label="甲库", evidence_pool=pool, gaps=[])
+
+
+@pytest.mark.parametrize("q,docs,wrong,terms", [
+    ("星桥第一轮预算金额是多少？", [_RULE, _NEXT], _RULE, ("预算", "金额")),
+    ("星桥研究第一轮样本排除规则是什么？", [_NEXT, _MEETING], _NEXT, ("第一轮",)),
+    ("星桥第一轮排除标准与第二轮有什么不同？", [_RULE, _NEXT], _NEXT, ("第一轮", "30秒")),
+], ids=["wrong_attribute", "wrong_round", "partial_comparison"])
+def test_incomplete_result_must_not_pass_as_complete(q, docs, wrong, terms):
+    result, reason = _reply(q, docs, wrong)
+    if result is None:
+        assert reason
+        return
+    if result["insufficient_evidence"]:
+        assert result.get("gaps"), "信息不足时应有可见的具体缺口"
+        return
+    visible = (result["action"] + (result.get("inference") or "")).replace(" ", "")
+    assert visible != wrong and any(term in visible for term in terms), result
+
+
+@pytest.mark.parametrize("q,docs,good,terms", [
+    ("星桥第一轮预算金额是多少？", [_COST], _COST, ("3万元",)),
+    ("星桥研究第一轮样本排除规则是什么？", [_RULE], _RULE, ("30秒",)),
+    ("星桥第一轮排除标准与第二轮有什么不同？", [_RULE, _NEXT],
+     "第一轮作答时间不足30秒的样本排除[E1]。第二轮作答时间不足45秒的样本排除[E2]。", ("30秒", "45秒")),
+], ids=["correct_attribute", "correct_round", "full_comparison"])
+def test_right_answer_still_passes(q, docs, good, terms):
+    result, reason = _reply(q, docs, good)
+    assert result and not result["insufficient_evidence"], (result, reason)
+    assert all(t in result["action"].replace(" ", "") for t in terms), result

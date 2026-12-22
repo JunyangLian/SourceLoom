@@ -713,6 +713,7 @@ export interface ConversationMessage {
     ref?: RefInput;
   }>;
   memories?: RecalledMemory[];
+  used_memory_ids?: string[];
   created_memories?: MemorySummary[];
   maintenance_actions?: MaintenanceAction[];
   stats: {
@@ -882,6 +883,7 @@ export interface MemoryListResponse {
 export interface RecalledMemory {
   id: string;
   memory_id: string;
+  revision?: number;
   category: MemoryCategory;
   category_label: string;
   title: string;
@@ -895,6 +897,7 @@ export interface RecalledMemory {
   verify_state: string;
   source_warning: string | null;
   local_only: boolean;
+  used?: boolean;
 }
 
 export interface ConversationDeletePreview {

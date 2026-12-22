@@ -1,0 +1,70 @@
+{
+  "note": "修前现场复现（只读历史冻结原件 + 旧规则函数，不调用真实模型；本轮未重放任何外发请求）。修前最小合成序列的失败结论以下方历史实测与旧规则命中记录为依据；修复后由新增回环测试覆盖同一场景。",
+  "source_original_files": [
+    "docs/benchmarks/personal_agent_v0111_live_run/batch_state.json",
+    "docs/benchmarks/personal_agent_v0111_live_run/phase_A_run1.json",
+    "docs/benchmarks/personal_agent_v0111_live_run/phase_B_run1.json"
+  ],
+  "pre_fix_observed": {
+    "sequence": {
+      "expected_stop_seq": 23,
+      "actual_attempted": 66,
+      "actual_post_stop_attempts": 43,
+      "seq_21": "K-02 planning success",
+      "seq_22": "K-02 answer failed (KnowledgeError ~11203ms)",
+      "seq_23": "K-03 planning failed (KnowledgeError ~11154ms) — 应在此立即停止",
+      "seq_24_to_25": "K-03 answer 与其他题继续被调用，历史阶段 B 共 56 次尝试；后面还有 K-04/K-05 对照 4 次成功",
+      "consecutive_failure_run": "历史记录连续 41 次传输/协议失败，无逐请求熔断"
+    },
+    "cross_stage_restart": {
+      "quote": "阶段 B 后段连续传输失败，阶段 C 首题 reserve:case:RV-01 仍被预留 2 次并进入 in_progress；后续 7 题未执行",
+      "used_requests": 68,
+      "settled_requests": 66,
+      "reserved_requests": 2,
+      "total_request_budget": 82,
+      "batch_has_guard_fields": false,
+      "guard_stop_file_exists": false,
+      "rv01_status": "in_progress"
+    },
+    "c02_mislabel": {
+      "original_outcome": "wrong_refusal",
+      "old_REFUSAL_RE_hits_answer_block": true,
+      "old_REFUSAL_RE_evidence": "‘目前没有提供两轮的其他排除条件’命中 _REFUSAL_RE",
+      "original_csv_agent_review": "自动标签误列为 wrong_refusal，疑似分类误判，待人工复核"
+    },
+    "historical_row_missing_fields": {
+      "guard_fields": [
+        "guard_blocked",
+        "guard_stop_reason",
+        "guard_events",
+        "model_score_eligible",
+        "memory_breakdown",
+        "quality",
+        "verification",
+        "protocol_success_calls"
+      ],
+      "present": {
+        "guard_blocked": false,
+        "guard_stop_reason": false,
+        "guard_events": false,
+        "model_score_eligible": false,
+        "memory_breakdown": false,
+        "quality": false,
+        "verification": false,
+        "protocol_success_calls": false
+      },
+      "note": "历史原件缺少逐次调用白名单错误类别、verify_claims 细节与记忆分列；只能使用新工具在新回放/回环测试中补齐，不得回写历史原件。"
+    }
+  },
+  "post_fix_verified_by_tests": [
+    "test_guard_stops_before_next_task_and_same_task_answer",
+    "test_same_task_two_failures_stops",
+    "test_cross_stage_restart_consecutive_and_stopped_batch",
+    "test_baseline_to_control_consecutive_failure_blocks_control_answer",
+    "test_auth_immediate_stop_and_sanitized_error_fields",
+    "test_guard_write_failure_blocks_before_send",
+    "test_unknown_reservation_and_legacy_manifest_no_send",
+    "test_double_launch_lock_and_conflict_stop_record",
+    "test_quality_classifier_c02_and_cross_domain_controls"
+  ]
+}

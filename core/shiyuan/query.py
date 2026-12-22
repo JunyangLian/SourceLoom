@@ -76,7 +76,8 @@ QUESTION_PHRASES = (
 )
 
 # 句尾方位词不参与检索：「专利里」→「专利」。
-_LOCATIVE_TAIL = re.compile(r"(?:里面?|里边?|中|内)$")
+_LOCATIVE_TWO = ("里面", "里边")
+_LOCATIVE_ONE = ("里", "中", "内")
 
 # 「怎么用 / 如何配置 / 使用教程」这类问题优先给说明类文档。
 _HOWTO = re.compile(
@@ -89,12 +90,15 @@ _INTRO = re.compile(r"(?:是|做|干)(?:什么|啥|嘛)(?:的)?|干什么|有什
 
 
 def _strip_locative(value: str) -> str:
-    while len(value) > 2:
-        trimmed = _LOCATIVE_TAIL.sub("", value)
-        if trimmed == value:
+    end = len(value)
+    while end > 2:
+        if value[end - 2 : end] in _LOCATIVE_TWO:
+            end -= 2
+        elif value[end - 1] in _LOCATIVE_ONE:
+            end -= 1
+        else:
             break
-        value = trimmed
-    return value
+    return value[:end]
 
 
 def _remove_question_phrases(value: str) -> str:

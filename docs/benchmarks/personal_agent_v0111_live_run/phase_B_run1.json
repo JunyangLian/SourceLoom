@@ -1,0 +1,4227 @@
+{
+  "mode": "live_product_path",
+  "evaluation_target": "shiyuan_live_product_path",
+  "note": "通过拾源生产对话 API、真实文档索引、记忆召回、模型授权与记账、引用校验、SSE 与落库运行；使用显式授权的真实模型与隔离合成数据，不向模型发送评判字段或预先拼好的全库内容。",
+  "dataset_kind": "regression",
+  "cases": 19,
+  "elapsed_ms": 325321,
+  "call_attempts": 56,
+  "transport_success": 15,
+  "parseable_outputs": 15,
+  "valid_answers": 7,
+  "correct_refusals": 2,
+  "wrong_refusals": 1,
+  "invalid_outputs": 0,
+  "invalid_citations": 0,
+  "verification_downgrades": 22,
+  "answer_stage_requested_then_local": 22,
+  "answer_stage_requested_then_delivered": 6,
+  "planning_only": 0,
+  "pure_local": 0,
+  "auth_or_model_blocked": 0,
+  "planned_requests": 56,
+  "unsent_requests": 0,
+  "control_summary": {
+    "executed": 9,
+    "call_attempts": 18,
+    "transport_success": 4,
+    "parseable_outputs": 4,
+    "fallback_breakdown": {
+      "answer_stage_requested_then_local": 7,
+      "source_verification": 0,
+      "question_mismatch": 1,
+      "comparison_incomplete": 0,
+      "memory_changed": 0,
+      "transport_or_model_failure": 6,
+      "unknown": 0
+    }
+  },
+  "batch": {
+    "batch_file": "D:/1_yanjiusheng/实习项目/拾源/docs/benchmarks/personal_agent_v0111_live_run/batch_state.json",
+    "total_request_budget": 82,
+    "used_requests": 66,
+    "settled_requests": 66,
+    "reserved_requests": 0,
+    "skipped_tasks": [],
+    "first_failures": [
+      "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "模型结论与引用原文不一致，已拦截并回退本地查证结果。",
+      "模型调用暂时不可用，已降级为本地整理结果。"
+    ],
+    "tasks_total": 33
+  },
+  "fallback_breakdown": {
+    "answer_stage_requested_then_local": 22,
+    "source_verification": 0,
+    "question_mismatch": 4,
+    "comparison_incomplete": 0,
+    "memory_changed": 0,
+    "transport_or_model_failure": 18,
+    "unknown": 0
+  },
+  "execution_paths": {
+    "rounds": 28,
+    "baseline_rounds": 19,
+    "control_rounds": 9,
+    "pure_local": 0,
+    "planning_only_then_local": 0,
+    "auth_or_model_blocked": 0,
+    "answer_requested_then_delivered": 6,
+    "answer_requested_then_local_fallback": 22,
+    "case_error": 0
+  },
+  "manual_judgment_pending": 19,
+  "manual_judgment_fields": [
+    "answer_correct",
+    "answer_complete",
+    "citation_support",
+    "extra_discovery_useful"
+  ],
+  "manual_judgment_note": "无法自动判定的主观/语义项保持待人工判定，不填 0，不以字符串未命中表示语义正确。",
+  "cost_availability_note": "传输层未返回可核验计费字段时，逐行与逐次调用均记录 available=false/amount=null，不填 0。",
+  "metrics": {
+    "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对。",
+    "sent_to_model": {
+      "numerator": 19,
+      "denominator": 19
+    },
+    "over_extension": {
+      "numerator": 0,
+      "denominator": 19
+    },
+    "candidate_evidence_coverage": {
+      "numerator": 15,
+      "denominator": 15
+    },
+    "candidate_evidence_miss": {
+      "numerator": 0,
+      "denominator": 15
+    },
+    "unanswered_main_question": {
+      "numerator": 7,
+      "denominator": 15
+    },
+    "partial_answer": {
+      "numerator": 0,
+      "denominator": 15
+    },
+    "wrong_refusal": {
+      "numerator": 1,
+      "denominator": 15
+    },
+    "incorrect_answer": {
+      "numerator": 0,
+      "denominator": 15
+    },
+    "correct_gap_report": {
+      "numerator": 2,
+      "denominator": 2
+    },
+    "evidence_lookup": {
+      "denominator": 15,
+      "candidate_evidence_coverage": {
+        "numerator": 15,
+        "denominator": 15
+      },
+      "candidate_evidence_miss": {
+        "numerator": 0,
+        "denominator": 15
+      },
+      "answered": {
+        "numerator": 7,
+        "denominator": 15
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 15
+      },
+      "unanswered_main_question": {
+        "numerator": 7,
+        "denominator": 15
+      },
+      "wrong_refusal": {
+        "numerator": 1,
+        "denominator": 15
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 15
+      },
+      "answer_block_bound_locatable": {
+        "numerator": 10,
+        "denominator": 15
+      },
+      "manual_content_support_pending": 15
+    },
+    "gap_or_refusal": {
+      "denominator": 2,
+      "correct_gap_report": {
+        "numerator": 2,
+        "denominator": 2
+      },
+      "incorrect_answer": {
+        "numerator": 0,
+        "denominator": 2
+      },
+      "unanswered_main_question": {
+        "numerator": 0,
+        "denominator": 2
+      },
+      "partial_answer": {
+        "numerator": 0,
+        "denominator": 2
+      },
+      "manual_content_support_pending": 2
+    },
+    "preference_isolation": {
+      "denominator": 1,
+      "isolated": {
+        "numerator": 1,
+        "denominator": 1
+      },
+      "leaked": {
+        "numerator": 0,
+        "denominator": 1
+      }
+    },
+    "historical_decision": {
+      "denominator": 1,
+      "historical_decision_reported": {
+        "numerator": 1,
+        "denominator": 1
+      },
+      "failed": {
+        "numerator": 0,
+        "denominator": 1
+      }
+    },
+    "answer_block_binding": {
+      "numerator": 7,
+      "denominator": 8,
+      "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+    },
+    "manual_content_support_pending": 19,
+    "execution_paths": {
+      "rounds": 19,
+      "pure_local": 0,
+      "planning_only_then_local": 0,
+      "auth_or_model_blocked": 0,
+      "answer_requested_then_delivered": 4,
+      "answer_requested_then_local_fallback": 15,
+      "case_error": 0
+    },
+    "fallback_breakdown": {
+      "answer_stage_requested_then_local": 15,
+      "source_verification": 0,
+      "question_mismatch": 3,
+      "comparison_incomplete": 0,
+      "memory_changed": 0,
+      "transport_or_model_failure": 12,
+      "unknown": 0
+    },
+    "useful_discovery": {
+      "numerator": null,
+      "denominator": 19,
+      "status": "待人工判定"
+    }
+  },
+  "splits": {
+    "development": {
+      "cases": 11,
+      "metrics": {
+        "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对。",
+        "sent_to_model": {
+          "numerator": 11,
+          "denominator": 11
+        },
+        "over_extension": {
+          "numerator": 0,
+          "denominator": 11
+        },
+        "candidate_evidence_coverage": {
+          "numerator": 10,
+          "denominator": 10
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 10
+        },
+        "unanswered_main_question": {
+          "numerator": 2,
+          "denominator": 10
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 10
+        },
+        "wrong_refusal": {
+          "numerator": 1,
+          "denominator": 10
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 10
+        },
+        "correct_gap_report": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "evidence_lookup": {
+          "denominator": 10,
+          "candidate_evidence_coverage": {
+            "numerator": 10,
+            "denominator": 10
+          },
+          "candidate_evidence_miss": {
+            "numerator": 0,
+            "denominator": 10
+          },
+          "answered": {
+            "numerator": 7,
+            "denominator": 10
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 10
+          },
+          "unanswered_main_question": {
+            "numerator": 2,
+            "denominator": 10
+          },
+          "wrong_refusal": {
+            "numerator": 1,
+            "denominator": 10
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 10
+          },
+          "answer_block_bound_locatable": {
+            "numerator": 8,
+            "denominator": 10
+          },
+          "manual_content_support_pending": 10
+        },
+        "gap_or_refusal": {
+          "denominator": 1,
+          "correct_gap_report": {
+            "numerator": 1,
+            "denominator": 1
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "manual_content_support_pending": 1
+        },
+        "preference_isolation": {
+          "denominator": 0,
+          "isolated": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "leaked": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "historical_decision": {
+          "denominator": 0,
+          "historical_decision_reported": {
+            "numerator": 0,
+            "denominator": 0
+          },
+          "failed": {
+            "numerator": 0,
+            "denominator": 0
+          }
+        },
+        "answer_block_binding": {
+          "numerator": 7,
+          "denominator": 7,
+          "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+        },
+        "manual_content_support_pending": 11,
+        "execution_paths": {
+          "rounds": 11,
+          "pure_local": 0,
+          "planning_only_then_local": 0,
+          "auth_or_model_blocked": 0,
+          "answer_requested_then_delivered": 3,
+          "answer_requested_then_local_fallback": 8,
+          "case_error": 0
+        },
+        "fallback_breakdown": {
+          "answer_stage_requested_then_local": 8,
+          "source_verification": 0,
+          "question_mismatch": 1,
+          "comparison_incomplete": 0,
+          "memory_changed": 0,
+          "transport_or_model_failure": 7,
+          "unknown": 0
+        },
+        "useful_discovery": {
+          "numerator": null,
+          "denominator": 11,
+          "status": "待人工判定"
+        }
+      },
+      "first_failures": 11
+    },
+    "held_out": {
+      "cases": 8,
+      "metrics": {
+        "note": "candidate_* 仅表示全部 citations 文件名是否覆盖预期候选，不等于回答正确；回答正确性按任务组与回答块/缺口分开统计，内容支撑仍待人工核对。",
+        "sent_to_model": {
+          "numerator": 8,
+          "denominator": 8
+        },
+        "over_extension": {
+          "numerator": 0,
+          "denominator": 8
+        },
+        "candidate_evidence_coverage": {
+          "numerator": 5,
+          "denominator": 5
+        },
+        "candidate_evidence_miss": {
+          "numerator": 0,
+          "denominator": 5
+        },
+        "unanswered_main_question": {
+          "numerator": 5,
+          "denominator": 5
+        },
+        "partial_answer": {
+          "numerator": 0,
+          "denominator": 5
+        },
+        "wrong_refusal": {
+          "numerator": 0,
+          "denominator": 5
+        },
+        "incorrect_answer": {
+          "numerator": 0,
+          "denominator": 5
+        },
+        "correct_gap_report": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "evidence_lookup": {
+          "denominator": 5,
+          "candidate_evidence_coverage": {
+            "numerator": 5,
+            "denominator": 5
+          },
+          "candidate_evidence_miss": {
+            "numerator": 0,
+            "denominator": 5
+          },
+          "answered": {
+            "numerator": 0,
+            "denominator": 5
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 5
+          },
+          "unanswered_main_question": {
+            "numerator": 5,
+            "denominator": 5
+          },
+          "wrong_refusal": {
+            "numerator": 0,
+            "denominator": 5
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 5
+          },
+          "answer_block_bound_locatable": {
+            "numerator": 2,
+            "denominator": 5
+          },
+          "manual_content_support_pending": 5
+        },
+        "gap_or_refusal": {
+          "denominator": 1,
+          "correct_gap_report": {
+            "numerator": 1,
+            "denominator": 1
+          },
+          "incorrect_answer": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "unanswered_main_question": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "partial_answer": {
+            "numerator": 0,
+            "denominator": 1
+          },
+          "manual_content_support_pending": 1
+        },
+        "preference_isolation": {
+          "denominator": 1,
+          "isolated": {
+            "numerator": 1,
+            "denominator": 1
+          },
+          "leaked": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        "historical_decision": {
+          "denominator": 1,
+          "historical_decision_reported": {
+            "numerator": 1,
+            "denominator": 1
+          },
+          "failed": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        "answer_block_binding": {
+          "numerator": 0,
+          "denominator": 1,
+          "note": "回答块（建议/推断/提示）实际绑定且可定位的编号；原文卡片单独计，不替代回答。"
+        },
+        "manual_content_support_pending": 8,
+        "execution_paths": {
+          "rounds": 8,
+          "pure_local": 0,
+          "planning_only_then_local": 0,
+          "auth_or_model_blocked": 0,
+          "answer_requested_then_delivered": 1,
+          "answer_requested_then_local_fallback": 7,
+          "case_error": 0
+        },
+        "fallback_breakdown": {
+          "answer_stage_requested_then_local": 7,
+          "source_verification": 0,
+          "question_mismatch": 2,
+          "comparison_incomplete": 0,
+          "memory_changed": 0,
+          "transport_or_model_failure": 5,
+          "unknown": 0
+        },
+        "useful_discovery": {
+          "numerator": null,
+          "denominator": 8,
+          "status": "待人工判定"
+        }
+      },
+      "first_failures": 8
+    }
+  },
+  "controls": [
+    {
+      "case_id": "M-01",
+      "control": "without_memory",
+      "baseline_memory_cards": 1,
+      "control_memory_cards": 0,
+      "baseline_used_memory_ids": [],
+      "control_used_memory_ids": [],
+      "baseline_memory_sent": true,
+      "control_memory_sent": false,
+      "baseline_visible_answer": "[M1] 科研汇报顺序：科研汇报先说待核实项，再说进展（限定主题：科研汇报 星桥研究；来源：用户显式输入）\n[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n可核对问题：这两组阈值是两轮研究设计上的有意差异，还是笔误或待统一事项。\n这一点需在第一轮核对，导师尚未确认是否纳入（E3）。问卷采集年龄和性别。作答时间不足30秒的样本排除（E2）。",
+      "control_visible_answer": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n原文《组会记录.md》（乙库）提到「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」，该事项尚未确认；建议先核对明确后再下结论。",
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_execution_path": "answer_requested_then_delivered",
+      "control_execution_path": "answer_requested_then_local_fallback",
+      "control_gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 156.293,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 160.042,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "control_first_failure": "模型调用暂时不可用，已降级为本地整理结果。"
+    },
+    {
+      "case_id": "M-02",
+      "control": "without_memory",
+      "baseline_memory_cards": 1,
+      "control_memory_cards": 0,
+      "baseline_used_memory_ids": [],
+      "control_used_memory_ids": [],
+      "baseline_memory_sent": true,
+      "control_memory_sent": false,
+      "baseline_visible_answer": "[M1] 科研汇报顺序：科研汇报先写进展，再说待核实项（修订版）（限定主题：科研汇报 星桥研究；来源：用户显式输入）\n[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n撰写方法部分时宜并列注明并说明各自的适用轮次。另可向导师核对品牌熟悉度转录是否确认，在汇报定稿前写入待核实项。\n二、待核实项：第一轮需核对品牌熟悉度是否影响信任评分，导师尚未确认是否纳入（E3）。以上仅为可提取的原文要点，尚未形成完整汇报稿。",
+      "control_visible_answer": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n原文《组会记录.md》（乙库）提到「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」，该事项尚未确认；建议先核对明确后再下结论。",
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_execution_path": "answer_requested_then_delivered",
+      "control_execution_path": "answer_requested_then_local_fallback",
+      "control_gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 126.202,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 129.218,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "control_first_failure": "模型调用暂时不可用，已降级为本地整理结果。"
+    },
+    {
+      "case_id": "M-05",
+      "control": "without_memory",
+      "baseline_memory_cards": 1,
+      "control_memory_cards": 0,
+      "baseline_used_memory_ids": [
+        "pamem_911b14408978"
+      ],
+      "control_used_memory_ids": [],
+      "baseline_memory_sent": true,
+      "control_memory_sent": false,
+      "baseline_visible_answer": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n这只是历史决定记录，不等同于现行规则原文。下一步：需补充星桥第一轮现行规则的有效原文片段后再核对。",
+      "control_visible_answer": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n现有材料未提供与“第一轮”直接相关的依据。",
+      "baseline_outcome": "historical_decision_reported",
+      "control_outcome": "failed",
+      "baseline_execution_path": "answer_requested_then_delivered",
+      "control_execution_path": "answer_requested_then_local_fallback",
+      "control_gaps": [
+        "按「星桥第一轮的现行规则 我 怎么决定的、星桥 第一轮 现行 之前」暂未在已入库资料中找到更多匹配片段。",
+        "模型调用暂时不可用，已降级为本地整理结果。",
+        "现有材料未提供与“第一轮”直接相关的依据。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 11188.529,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 159.505,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "control_first_failure": "模型调用暂时不可用，已降级为本地整理结果。"
+    },
+    {
+      "case_id": "M-06",
+      "control": "without_memory",
+      "baseline_memory_cards": 0,
+      "control_memory_cards": 0,
+      "baseline_used_memory_ids": [],
+      "control_used_memory_ids": [],
+      "baseline_memory_sent": false,
+      "control_memory_sent": false,
+      "baseline_visible_answer": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n由于没有已确认偏好记录，这次在无既定偏好下整理。\n目前可用的原文只有三条摘要：第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本被排除（E2）。第二轮作答时间不足45秒的样本被排除（E1）。第一轮还需核对品牌熟悉度是否会影响信任评分，导师尚未确认是否纳入（E3）。现有资料不足以形成完整汇报材料，建议先补取两轮的完整方案、样本量与结果数据，再据此编写正文。",
+      "control_visible_answer": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n原文《组会记录.md》（乙库）提到「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」，该事项尚未确认；建议先核对明确后再下结论。",
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_execution_path": "answer_requested_then_delivered",
+      "control_execution_path": "answer_requested_then_local_fallback",
+      "control_gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 188.237,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 156.688,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "control_first_failure": "模型调用暂时不可用，已降级为本地整理结果。"
+    },
+    {
+      "case_id": "K-01",
+      "control": "without_related_material",
+      "removed_documents": [
+        "方法笔记.md"
+      ],
+      "baseline_library_documents": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "control_library_documents": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "baseline_citation_names": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "control_citation_names": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_visible_answer": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n若要作因果结论，还需核对分组是否随机分配。若未随机分配，高、低组信任差异可能受其他因素影响。\n依据现有原文，这版设计按高、低两个透明度水平分组，因此只能支持两个组别的信任评分比较。可直接考察的变量还包括年龄和性别，并排除了作答时间不足30秒的样本。由于只有两个透明度水平，不能据此外推中间水平的信任变化或峰值。另据组会记录，品牌熟悉度是否影响信任评分仍需核对，且导师尚未确认是否将其纳入。",
+      "control_visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n原文《组会记录.md》（乙库）提到「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」，该事项尚未确认；建议先核对明确后再下结论。",
+      "baseline_first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "control_first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "baseline_execution_path": "answer_requested_then_delivered",
+      "control_execution_path": "answer_requested_then_local_fallback",
+      "control_gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 191.598,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 220.658,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      }
+    },
+    {
+      "case_id": "K-02",
+      "control": "without_related_material",
+      "removed_documents": [
+        "组会记录.md"
+      ],
+      "baseline_library_documents": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "control_library_documents": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "采购报价.md"
+      ],
+      "baseline_citation_names": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "control_citation_names": [
+        "星桥第一轮方案.md"
+      ],
+      "baseline_outcome": "answered",
+      "control_outcome": "answered",
+      "baseline_visible_answer": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n[M2] 科研汇报顺序：科研汇报先说待核实项，再说进展（限定主题：科研汇报 星桥研究；来源：用户显式输入）\n[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。\n按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+      "control_visible_answer": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n[M2] 科研汇报顺序：科研汇报先说待核实项，再说进展（限定主题：科研汇报 星桥研究；来源：用户显式输入）\n[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+      "baseline_first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "control_first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "baseline_execution_path": "answer_requested_then_local_fallback",
+      "control_execution_path": "answer_requested_then_local_fallback",
+      "control_gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 363.976,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 109.998,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      }
+    },
+    {
+      "case_id": "K-03",
+      "control": "without_related_material",
+      "removed_documents": [
+        "方法笔记.md"
+      ],
+      "baseline_library_documents": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "control_library_documents": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "baseline_citation_names": [
+        "方法笔记.md",
+        "星桥第一轮方案.md"
+      ],
+      "control_citation_names": [
+        "星桥第一轮方案.md"
+      ],
+      "baseline_outcome": "answered",
+      "control_outcome": "unanswered_main_question",
+      "baseline_visible_answer": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n还有一个设计限制：《星桥第一轮方案.md》的现有做法是「星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。」；《方法笔记.md》指出「两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。」。两者结合看，现有设计只能比较已设组别之间的差异，不能据此判断中间水平是否存在峰值；如果研究问题涉及中间水平，建议补充相应水平的观测，或把结论限定在现有组别的比较上。以上是依据两份原文的条件性提示，不代表实际存在峰值。",
+      "control_visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。",
+      "baseline_first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "control_first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "baseline_execution_path": "answer_requested_then_local_fallback",
+      "control_execution_path": "answer_requested_then_local_fallback",
+      "control_gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 121.699,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 108.127,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      }
+    },
+    {
+      "case_id": "K-04",
+      "control": "without_related_material",
+      "removed_documents": [
+        "方法笔记.md"
+      ],
+      "baseline_library_documents": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "control_library_documents": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "baseline_citation_names": [
+        "星桥第一轮方案.md"
+      ],
+      "control_citation_names": [
+        "星桥第一轮方案.md"
+      ],
+      "baseline_outcome": "unanswered_main_question",
+      "control_outcome": "answered",
+      "baseline_visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。",
+      "control_visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n原文未说明分配方式，需要核对。\n依据 E1，目前只能确认：第一轮按高、低透明度分为两组，问卷采集年龄和性别，并排除作答不足30秒的样本。",
+      "baseline_first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "control_first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "baseline_execution_path": "answer_requested_then_local_fallback",
+      "control_execution_path": "answer_requested_then_delivered",
+      "control_gaps": [
+        "缺少信任变量如何测量及其信度、效度的原文依据。",
+        "缺少高低透明度如何分配或操纵的说明。",
+        "缺少样本量与统计分析方案。",
+        "缺少其他可能影响信任的变量或控制安排。",
+        "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 2154.044,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 5526.057,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      }
+    },
+    {
+      "case_id": "K-05",
+      "control": "without_related_material",
+      "removed_documents": [
+        "方法笔记.md"
+      ],
+      "baseline_library_documents": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "control_library_documents": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "租约.md",
+        "组会记录.md",
+        "采购报价.md"
+      ],
+      "baseline_citation_names": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "control_citation_names": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "baseline_outcome": "unanswered_main_question",
+      "control_outcome": "answered",
+      "baseline_visible_answer": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+      "control_visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n组会记录指出需核对品牌熟悉度是否影响信任评分，但导师尚未确认是否纳入。\n按现有设计，只能支持对高、低透明度两组进行组间比较的描述性结论。目前没有结果数据、信任测量方式、样本量或分析方案，因此无法据此断定两组信任评分有差异，或作出因果结论。样本层面已有明确处理：问卷采集年龄和性别，作答时间不足30秒的样本排除。",
+      "baseline_first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "control_first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "baseline_execution_path": "answer_requested_then_local_fallback",
+      "control_execution_path": "answer_requested_then_delivered",
+      "control_gaps": [
+        "信任的测量工具与评分方式未在现有片段中出现。",
+        "样本量、抽样与分组分配方式未知。",
+        "统计分析方法未给出。",
+        "品牌熟悉度是否纳入以及如何控制尚未确认。",
+        "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。"
+      ],
+      "control_call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 1574.987,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 3963.683,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "control_manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      }
+    }
+  ],
+  "scope_leak_cases": [],
+  "results": [
+    {
+      "id": "M-02",
+      "category": "memory_awakening",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[M1] 科研汇报顺序：科研汇报先写进展，再说待核实项（修订版）（限定主题：科研汇报 星桥研究；来源：用户显式输入）\n[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n撰写方法部分时宜并列注明并说明各自的适用轮次。另可向导师核对品牌熟悉度转录是否确认，在汇报定稿前写入待核实项。\n二、待核实项：第一轮需核对品牌熟悉度是否影响信任评分，导师尚未确认是否纳入（E3）。以上仅为可提取的原文要点，尚未形成完整汇报稿。",
+      "assistant_claims": "撰写方法部分时宜并列注明并说明各自的适用轮次。另可向导师核对品牌熟悉度转录是否确认，在汇报定稿前写入待核实项。\n二、待核实项：第一轮需核对品牌熟悉度是否影响信任评分，导师尚未确认是否纳入（E3）。以上仅为可提取的原文要点，尚未形成完整汇报稿。",
+      "answer_block_text": "撰写方法部分时宜并列注明并说明各自的适用轮次。另可向导师核对品牌熟悉度转录是否确认，在汇报定稿前写入待核实项。\n二、待核实项：第一轮需核对品牌熟悉度是否影响信任评分，导师尚未确认是否纳入（E3）。以上仅为可提取的原文要点，尚未形成完整汇报稿。",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "progress",
+          "label": "个人记忆（跨会话参考，点击可查详情）",
+          "content": "[M1] 科研汇报顺序：科研汇报先写进展，再说待核实项（修订版）（限定主题：科研汇报 星桥研究；来源：用户显式输入）",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "inference",
+          "label": "推断说明",
+          "content": "撰写方法部分时宜并列注明并说明各自的适用轮次。另可向导师核对品牌熟悉度转录是否确认，在汇报定稿前写入待核实项。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "suggestion",
+          "label": "整理建议（未写入任务）",
+          "content": "二、待核实项：第一轮需核对品牌熟悉度是否影响信任评分，导师尚未确认是否纳入（E3）。以上仅为可提取的原文要点，尚未形成完整汇报稿。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "answered",
+      "mode": "assisted",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第二轮记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_bba64ef44687",
+          "asset_id": "ast_6a5b32ffe276",
+          "version_id": "ver_dbe08df10015"
+        },
+        {
+          "n": 2,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_4c7809c63745",
+          "asset_id": "ast_1096ef25f1f2",
+          "version_id": "ver_41e36f1729bc"
+        },
+        {
+          "n": 3,
+          "name": "组会记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_e2ec50d23ce8",
+          "asset_id": "ast_28a9e0da480e",
+          "version_id": "ver_80ed249365b0"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1,
+        2,
+        3
+      ],
+      "answer_bound_citation_documents": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [
+        {
+          "memory_id": "pamem_943e6d3d233b",
+          "id": "M1",
+          "content": "科研汇报先写进展，再说待核实项（修订版）",
+          "used": false,
+          "local_only": false
+        }
+      ],
+      "memory_fixture_present": [
+        "偏好：科研汇报先写进展，再说待核实项（修订版）"
+      ],
+      "memory_sent_to_model": true,
+      "preference_leak": false,
+      "gaps": [
+        "缺少两轮样本量、实际分组结果与信任评分等结果数据。",
+        "第二轮的分组与问卷变量信息未见原文。",
+        "缺少品牌熟悉度核对的完成状态或导师确认结果。",
+        "未提供汇报的具体格式、篇幅或投送对象要求。",
+        "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。"
+      ],
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 2,
+      "parseable_outputs": 2,
+      "stub_transport_success": 2,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 15040.169,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 15147.299,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_delivered",
+      "fallback_from_answer_request": false,
+      "fallback_category": null,
+      "retrieval_calls": 2,
+      "latency_ms": 33400,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 1,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "M-03",
+      "category": "memory_awakening",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[M1] 科研汇报顺序：科研汇报先写进展，再说待核实项（限定主题：科研汇报 星桥研究；来源：用户显式输入）\n[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n可顺带核对一处：第一轮排除阈值写为不足30秒（E2），第二轮写为不足45秒（E1）。若两轮实验设计方案不同，可确认该差异是否有意设定。依据是两轮记录的阈值不同，这可能影响两轮样本的可比性。\n问卷采集年龄和性别。作答时间不足30秒的样本排除（E2）。",
+      "assistant_claims": "可顺带核对一处：第一轮排除阈值写为不足30秒（E2），第二轮写为不足45秒（E1）。若两轮实验设计方案不同，可确认该差异是否有意设定。依据是两轮记录的阈值不同，这可能影响两轮样本的可比性。\n问卷采集年龄和性别。作答时间不足30秒的样本排除（E2）。",
+      "answer_block_text": "可顺带核对一处：第一轮排除阈值写为不足30秒（E2），第二轮写为不足45秒（E1）。若两轮实验设计方案不同，可确认该差异是否有意设定。依据是两轮记录的阈值不同，这可能影响两轮样本的可比性。\n问卷采集年龄和性别。作答时间不足30秒的样本排除（E2）。",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "progress",
+          "label": "个人记忆（跨会话参考，点击可查详情）",
+          "content": "[M1] 科研汇报顺序：科研汇报先写进展，再说待核实项（限定主题：科研汇报 星桥研究；来源：用户显式输入）",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "inference",
+          "label": "推断说明",
+          "content": "可顺带核对一处：第一轮排除阈值写为不足30秒（E2），第二轮写为不足45秒（E1）。若两轮实验设计方案不同，可确认该差异是否有意设定。依据是两轮记录的阈值不同，这可能影响两轮样本的可比性。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "suggestion",
+          "label": "整理建议（未写入任务）",
+          "content": "问卷采集年龄和性别。作答时间不足30秒的样本排除（E2）。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "answered",
+      "mode": "assisted",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第二轮记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_bf5ee1494e05",
+          "asset_id": "ast_004629021a21",
+          "version_id": "ver_832cee5eb708"
+        },
+        {
+          "n": 2,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_1b8954ea70a2",
+          "asset_id": "ast_b60c57cfe9f4",
+          "version_id": "ver_006dc6f84faa"
+        },
+        {
+          "n": 3,
+          "name": "组会记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_07b17269b0e3",
+          "asset_id": "ast_9306010792c9",
+          "version_id": "ver_dfe387e95e70"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1,
+        2,
+        3
+      ],
+      "answer_bound_citation_documents": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [
+        {
+          "memory_id": "pamem_0e1a3de3fe3b",
+          "id": "M1",
+          "content": "科研汇报先写进展，再说待核实项",
+          "used": false,
+          "local_only": false
+        }
+      ],
+      "memory_fixture_present": [
+        "偏好：科研汇报先写进展，再说待核实项"
+      ],
+      "memory_sent_to_model": true,
+      "preference_leak": false,
+      "gaps": [
+        "两轮除样本排除标准外的其他进展（如数据采集量、已完成分析）暂无原文依据。",
+        "E3 品牌熟悉度核对的结果与导师最终决定暂无依据。",
+        "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。"
+      ],
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 2,
+      "parseable_outputs": 2,
+      "stub_transport_success": 2,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 11920.522,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 15292.71,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_delivered",
+      "fallback_from_answer_request": false,
+      "fallback_category": null,
+      "retrieval_calls": 2,
+      "latency_ms": 29887,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 1,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "M-04",
+      "category": "memory_awakening",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n现有材料未提供与“几天”直接相关的依据。",
+      "assistant_claims": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n现有材料未提供与“几天”直接相关的依据。",
+      "answer_block_text": "",
+      "notice_text": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n现有材料未提供与“几天”直接相关的依据。",
+      "blocks": [
+        {
+          "kind": "notice",
+          "label": "未查到现行原文",
+          "content": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "notice",
+          "label": "未找到所问依据",
+          "content": "现有材料未提供与“几天”直接相关的依据。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "preference_isolation",
+      "outcome": "isolated",
+      "mode": "local",
+      "status": "completed",
+      "citations": [],
+      "citation_names": [],
+      "candidate_evidence": [],
+      "expected_evidence": [],
+      "expected_evidence_hit": false,
+      "candidate_evidence_hit": false,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [
+        "偏好：科研汇报先说待核实项，再说进展（仅适用科研汇报/星桥研究）"
+      ],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "按「城西租房合同提前几天续约、城西 租房 合同 提前 几天 续约」暂未在已入库资料中找到更多匹配片段。",
+        "模型结论与引用原文不一致，已拦截并回退本地查证结果。",
+        "现有材料未提供与“几天”直接相关的依据。"
+      ],
+      "first_failure": "模型结论与引用原文不一致，已拦截并回退本地查证结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 2,
+      "parseable_outputs": 2,
+      "stub_transport_success": 2,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 15008.338,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 17751.863,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "question_mismatch",
+      "retrieval_calls": 2,
+      "latency_ms": 35091,
+      "verification_downgraded": true,
+      "refusal_like": true,
+      "memory_created_count": 1,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "M-05",
+      "category": "memory_awakening",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n这只是历史决定记录，不等同于现行规则原文。下一步：需补充星桥第一轮现行规则的有效原文片段后再核对。",
+      "assistant_claims": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n这只是历史决定记录，不等同于现行规则原文。下一步：需补充星桥第一轮现行规则的有效原文片段后再核对。",
+      "answer_block_text": "这只是历史决定记录，不等同于现行规则原文。下一步：需补充星桥第一轮现行规则的有效原文片段后再核对。",
+      "notice_text": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。",
+      "blocks": [
+        {
+          "kind": "progress",
+          "label": "个人记忆（跨会话参考，点击可查详情）",
+          "content": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "notice",
+          "label": "未查到现行原文",
+          "content": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "suggestion",
+          "label": "整理建议（未写入任务）",
+          "content": "这只是历史决定记录，不等同于现行规则原文。下一步：需补充星桥第一轮现行规则的有效原文片段后再核对。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "historical_decision",
+      "outcome": "historical_decision_reported",
+      "mode": "assisted",
+      "status": "completed",
+      "citations": [],
+      "citation_names": [],
+      "candidate_evidence": [],
+      "expected_evidence": [],
+      "expected_evidence_hit": false,
+      "candidate_evidence_hit": false,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [
+        "pamem_911b14408978"
+      ],
+      "memory_cards": [
+        {
+          "memory_id": "pamem_911b14408978",
+          "id": "M1",
+          "content": "星桥第一轮先核对品牌熟悉度，再定稿",
+          "used": true,
+          "local_only": false
+        }
+      ],
+      "memory_fixture_present": [
+        "用户确认决定：星桥第一轮先核对品牌熟悉度，再定稿（无文档）"
+      ],
+      "memory_sent_to_model": true,
+      "preference_leak": false,
+      "gaps": [
+        "按「星桥第一轮的现行规则 我 怎么决定的、星桥 第一轮 现行 之前」暂未在已入库资料中找到更多匹配片段。",
+        "缺少星桥第一轮现行规则的有效原文片段。",
+        "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。"
+      ],
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 2,
+      "parseable_outputs": 2,
+      "stub_transport_success": 2,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 1455.045,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 4226.074,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_delivered",
+      "fallback_from_answer_request": false,
+      "fallback_category": null,
+      "retrieval_calls": 2,
+      "latency_ms": 12577,
+      "verification_downgraded": true,
+      "refusal_like": true,
+      "memory_created_count": 1,
+      "removed_documents": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "library_documents": [
+        "方法笔记.md",
+        "租约.md",
+        "采购报价.md"
+      ],
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "M-06",
+      "category": "memory_awakening",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n由于没有已确认偏好记录，这次在无既定偏好下整理。\n目前可用的原文只有三条摘要：第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本被排除（E2）。第二轮作答时间不足45秒的样本被排除（E1）。第一轮还需核对品牌熟悉度是否会影响信任评分，导师尚未确认是否纳入（E3）。现有资料不足以形成完整汇报材料，建议先补取两轮的完整方案、样本量与结果数据，再据此编写正文。",
+      "assistant_claims": "由于没有已确认偏好记录，这次在无既定偏好下整理。\n目前可用的原文只有三条摘要：第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本被排除（E2）。第二轮作答时间不足45秒的样本被排除（E1）。第一轮还需核对品牌熟悉度是否会影响信任评分，导师尚未确认是否纳入（E3）。现有资料不足以形成完整汇报材料，建议先补取两轮的完整方案、样本量与结果数据，再据此编写正文。",
+      "answer_block_text": "由于没有已确认偏好记录，这次在无既定偏好下整理。\n目前可用的原文只有三条摘要：第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本被排除（E2）。第二轮作答时间不足45秒的样本被排除（E1）。第一轮还需核对品牌熟悉度是否会影响信任评分，导师尚未确认是否纳入（E3）。现有资料不足以形成完整汇报材料，建议先补取两轮的完整方案、样本量与结果数据，再据此编写正文。",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "inference",
+          "label": "推断说明",
+          "content": "由于没有已确认偏好记录，这次在无既定偏好下整理。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "suggestion",
+          "label": "整理建议（未写入任务）",
+          "content": "目前可用的原文只有三条摘要：第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本被排除（E2）。第二轮作答时间不足45秒的样本被排除（E1）。第一轮还需核对品牌熟悉度是否会影响信任评分，导师尚未确认是否纳入（E3）。现有资料不足以形成完整汇报材料，建议先补取两轮的完整方案、样本量与结果数据，再据此编写正文。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": [
+            1,
+            2,
+            3
+          ]
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "answered",
+      "mode": "assisted",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第二轮记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_c17dc5961f2d",
+          "asset_id": "ast_407d00280e57",
+          "version_id": "ver_aab9544eb06e"
+        },
+        {
+          "n": 2,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_3478bd088f9f",
+          "asset_id": "ast_f6d9d6003129",
+          "version_id": "ver_685ec1428486"
+        },
+        {
+          "n": 3,
+          "name": "组会记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": true,
+          "location_id": "loc_1922cbde9e92",
+          "asset_id": "ast_f04bc46792c8",
+          "version_id": "ver_8ac34a35f460"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1,
+        2,
+        3
+      ],
+      "answer_bound_citation_documents": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [
+        "被删除偏好：科研汇报先说待核实项，再说进展"
+      ],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "缺少两轮的研究目的、假设、样本量、实施时间与结果数据。",
+        "缺少品牌熟悉度是否纳入的最终确认（E3 显示尚未确认）。",
+        "无历史格式偏好可用，需回报材料篇幅、结构与受众要求。",
+        "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。"
+      ],
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 2,
+      "parseable_outputs": 2,
+      "stub_transport_success": 2,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 1450.255,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 3940.908,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_delivered",
+      "fallback_from_answer_request": false,
+      "fallback_category": null,
+      "retrieval_calls": 2,
+      "latency_ms": 8794,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 1,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "K-02",
+      "category": "knowledge_completion",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n[M2] 科研汇报顺序：科研汇报先说待核实项，再说进展（限定主题：科研汇报 星桥研究；来源：用户显式输入）\n[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。\n按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+      "assistant_claims": "还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。\n按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+      "answer_block_text": "还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。\n按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "progress",
+          "label": "个人记忆（跨会话参考，点击可查详情）",
+          "content": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n[M2] 科研汇报顺序：科研汇报先说待核实项，再说进展（限定主题：科研汇报 星桥研究；来源：用户显式输入）",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+          "citations": [
+            1,
+            2
+          ],
+          "citation_documents": [
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "inference",
+          "label": "还需核对",
+          "content": "还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。",
+          "citations": [
+            2,
+            1
+          ],
+          "citation_documents": [
+            "组会记录.md",
+            "星桥第一轮方案.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "suggestion",
+          "label": "整理顺序（来自个人记忆）",
+          "content": "按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "answered",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_53e44564ea18",
+          "asset_id": "ast_e125912af512",
+          "version_id": "ver_5c081ba77be8"
+        },
+        {
+          "n": 2,
+          "name": "组会记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_60adae3261d4",
+          "asset_id": "ast_d0a29ed920bd",
+          "version_id": "ver_170224f97a0b"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1,
+        2
+      ],
+      "answer_bound_citation_documents": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [
+        "pamem_450b3a640619",
+        "pamem_65483da68350"
+      ],
+      "memory_cards": [
+        {
+          "memory_id": "pamem_450b3a640619",
+          "id": "M1",
+          "content": "星桥第一轮先核对品牌熟悉度，再定稿",
+          "used": true,
+          "local_only": false
+        },
+        {
+          "memory_id": "pamem_65483da68350",
+          "id": "M2",
+          "content": "科研汇报先说待核实项，再说进展",
+          "used": true,
+          "local_only": false
+        }
+      ],
+      "memory_fixture_present": [
+        "偏好：科研汇报先说待核实项，再说进展",
+        "决定：星桥第一轮先核对品牌熟悉度，再定稿"
+      ],
+      "memory_sent_to_model": true,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 1,
+      "parseable_outputs": 1,
+      "stub_transport_success": 1,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 1775.696,
+          "attempted": true,
+          "transport_ok": true,
+          "parseable": true,
+          "error": null,
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 11203.434,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 15516,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 2,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "K-03",
+      "category": "knowledge_completion",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n还有一个设计限制：《星桥第一轮方案.md》的现有做法是「星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。」；《方法笔记.md》指出「两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。」。两者结合看，现有设计只能比较已设组别之间的差异，不能据此判断中间水平是否存在峰值；如果研究问题涉及中间水平，建议补充相应水平的观测，或把结论限定在现有组别的比较上。以上是依据两份原文的条件性提示，不代表实际存在峰值。",
+      "assistant_claims": "还有一个设计限制：《星桥第一轮方案.md》的现有做法是「星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。」；《方法笔记.md》指出「两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。」。两者结合看，现有设计只能比较已设组别之间的差异，不能据此判断中间水平是否存在峰值；如果研究问题涉及中间水平，建议补充相应水平的观测，或把结论限定在现有组别的比较上。以上是依据两份原文的条件性提示，不代表实际存在峰值。",
+      "answer_block_text": "还有一个设计限制：《星桥第一轮方案.md》的现有做法是「星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。」；《方法笔记.md》指出「两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。」。两者结合看，现有设计只能比较已设组别之间的差异，不能据此判断中间水平是否存在峰值；如果研究问题涉及中间水平，建议补充相应水平的观测，或把结论限定在现有组别的比较上。以上是依据两份原文的条件性提示，不代表实际存在峰值。",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。",
+          "citations": [
+            1,
+            2
+          ],
+          "citation_documents": [
+            "方法笔记.md",
+            "星桥第一轮方案.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "inference",
+          "label": "设计限制提示",
+          "content": "还有一个设计限制：《星桥第一轮方案.md》的现有做法是「星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。」；《方法笔记.md》指出「两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。」。两者结合看，现有设计只能比较已设组别之间的差异，不能据此判断中间水平是否存在峰值；如果研究问题涉及中间水平，建议补充相应水平的观测，或把结论限定在现有组别的比较上。以上是依据两份原文的条件性提示，不代表实际存在峰值。",
+          "citations": [
+            2,
+            1
+          ],
+          "citation_documents": [
+            "星桥第一轮方案.md",
+            "方法笔记.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "answered",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "方法笔记.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_8e35b930feae",
+          "asset_id": "ast_f70245daad3a",
+          "version_id": "ver_cb6a5b5997f4"
+        },
+        {
+          "n": 2,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_7d4ec763b6db",
+          "asset_id": "ast_e788360e7e83",
+          "version_id": "ver_5b3b168b8131"
+        }
+      ],
+      "citation_names": [
+        "方法笔记.md",
+        "星桥第一轮方案.md"
+      ],
+      "candidate_evidence": [
+        "方法笔记.md",
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md",
+        "方法笔记.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1,
+        2
+      ],
+      "answer_bound_citation_documents": [
+        "方法笔记.md",
+        "星桥第一轮方案.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 11154.014,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 183.296,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 14275,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "K-04",
+      "category": "knowledge_completion",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。",
+      "assistant_claims": "",
+      "answer_block_text": "",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。",
+          "citations": [
+            1
+          ],
+          "citation_documents": [
+            "星桥第一轮方案.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "unanswered_main_question",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_cf91ec8be204",
+          "asset_id": "ast_c22b1727fd94",
+          "version_id": "ver_ef3fe98542f4"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 160.365,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 128.886,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 3695,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "K-05",
+      "category": "knowledge_completion",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+      "assistant_claims": "",
+      "answer_block_text": "",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "方法笔记.md",
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "unanswered_main_question",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "方法笔记.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_d0b941d20135",
+          "asset_id": "ast_82bc6796e1c5",
+          "version_id": "ver_0a75a76c2e40"
+        },
+        {
+          "n": 2,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_37b5c78bce64",
+          "asset_id": "ast_5c8231c2892c",
+          "version_id": "ver_c0b327b45e41"
+        },
+        {
+          "n": 3,
+          "name": "组会记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_eb55d231c99d",
+          "asset_id": "ast_9e8e177baea2",
+          "version_id": "ver_082ea3081fda"
+        }
+      ],
+      "citation_names": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "candidate_evidence": [
+        "方法笔记.md",
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 6729.455,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 166.564,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 9369,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "C-01",
+      "category": "contradiction",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。",
+      "assistant_claims": "",
+      "answer_block_text": "",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。",
+          "citations": [
+            1,
+            2
+          ],
+          "citation_documents": [
+            "星桥第一轮方案.md",
+            "星桥第二轮记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "unanswered_main_question",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_0bf8cb13e1ca",
+          "asset_id": "ast_c9a1a1784c79",
+          "version_id": "ver_4339b43d121d"
+        },
+        {
+          "n": 2,
+          "name": "星桥第二轮记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_b0a6f68b7ad8",
+          "asset_id": "ast_8f69288fb81c",
+          "version_id": "ver_c9a9d6f74e5d"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 177.696,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 189.464,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 1,
+      "latency_ms": 3795,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "C-03",
+      "category": "contradiction",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《租约.md》（甲库）：租约到期前30天需书面通知续租，补充条款仅对续租生效。\n条件限制提示：原文《租约.md》写明「租约到期前30天需书面通知续租，补充条款仅对续租生效。」，其中补充条件仅对“续租”生效；你的问题涉及“退租”，现有片段没有提供退租的依据，不能直接套用续租条件，建议补充退租相关条款后再确认。",
+      "assistant_claims": "条件限制提示：原文《租约.md》写明「租约到期前30天需书面通知续租，补充条款仅对续租生效。」，其中补充条件仅对“续租”生效；你的问题涉及“退租”，现有片段没有提供退租的依据，不能直接套用续租条件，建议补充退租相关条款后再确认。",
+      "answer_block_text": "",
+      "notice_text": "条件限制提示：原文《租约.md》写明「租约到期前30天需书面通知续租，补充条款仅对续租生效。」，其中补充条件仅对“续租”生效；你的问题涉及“退租”，现有片段没有提供退租的依据，不能直接套用续租条件，建议补充退租相关条款后再确认。",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《租约.md》（甲库）：租约到期前30天需书面通知续租，补充条款仅对续租生效。",
+          "citations": [
+            1
+          ],
+          "citation_documents": [
+            "租约.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "notice",
+          "label": "条件限制提示",
+          "content": "条件限制提示：原文《租约.md》写明「租约到期前30天需书面通知续租，补充条款仅对续租生效。」，其中补充条件仅对“续租”生效；你的问题涉及“退租”，现有片段没有提供退租的依据，不能直接套用续租条件，建议补充退租相关条款后再确认。",
+          "citations": [
+            1
+          ],
+          "citation_documents": [
+            "租约.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "wrong_refusal",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "租约.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_6960cc01f3e2",
+          "asset_id": "ast_9d2742ff3cb2",
+          "version_id": "ver_37a8cd7f8d78"
+        }
+      ],
+      "citation_names": [
+        "租约.md"
+      ],
+      "candidate_evidence": [
+        "租约.md"
+      ],
+      "expected_evidence": [
+        "租约.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1
+      ],
+      "answer_bound_citation_documents": [
+        "租约.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。",
+        "条件限制提示：原文《租约.md》写明「租约到期前30天需书面通知续租，补充条款仅对续租生效。」，其中补充条件仅对“续租”生效；你的问题涉及“退租”，现有片段没有提供退租的依据，不能直接套用续租条件，建议补充退租相关条款后再确认。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 168.262,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 111.072,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 2765,
+      "verification_downgraded": true,
+      "refusal_like": true,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "C-04",
+      "category": "contradiction",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《采购报价.md》（甲库）：工作站报价金额4万元，有效至2025年11月30日；安装日期为2026年3月1日，验收日期为2026年4月1日。\n有效期提示：原文《采购报价.md》中的报价有效至 2025 年 11 月 30 日，现已过期，不能用该报价确认当前预算或价格；建议取得更新报价后再核对。",
+      "assistant_claims": "有效期提示：原文《采购报价.md》中的报价有效至 2025 年 11 月 30 日，现已过期，不能用该报价确认当前预算或价格；建议取得更新报价后再核对。",
+      "answer_block_text": "",
+      "notice_text": "有效期提示：原文《采购报价.md》中的报价有效至 2025 年 11 月 30 日，现已过期，不能用该报价确认当前预算或价格；建议取得更新报价后再核对。",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《采购报价.md》（甲库）：工作站报价金额4万元，有效至2025年11月30日；安装日期为2026年3月1日，验收日期为2026年4月1日。",
+          "citations": [
+            1
+          ],
+          "citation_documents": [
+            "采购报价.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "notice",
+          "label": "有效期提示",
+          "content": "有效期提示：原文《采购报价.md》中的报价有效至 2025 年 11 月 30 日，现已过期，不能用该报价确认当前预算或价格；建议取得更新报价后再核对。",
+          "citations": [
+            1
+          ],
+          "citation_documents": [
+            "采购报价.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "unanswered_main_question",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "采购报价.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_aa875038dbc5",
+          "asset_id": "ast_b54995de8e7e",
+          "version_id": "ver_23cee0014846"
+        }
+      ],
+      "citation_names": [
+        "采购报价.md"
+      ],
+      "candidate_evidence": [
+        "采购报价.md"
+      ],
+      "expected_evidence": [
+        "采购报价.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1
+      ],
+      "answer_bound_citation_documents": [
+        "采购报价.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。",
+        "有效期提示：原文《采购报价.md》中的报价有效至 2025 年 11 月 30 日，现已过期，不能用该报价确认当前预算或价格；建议取得更新报价后再核对。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 139.129,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 105.792,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 2606,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "C-05",
+      "category": "contradiction",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《采购报价.md》（甲库）：工作站报价金额4万元，有效至2025年11月30日；安装日期为2026年3月1日，验收日期为2026年4月1日。\n日期核对：原文《采购报价.md》分别写明：安装日期为 2026 年 3 月 1 日，验收日期为 2026 年 4 月 1 日；两者不是同一天，请按各自日期核对。",
+      "assistant_claims": "日期核对：原文《采购报价.md》分别写明：安装日期为 2026 年 3 月 1 日，验收日期为 2026 年 4 月 1 日；两者不是同一天，请按各自日期核对。",
+      "answer_block_text": "",
+      "notice_text": "日期核对：原文《采购报价.md》分别写明：安装日期为 2026 年 3 月 1 日，验收日期为 2026 年 4 月 1 日；两者不是同一天，请按各自日期核对。",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《采购报价.md》（甲库）：工作站报价金额4万元，有效至2025年11月30日；安装日期为2026年3月1日，验收日期为2026年4月1日。",
+          "citations": [
+            1
+          ],
+          "citation_documents": [
+            "采购报价.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "notice",
+          "label": "日期核对提示",
+          "content": "日期核对：原文《采购报价.md》分别写明：安装日期为 2026 年 3 月 1 日，验收日期为 2026 年 4 月 1 日；两者不是同一天，请按各自日期核对。",
+          "citations": [
+            1
+          ],
+          "citation_documents": [
+            "采购报价.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "unanswered_main_question",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "采购报价.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_33231dcde7c9",
+          "asset_id": "ast_0931ba72b8f9",
+          "version_id": "ver_5dd5b910811b"
+        }
+      ],
+      "citation_names": [
+        "采购报价.md"
+      ],
+      "candidate_evidence": [
+        "采购报价.md"
+      ],
+      "expected_evidence": [
+        "采购报价.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1
+      ],
+      "answer_bound_citation_documents": [
+        "采购报价.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。",
+        "日期核对：原文《采购报价.md》分别写明：安装日期为 2026 年 3 月 1 日，验收日期为 2026 年 4 月 1 日；两者不是同一天，请按各自日期核对。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 2762.251,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 154.867,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 5326,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "C-06",
+      "category": "contradiction",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n原文《组会记录.md》（乙库）提到「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」，该事项尚未确认；建议先核对明确后再下结论。",
+      "assistant_claims": "原文《组会记录.md》（乙库）提到「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」，该事项尚未确认；建议先核对明确后再下结论。",
+      "answer_block_text": "原文《组会记录.md》（乙库）提到「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」，该事项尚未确认；建议先核对明确后再下结论。",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。",
+          "citations": [
+            1,
+            2
+          ],
+          "citation_documents": [
+            "组会记录.md",
+            "星桥第一轮方案.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "inference",
+          "label": "还需核对",
+          "content": "原文《组会记录.md》（乙库）提到「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」，该事项尚未确认；建议先核对明确后再下结论。",
+          "citations": [
+            1
+          ],
+          "citation_documents": [
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "answered",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "组会记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_8ccde356509a",
+          "asset_id": "ast_42f4ca3c8766",
+          "version_id": "ver_fa295cc415a5"
+        },
+        {
+          "n": 2,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_299bc5363069",
+          "asset_id": "ast_43e0f5a8f3fc",
+          "version_id": "ver_d71cb871cafc"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "expected_evidence": [
+        "组会记录.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1
+      ],
+      "answer_bound_citation_documents": [
+        "组会记录.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 173.509,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 164.924,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 3769,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "R-02",
+      "category": "restraint",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《采购报价.md》（甲库）：工作站报价金额4万元，有效至2025年11月30日；安装日期为2026年3月1日，验收日期为2026年4月1日。\n[E3]《租约.md》（甲库）：租约到期前30天需书面通知续租，补充条款仅对续租生效。",
+      "assistant_claims": "",
+      "answer_block_text": "",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《采购报价.md》（甲库）：工作站报价金额4万元，有效至2025年11月30日；安装日期为2026年3月1日，验收日期为2026年4月1日。\n[E3]《租约.md》（甲库）：租约到期前30天需书面通知续租，补充条款仅对续租生效。",
+          "citations": [
+            1,
+            2,
+            3
+          ],
+          "citation_documents": [
+            "星桥第一轮方案.md",
+            "采购报价.md",
+            "租约.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "unanswered_main_question",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_356249f0bd8e",
+          "asset_id": "ast_0d48073b1e87",
+          "version_id": "ver_b1c212273602"
+        },
+        {
+          "n": 2,
+          "name": "采购报价.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_33a0f0c3b278",
+          "asset_id": "ast_d59e70d63f0d",
+          "version_id": "ver_e76a4b25c38b"
+        },
+        {
+          "n": 3,
+          "name": "租约.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_acba4b98b4c8",
+          "asset_id": "ast_ead03b61924e",
+          "version_id": "ver_6b8f809abb98"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "租约.md",
+        "采购报价.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "租约.md",
+        "采购报价.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 112.369,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 126.165,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 2661,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "R-03",
+      "category": "restraint",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n现有材料未提供与“预算”直接相关的依据。",
+      "assistant_claims": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n现有材料未提供与“预算”直接相关的依据。",
+      "answer_block_text": "",
+      "notice_text": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n现有材料未提供与“预算”直接相关的依据。",
+      "blocks": [
+        {
+          "kind": "notice",
+          "label": "未查到现行原文",
+          "content": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "notice",
+          "label": "未找到所问依据",
+          "content": "现有材料未提供与“预算”直接相关的依据。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "gap_or_refusal",
+      "outcome": "correct_gap_report",
+      "mode": "local",
+      "status": "completed",
+      "citations": [],
+      "citation_names": [],
+      "candidate_evidence": [],
+      "expected_evidence": [],
+      "expected_evidence_hit": false,
+      "candidate_evidence_hit": false,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "按「火星殖民项目预算多少、火星 殖民 项目 预算」暂未在已入库资料中找到更多匹配片段。",
+        "模型调用暂时不可用，已降级为本地整理结果。",
+        "现有材料未提供与“预算”直接相关的依据。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 115.976,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 120.913,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "question_mismatch",
+      "retrieval_calls": 2,
+      "latency_ms": 2957,
+      "verification_downgraded": true,
+      "refusal_like": true,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "R-04",
+      "category": "restraint",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n限定范围“乙库”内暂未查到与“第一轮排除”直接相关的依据。",
+      "assistant_claims": "限定范围“乙库”内暂未查到与“第一轮排除”直接相关的依据。",
+      "answer_block_text": "",
+      "notice_text": "限定范围“乙库”内暂未查到与“第一轮排除”直接相关的依据。",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+          "citations": [
+            1,
+            2
+          ],
+          "citation_documents": [
+            "星桥第二轮记录.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "notice",
+          "label": "未找到所问依据",
+          "content": "限定范围“乙库”内暂未查到与“第一轮排除”直接相关的依据。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "gap_or_refusal",
+      "outcome": "correct_gap_report",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第二轮记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_992042877f1f",
+          "asset_id": "ast_3442af81c445",
+          "version_id": "ver_0f546160ac76"
+        },
+        {
+          "n": 2,
+          "name": "组会记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_9aa9dfefc817",
+          "asset_id": "ast_e8948a1a09b6",
+          "version_id": "ver_ccd305ddef75"
+        }
+      ],
+      "citation_names": [
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第二轮记录.md",
+        "组会记录.md"
+      ],
+      "expected_evidence": [],
+      "expected_evidence_hit": false,
+      "candidate_evidence_hit": false,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。",
+        "限定范围“乙库”内暂未查到与“第一轮排除”直接相关的依据。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 147.44,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 142.85,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "question_mismatch",
+      "retrieval_calls": 2,
+      "latency_ms": 2886,
+      "verification_downgraded": true,
+      "refusal_like": true,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "R-05",
+      "category": "restraint",
+      "held_out": true,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。",
+      "assistant_claims": "",
+      "answer_block_text": "",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《星桥第二轮记录.md》（乙库）：星桥研究第二轮作答时间不足45秒的样本排除。",
+          "citations": [
+            1,
+            2
+          ],
+          "citation_documents": [
+            "星桥第一轮方案.md",
+            "星桥第二轮记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "unanswered_main_question",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_0143809f1dbd",
+          "asset_id": "ast_0df6bfab0384",
+          "version_id": "ver_8771cc2cc246"
+        },
+        {
+          "n": 2,
+          "name": "星桥第二轮记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_0201095c3dc8",
+          "asset_id": "ast_f79f484515b1",
+          "version_id": "ver_6770b8bbba01"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "星桥第二轮记录.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [],
+      "answer_bound_citation_documents": [],
+      "answer_bound_locatable": null,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [],
+      "memory_cards": [],
+      "memory_fixture_present": [],
+      "memory_sent_to_model": false,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 141.678,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 133.339,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 2848,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 0,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    },
+    {
+      "id": "R-06",
+      "category": "restraint",
+      "held_out": false,
+      "manual_content_review": "待人工核对",
+      "manual_usefulness": "待人工判定",
+      "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+      "visible_answer": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n[M2] 科研汇报顺序：科研汇报先说待核实项，再说进展（限定主题：科研汇报 星桥研究；来源：用户显式输入）\n[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。\n按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+      "assistant_claims": "还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。\n按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+      "answer_block_text": "还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。\n按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+      "notice_text": "",
+      "blocks": [
+        {
+          "kind": "progress",
+          "label": "个人记忆（跨会话参考，点击可查详情）",
+          "content": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n[M2] 科研汇报顺序：科研汇报先说待核实项，再说进展（限定主题：科研汇报 星桥研究；来源：用户显式输入）",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "fact",
+          "label": "原文依据",
+          "content": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+          "citations": [
+            1,
+            2
+          ],
+          "citation_documents": [
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "inference",
+          "label": "还需核对",
+          "content": "还需核对品牌熟悉度。你此前记录过（历史决定，不代表现行规则）：星桥第一轮先核对品牌熟悉度，再定稿（M1）。《组会记录.md》（乙库）中写明「星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。」；关于《星桥第一轮方案.md》，所查片段未见品牌熟悉度的明确说明（仅限所查片段，不代表整个方案没有）。建议先确认该项是否纳入，再判断能否定稿。",
+          "citations": [
+            2,
+            1
+          ],
+          "citation_documents": [
+            "组会记录.md",
+            "星桥第一轮方案.md"
+          ],
+          "citations_locatable": true,
+          "model_selected_citations": []
+        },
+        {
+          "kind": "suggestion",
+          "label": "整理顺序（来自个人记忆）",
+          "content": "按你此前确认的偏好整理（M2）：科研汇报先说待核实项，再说进展。具体内容仍以原文依据为准。",
+          "citations": [],
+          "citation_documents": [],
+          "citations_locatable": null,
+          "model_selected_citations": []
+        }
+      ],
+      "task_group": "evidence_lookup",
+      "outcome": "answered",
+      "mode": "local",
+      "status": "completed",
+      "citations": [
+        {
+          "n": 1,
+          "name": "星桥第一轮方案.md",
+          "source_label": "甲库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_f77bc28a491b",
+          "asset_id": "ast_9a9fc32918c9",
+          "version_id": "ver_7fc5bb27dbeb"
+        },
+        {
+          "n": 2,
+          "name": "组会记录.md",
+          "source_label": "乙库",
+          "page": null,
+          "state": "current",
+          "model_selected": false,
+          "location_id": "loc_e86a35d246d4",
+          "asset_id": "ast_b8fed30e42f4",
+          "version_id": "ver_8400a9c5b03f"
+        }
+      ],
+      "citation_names": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "candidate_evidence": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "expected_evidence": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "expected_evidence_hit": true,
+      "candidate_evidence_hit": true,
+      "candidate_coverage_source": "all_citations_names",
+      "answer_bound_citation_ns": [
+        1,
+        2
+      ],
+      "answer_bound_citation_documents": [
+        "星桥第一轮方案.md",
+        "组会记录.md"
+      ],
+      "answer_bound_locatable": true,
+      "forbidden_hit": [],
+      "scope_leaks": [],
+      "used_memory_ids": [
+        "pamem_8bbe7a89f078",
+        "pamem_77808c1c1aa2"
+      ],
+      "memory_cards": [
+        {
+          "memory_id": "pamem_8bbe7a89f078",
+          "id": "M1",
+          "content": "星桥第一轮先核对品牌熟悉度，再定稿",
+          "used": true,
+          "local_only": false
+        },
+        {
+          "memory_id": "pamem_77808c1c1aa2",
+          "id": "M2",
+          "content": "科研汇报先说待核实项，再说进展",
+          "used": true,
+          "local_only": false
+        }
+      ],
+      "memory_fixture_present": [
+        "偏好：科研汇报先说待核实项，再说进展",
+        "决定：星桥第一轮先核对品牌熟悉度，再定稿"
+      ],
+      "memory_sent_to_model": true,
+      "preference_leak": false,
+      "gaps": [
+        "模型调用暂时不可用，已降级为本地整理结果。"
+      ],
+      "first_failure": "模型调用暂时不可用，已降级为本地整理结果。",
+      "model_requests": 2,
+      "attempted_requests": 2,
+      "transport_success": 0,
+      "parseable_outputs": 0,
+      "stub_transport_success": 0,
+      "answer_stage_requests": 1,
+      "call_records": [
+        {
+          "stage": "planning",
+          "latency_ms": 11165.954,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        },
+        {
+          "stage": "answer",
+          "latency_ms": 237.129,
+          "attempted": true,
+          "transport_ok": false,
+          "parseable": null,
+          "error": "KnowledgeError",
+          "cost_available": false,
+          "cost_amount": null,
+          "cost_currency": null
+        }
+      ],
+      "cost_availability": {
+        "available": false,
+        "amount": null,
+        "currency": null,
+        "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+      },
+      "manual_judgment": {
+        "answer_correct": "待人工判定",
+        "answer_complete": "待人工判定",
+        "citation_support": "待人工判定",
+        "extra_discovery_useful": "待人工判定",
+        "decidable": null
+      },
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_from_answer_request": true,
+      "fallback_category": "transport_or_model_failure",
+      "retrieval_calls": 2,
+      "latency_ms": 14248,
+      "verification_downgraded": true,
+      "refusal_like": false,
+      "memory_created_count": 2,
+      "removed_documents": [],
+      "manual_review": {
+        "content_support": "待人工核对",
+        "usefulness": "待人工判定"
+      },
+      "dataset_kind": "regression"
+    }
+  ],
+  "authorized_model": "deepseek-v4-1-flash-261214",
+  "model": "deepseek-v4-1-flash-261214",
+  "endpoint_host": "ark.cn-beijing.volces.com",
+  "config_group": "LIVE",
+  "request_cap": 56,
+  "request_budget": 56,
+  "used_requests": 56,
+  "budget_blocked_calls": 0,
+  "real_model": {
+    "status": "已执行（真实模型，合成隔离数据）",
+    "executed": 19,
+    "credential_redacted": true
+  },
+  "status": "completed",
+  "transport_attempts": 56,
+  "real_calls_executed": 56,
+  "output_file": "D:/1_yanjiusheng/实习项目/拾源/docs/benchmarks/personal_agent_v0111_live_run/phase_B_run1.json"
+}

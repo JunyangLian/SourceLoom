@@ -87,6 +87,7 @@ const mocks = vi.hoisted(() => ({
   documentFacsimilePage: vi.fn(),
   translationSettings: vi.fn(),
   saveTranslationSettings: vi.fn(),
+  translateEngine: vi.fn(),
   translateModels: vi.fn(),
   downloadTranslateModel: vi.fn(),
   deleteTranslateModel: vi.fn(),
@@ -332,6 +333,7 @@ beforeEach(() => {
   mocks.removeLibraryFiles.mockResolvedValue({ library_id: "lib_1", removed: 1 });
   mocks.translationSettings.mockResolvedValue({ backend: "mt", direction: "auto" });
   mocks.saveTranslationSettings.mockResolvedValue({ backend: "mt", direction: "auto" });
+  mocks.translateEngine.mockResolvedValue({ available: true, message: null });
   mocks.translateModels.mockResolvedValue({
     "zh-en": { pair: "zh-en", state: "ready", progress: 1, bytes: 100, error: null },
     "en-zh": { pair: "en-zh", state: "ready", progress: 1, bytes: 100, error: null },

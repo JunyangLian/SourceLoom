@@ -1,0 +1,260 @@
+{
+  "note": "评测侧只统计字段类别、原因、数量与是否完全回退，不保存 detail 原文；产品核验规则冻结未改。",
+  "historical_assisted_rows_with_verification_notice": [
+    {
+      "case_id": "M-01",
+      "outcome": "answered",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    },
+    {
+      "case_id": "K-01",
+      "outcome": "answered",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    },
+    {
+      "case_id": "C-02",
+      "outcome": "wrong_refusal",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    },
+    {
+      "case_id": "K-06",
+      "outcome": "correct_gap_report",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    },
+    {
+      "case_id": "R-01",
+      "outcome": "answered",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    },
+    {
+      "case_id": "M-02",
+      "outcome": "answered",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    },
+    {
+      "case_id": "M-03",
+      "outcome": "answered",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    },
+    {
+      "case_id": "M-05",
+      "outcome": "historical_decision_reported",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    },
+    {
+      "case_id": "M-06",
+      "outcome": "answered",
+      "first_failure": "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+      "notice_present": true,
+      "verification_downgraded_flag": true,
+      "verification_detail_status": "unknown",
+      "verification_summary": {
+        "captured": false,
+        "verification_detail_status": "unknown",
+        "removed_any": null,
+        "fully_fallback": null,
+        "issue_count": null,
+        "field_counts": {},
+        "kind_counts": {},
+        "categories": [],
+        "reason": null
+      },
+      "note": "历史原件未保存 verify_claims.issues / removed_any 细节，只能标未知；不据提示推断模型幻觉或核验误杀。"
+    }
+  ],
+  "historical_unknown_reason": "历史结果缺少 issues/removed_any 细节；9 道最终模型辅助回归题的提示只能确认存在移除提示，不能区分正文/依据/建议被删或整答回退。",
+  "synthetic_verification_categories": {
+    "action_removed_with_inference": {
+      "captured": true,
+      "verification_detail_status": "captured",
+      "removed_any": true,
+      "fully_fallback": false,
+      "issue_count": 2,
+      "field_counts": {
+        "action": 1,
+        "inference": 1
+      },
+      "kind_counts": {
+        "unsupported_claim": 1,
+        "number_or_unit": 1
+      },
+      "categories": [
+        "action_removed",
+        "basis_removed_with_action"
+      ],
+      "reason": null
+    },
+    "basis_only_removed": {
+      "captured": true,
+      "verification_detail_status": "captured",
+      "removed_any": true,
+      "fully_fallback": false,
+      "issue_count": 1,
+      "field_counts": {
+        "inference": 1
+      },
+      "kind_counts": {
+        "unsupported_claim": 1
+      },
+      "categories": [
+        "basis_only_removed"
+      ],
+      "reason": null
+    },
+    "suggestion_removed": {
+      "captured": true,
+      "verification_detail_status": "captured",
+      "removed_any": true,
+      "fully_fallback": false,
+      "issue_count": 1,
+      "field_counts": {
+        "suggestion": 1
+      },
+      "kind_counts": {
+        "unsupported_claim": 1
+      },
+      "categories": [
+        "suggestion_removed"
+      ],
+      "reason": null
+    },
+    "full_fallback": {
+      "captured": true,
+      "verification_detail_status": "captured",
+      "removed_any": true,
+      "fully_fallback": true,
+      "issue_count": 1,
+      "field_counts": {
+        "action": 1
+      },
+      "kind_counts": {
+        "unsupported_claim": 1
+      },
+      "categories": [
+        "full_fallback"
+      ],
+      "reason": "模型结论与引用原文不一致，已拦截并回退本地查证结果。"
+    }
+  },
+  "synthetic_no_detail_leak_check": true
+}

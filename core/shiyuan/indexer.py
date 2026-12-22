@@ -25,18 +25,19 @@ PARSER_SIGNATURE = (
     "table=markdown+header-carry,chunk=800/100"
 )
 OCR_SIGNATURES = {
-    "windows": f"l2.v2:windows-ocr:maxpages={ocr.MAX_PDF_PAGES}:mixed=pages",
     "rapidocr": (f"l2.v4:rapidocr-v6-small+xycut+vertical:det={ocr.RAPID_SETTINGS['Det.limit_side_len']}"
                  f":tile={ocr.RAPID_TILE_HEIGHT}/{ocr.RAPID_TILE_OVERLAP}"
                  f":maxpages={ocr.MAX_PDF_PAGES}:mixed=pages"),
 }
+# 旧版 Windows OCR 仅保留签名常量用于读取历史产物统计，不再参与新任务路由。
+LEGACY_OCR_SIGNATURES = (f"l2.v2:windows-ocr:maxpages={ocr.MAX_PDF_PAGES}:mixed=pages",)
 # PPTX 内嵌图片单独签名，避免升级后把已有 PDF / 图片 OCR 结果全部作废。
 PPTX_OCR_SIGNATURES = {
-    "windows": "l2.v1:windows-ocr:pptx=images",
     "rapidocr": (f"l2.v2:rapidocr-v6-small:det={ocr.RAPID_SETTINGS['Det.limit_side_len']}"
                  ":pptx=images"),
 }
-OCR_SIGNATURE = OCR_SIGNATURES["windows"]
+LEGACY_PPTX_OCR_SIGNATURES = ("l2.v1:windows-ocr:pptx=images",)
+OCR_SIGNATURE = OCR_SIGNATURES["rapidocr"]
 
 OCR_BATCH = 50
 OCR_RUN_LIMIT = 200
@@ -527,13 +528,8 @@ def index_incremental_in_new_connection(source_id: str | None = None,
 # ---------------------------------------------------------------- L2 OCR
 
 def _route_engine(ext: str, text_pages: int, plan: dict) -> str | None:
-    """按策略选择 OCR 引擎；返回 None 表示当前文件没有可用引擎。
-
-    精度优先：默认 rapidocr；显式选择 windows 时用系统 OCR，缺失才回退 rapidocr。
-    """
-    if plan["policy"] == "windows":
-        return "windows" if plan["windows"] else ("rapidocr" if plan["rapidocr"] else None)
-    return "rapidocr" if plan["rapidocr"] else ("windows" if plan["windows"] else None)
+    """固定使用随包 PP-OCRv6（RapidOCR）；不可用时返回 None，不再回退 Windows OCR。"""
+    return "rapidocr" if plan.get("rapidocr") else None
 
 
 def _ocr_plan_sql(conn: sqlite3.Connection) -> tuple[dict, str | None, str | None, str, list]:
@@ -710,14 +706,9 @@ def index_ocr_version(conn: sqlite3.Connection, row, engine: str | None = None) 
             ).fetchone()
             if l1 is not None and l1["state"] == "ok" and l1["quality"] != "low":
                 skip_pages = _l1_pages(conn, row["version_id"])
-            if engine == "rapidocr":
-                sections = ocr.extract_pdf_rapid(row["path"], skip_pages=skip_pages)
-            else:
-                sections = ocr.extract_pdf(row["path"], skip_pages=skip_pages)
+            sections = ocr.extract_pdf(row["path"], skip_pages=skip_pages)
         elif row["ext"] == "pptx":
-            sections = ocr.extract_pptx(row["path"], rapid=(engine == "rapidocr"))
-        elif engine == "rapidocr":
-            sections = ocr.extract_image_rapid(row["path"])
+            sections = ocr.extract_pptx(row["path"])
         else:
             sections = ocr.extract_image(row["path"])
         sections = [section for section in sections if section.text.strip()]
@@ -762,22 +753,18 @@ def index_ocr_pending(conn: sqlite3.Connection, source_id: str | None = None,
                 "locked": 0, "processed": 0, "remaining": 0,
                 "budget_exhausted": False, "paused": False}
     plan = ocr.plan_engines(conn)
-    windows_info = ocr.engine_info()
-    available = plan["windows"]
-    if not available and plan["rapidocr"] and plan["policy"] == "rapidocr":
-        available = True
-    if not available and plan["rapidocr"] and ocr_pending_count(
-        conn, source_id, allowed_exts=allowed_exts,
-        include_unselected=include_unselected,
-    ):
-        available = True
+    info = ocr.engine_info("rapidocr")
+    available = bool(plan.get("rapidocr"))
     if not available:
         return {**counters, "available": False,
-                "message": windows_info["message"] or "没有可用的 OCR 引擎",
-                "engine": windows_info["engine"], "languages": windows_info["languages"]}
+                "message": info["message"] or "没有可用的 OCR 引擎",
+                "engine": info["engine"], "languages": info["languages"]}
 
     _reset_stale_jobs(conn, "l2")
-    for signature in [*OCR_SIGNATURES.values(), *PPTX_OCR_SIGNATURES.values()]:
+    for signature in [
+        *OCR_SIGNATURES.values(), *LEGACY_OCR_SIGNATURES,
+        *PPTX_OCR_SIGNATURES.values(), *LEGACY_PPTX_OCR_SIGNATURES,
+    ]:
         _requeue_failed(conn, "l2", signature, source_id)
     conn.commit()
 
@@ -817,9 +804,7 @@ def index_ocr_pending(conn: sqlite3.Connection, source_id: str | None = None,
     )
     engine = _route_engine("", 0, plan)
     counters["engine"] = engine or plan["policy"]
-    counters["languages"] = (windows_info["languages"] if engine == "windows"
-                             else ["zh-Hans", "en"] if engine == "rapidocr"
-                             else windows_info["languages"])
+    counters["languages"] = info["languages"]
     if processed:
         store.log_event(
             conn, "ocr_completed", source_id,
@@ -1259,7 +1244,9 @@ def coverage(conn: sqlite3.Connection) -> dict:
         "  AND l.availability = 'AVAILABLE' AND s.state = 'active'",
         (PARSER_SIGNATURE,),
     ).fetchone()[0]
-    info = ocr.engine_info()
+    info = ocr.engine_info("rapidocr")
+    ocr_sigs = (*LEGACY_OCR_SIGNATURES, OCR_SIGNATURES["rapidocr"])
+    sig_marks = ",".join("?" for _ in ocr_sigs)
     counts.update({
         "ocr_indexed": ocr_states.get("ok", 0),
         "ocr_empty": ocr_states.get("empty", 0),
@@ -1275,8 +1262,8 @@ def coverage(conn: sqlite3.Connection) -> dict:
             "  AND a.text_pages > 0"
             "  AND v.is_current = 1 AND l.availability = 'AVAILABLE' AND s.state = 'active'"
             "  AND NOT EXISTS (SELECT 1 FROM parse_artifacts b"
-            "   WHERE b.version_id = a.version_id AND b.parser_signature IN (?, ?))",
-            (PARSER_SIGNATURE, OCR_SIGNATURES["windows"], OCR_SIGNATURES["rapidocr"]),
+            f"   WHERE b.version_id = a.version_id AND b.parser_signature IN ({sig_marks}))",
+            (PARSER_SIGNATURE, *ocr_sigs),
         ).fetchone()[0],
         "ocr_available": info["available"],
         "ocr_engine": plan["policy"],

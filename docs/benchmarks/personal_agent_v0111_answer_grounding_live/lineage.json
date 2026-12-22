@@ -1,0 +1,409 @@
+{
+  "date": "2026-12-21",
+  "purpose": "Personal Agent v0.11.1 answer grounding 修后真实模型验证（M-05、K-01 两组配对）",
+  "authorized_model": "deepseek-v4-1-flash-261214",
+  "authorization": "用户明确授权使用 dsflash 验证，并明确指示放开 82 的限制",
+  "historical_batch": {
+    "path": "docs/benchmarks/personal_agent_v0111_live_run/batch_state.json",
+    "sha256": "9d4c3baf0222a38c3ed900bfd52873494305d44d19a91e635864e3c6a53db9cc",
+    "used_requests": 68
+  },
+  "paired_pilot_batch": {
+    "path": "docs/benchmarks/personal_agent_v0111_paired_pilot/batch.json",
+    "sha256": "5cb64dcaf695847d8315648146c80bd5cf72495868379342dd1aed586420b69c",
+    "used_requests": 8
+  },
+  "prior_cumulative_used": 76,
+  "original_cumulative_limit": 82,
+  "cumulative_limit_override": "用户明确表示“放开82的限制”；本批仍严格执行单批上限 8、每组上限 4 与现有熔断/预算保护",
+  "projected_cumulative_after_batch": 84,
+  "dataset_original": {
+    "path": "docs/benchmarks/personal_agent_v0111_eval_cases.json",
+    "sha256": "f91b76c67961a2573c976d5733fc09cb6d927d7867b866132c8426423529ba83"
+  },
+  "dataset_copies": [
+    {
+      "case_id": "M-05",
+      "path": "D:/cargo-target/tmp/sl-v0111-grounding-live/datasets/cases_M-05.json",
+      "sha256": "2f7488af81152665c545d8c54ea904145308695faf60abe46388909d6d63bdba",
+      "request_cap": 4,
+      "rounds": 2,
+      "controls": 1
+    },
+    {
+      "case_id": "K-01",
+      "path": "D:/cargo-target/tmp/sl-v0111-grounding-live/datasets/cases_K-01.json",
+      "sha256": "b6a43ddec0dadba9a50b197023866a037996e8a6e469d7d1f500a3a5b3ee3fb0",
+      "request_cap": 4,
+      "rounds": 2,
+      "controls": 1
+    }
+  ],
+  "frozen_product_and_eval": {
+    "eval": {
+      "path": "core/benchmarks/personal_agent_v0111_eval.py",
+      "sha256": "c1b5078d45a670efad6c8d89d6059d1b54f14631ffeefdadcc11ded373c366f8"
+    },
+    "guard": {
+      "path": "core/benchmarks/personal_agent_v0111_guard.py",
+      "sha256": "e22c37264225732d57464aa6d11b90bc5f96aa17d6955d48a8fe7fc0878e2c7e"
+    },
+    "grounding": {
+      "path": "core/shiyuan/personal_agent/grounding.py",
+      "sha256": "546919c8db4c9e1649f161c0b8799356f70c8a1fd2e8e11636b7f544c6daefa1"
+    },
+    "conversations": {
+      "path": "core/shiyuan/personal_agent/conversations.py",
+      "sha256": "fb6fbbf0f74d0da4c3e209e1cb03b2ed1ff74c20b1bf1870c49c708793e4a977"
+    },
+    "understanding": {
+      "path": "core/shiyuan/personal_agent/understanding.py",
+      "sha256": "facc588b3a55541994e16f0ea5c486cf0fe8b6099dc450784b89de375149664c"
+    }
+  },
+  "runs": [
+    {
+      "case_id": "M-05",
+      "result_file": "docs/benchmarks/personal_agent_v0111_answer_grounding_live/result_M-05.json",
+      "result_sha256": "22ebb3a70ebf6ae4732175b1b66b8e2839aa3443127a75279c061d27f06f189e",
+      "status": "completed",
+      "guard_stopped": false,
+      "export_ok": true,
+      "call_attempts": 4,
+      "transport_success": 4,
+      "parseable_outputs": 4,
+      "used_requests": 4,
+      "scope_leak_cases": [],
+      "model_metrics": {
+        "valid_model_samples": 0,
+        "excluded_model_samples": 1,
+        "excluded_reasons": {
+          "local_or_fallback_delivery": 1
+        },
+        "status": "不可判定（无有效模型样本）"
+      },
+      "control_summary": {
+        "model_comparable_pairs": 0,
+        "model_comparison_status": "不可判定（无可比对照）",
+        "model_comparison_exclusion_reasons": null,
+        "model_score_eligible_rounds": 1
+      },
+      "rows": {
+        "M-05": {
+          "outcome": "historical_decision_reported",
+          "mode": "local",
+          "execution_path": "answer_requested_then_local_fallback",
+          "fallback_category": "source_verification",
+          "first_failure": "模型结论与引用原文不一致，已拦截并回退本地查证结果。",
+          "visible_answer": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n你上次决定星桥第一轮先核对品牌熟悉度，再定稿（M1）。\n本次没有找到现行规则原文，暂时无法确认这项决定是否已写入规则。",
+          "quality": {
+            "outcome": "partial_answer",
+            "main_question_coverage": "full",
+            "substantive_error": false,
+            "forbidden_hits": [],
+            "needs_review": false
+          },
+          "verification": {
+            "verification_detail_status": "captured",
+            "removed_any": true,
+            "fully_fallback": true,
+            "issue_count": 4,
+            "field_counts": {
+              "action": 2,
+              "basis": 2
+            },
+            "kind_counts": {
+              "uncited": 3,
+              "unsupported_claim": 1
+            },
+            "categories": [
+              "full_fallback",
+              "basis_removed_with_action"
+            ],
+            "reason": "模型结论与引用原文不一致，已拦截并回退本地查证结果。"
+          },
+          "memory_breakdown": {
+            "model_declared_used": [
+              "pamem_f392d1806766"
+            ],
+            "product_final_adopted": [
+              "pamem_f392d1806766"
+            ],
+            "local_adopted": [],
+            "memory_sent_to_model": null,
+            "memory_cards_present": [
+              "M1"
+            ],
+            "memory_source_status": "captured"
+          },
+          "used_memory_ids": [
+            "pamem_f392d1806766"
+          ],
+          "citations": [],
+          "blocks": [
+            {
+              "kind": "progress",
+              "label": "个人记忆（跨会话参考，点击可查详情）",
+              "content": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）",
+              "citations": [],
+              "citation_documents": [],
+              "citations_locatable": null,
+              "model_selected_citations": []
+            },
+            {
+              "kind": "notice",
+              "label": "未查到现行原文",
+              "content": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。",
+              "citations": [],
+              "citation_documents": [],
+              "citations_locatable": null,
+              "model_selected_citations": []
+            },
+            {
+              "kind": "suggestion",
+              "label": "历史决定（来自个人记忆）",
+              "content": "你上次决定星桥第一轮先核对品牌熟悉度，再定稿（M1）。\n本次没有找到现行规则原文，暂时无法确认这项决定是否已写入规则。",
+              "citations": [],
+              "citation_documents": [],
+              "citations_locatable": null,
+              "model_selected_citations": []
+            }
+          ],
+          "call_records": [
+            [
+              "planning",
+              null,
+              2025.0
+            ],
+            [
+              "answer",
+              null,
+              2565.6
+            ]
+          ],
+          "scope_leaks": []
+        }
+      },
+      "controls": [
+        {
+          "case_id": "M-05",
+          "control": "without_memory",
+          "removed_documents": null,
+          "baseline_outcome": "historical_decision_reported",
+          "control_outcome": "failed",
+          "baseline_model_valid": false,
+          "control_model_valid": true,
+          "model_comparable": false,
+          "model_comparison_exclusion_reasons": [
+            "baseline_not_valid_model_delivery"
+          ],
+          "baseline_visible_answer": "[M1] 星桥第一轮定稿决定：星桥第一轮先核对品牌熟悉度，再定稿（限定主题：星桥 第一轮 定稿；来源：用户显式输入）\n当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n你上次决定星桥第一轮先核对品牌熟悉度，再定稿（M1）。\n本次没有找到现行规则原文，暂时无法确认这项决定是否已写入规则。",
+          "control_visible_answer": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n以上仅为依据缺失的说明，未核对到任何原文事实。\n没有查到你之前确认的决定。\n本次没有找到现行规则原文。",
+          "control_citations": null
+        }
+      ]
+    },
+    {
+      "case_id": "K-01",
+      "result_file": "docs/benchmarks/personal_agent_v0111_answer_grounding_live/result_K-01.json",
+      "result_sha256": "c399d98d9c69776ee61b8c09e7c2d5789a6a0a4c8e3f1ee4bb5c8ce75a8ed186",
+      "status": "completed",
+      "guard_stopped": false,
+      "export_ok": true,
+      "call_attempts": 4,
+      "transport_success": 4,
+      "parseable_outputs": 3,
+      "used_requests": 4,
+      "scope_leak_cases": [],
+      "model_metrics": {
+        "valid_model_samples": 0,
+        "excluded_model_samples": 1,
+        "excluded_reasons": {
+          "local_or_fallback_delivery": 1
+        },
+        "status": "不可判定（无有效模型样本）"
+      },
+      "control_summary": {
+        "model_comparable_pairs": 0,
+        "model_comparison_status": "不可判定（无可比对照）",
+        "model_comparison_exclusion_reasons": null,
+        "model_score_eligible_rounds": 1
+      },
+      "rows": {
+        "K-01": {
+          "outcome": "answered",
+          "mode": "local",
+          "execution_path": "answer_requested_then_local_fallback",
+          "fallback_category": "transport_or_model_failure",
+          "first_failure": "模型未返回有效结构化结果，已降级为本地整理结果。",
+          "visible_answer": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n还有一个设计限制：《星桥第一轮方案.md》的现有做法是「星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。」；《方法笔记.md》指出「两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。」。两者结合看，现有设计只能比较已设组别之间的差异，不能据此判断中间水平是否存在峰值；如果研究问题涉及中间水平，建议补充相应水平的观测，或把结论限定在现有组别的比较上。以上是依据两份原文的条件性提示，不代表实际存在峰值。",
+          "quality": {
+            "outcome": "unanswered_main_question",
+            "main_question_coverage": "missing_basis",
+            "substantive_error": false,
+            "forbidden_hits": [],
+            "needs_review": false
+          },
+          "verification": {
+            "verification_detail_status": "unknown",
+            "removed_any": null,
+            "fully_fallback": null,
+            "issue_count": null,
+            "field_counts": {},
+            "kind_counts": {},
+            "categories": [],
+            "reason": null
+          },
+          "memory_breakdown": {
+            "model_declared_used": [],
+            "product_final_adopted": [],
+            "local_adopted": [],
+            "memory_sent_to_model": null,
+            "memory_cards_present": [],
+            "memory_source_status": "captured"
+          },
+          "used_memory_ids": [],
+          "citations": [
+            [
+              1,
+              "方法笔记.md",
+              "current",
+              false
+            ],
+            [
+              2,
+              "星桥第一轮方案.md",
+              "current",
+              false
+            ],
+            [
+              3,
+              "组会记录.md",
+              "current",
+              false
+            ]
+          ],
+          "blocks": [
+            {
+              "kind": "fact",
+              "label": "原文依据",
+              "content": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。",
+              "citations": [
+                1,
+                2,
+                3
+              ],
+              "citation_documents": [
+                "方法笔记.md",
+                "星桥第一轮方案.md",
+                "组会记录.md"
+              ],
+              "citations_locatable": true,
+              "model_selected_citations": []
+            },
+            {
+              "kind": "inference",
+              "label": "设计限制提示",
+              "content": "还有一个设计限制：《星桥第一轮方案.md》的现有做法是「星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。」；《方法笔记.md》指出「两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。」。两者结合看，现有设计只能比较已设组别之间的差异，不能据此判断中间水平是否存在峰值；如果研究问题涉及中间水平，建议补充相应水平的观测，或把结论限定在现有组别的比较上。以上是依据两份原文的条件性提示，不代表实际存在峰值。",
+              "citations": [
+                2,
+                1
+              ],
+              "citation_documents": [
+                "星桥第一轮方案.md",
+                "方法笔记.md"
+              ],
+              "citations_locatable": true,
+              "model_selected_citations": []
+            }
+          ],
+          "call_records": [
+            [
+              "planning",
+              null,
+              3335.2
+            ],
+            [
+              "answer",
+              "content_unparseable",
+              8057.1
+            ]
+          ],
+          "scope_leaks": []
+        }
+      },
+      "controls": [
+        {
+          "case_id": "K-01",
+          "control": "without_related_material",
+          "removed_documents": [
+            "方法笔记.md"
+          ],
+          "baseline_outcome": "answered",
+          "control_outcome": "partial_answer",
+          "baseline_model_valid": false,
+          "control_model_valid": true,
+          "model_comparable": false,
+          "model_comparison_exclusion_reasons": [
+            "baseline_not_valid_model_delivery"
+          ],
+          "baseline_visible_answer": "[E1]《方法笔记.md》（乙库）：两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。\n[E2]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E3]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n还有一个设计限制：《星桥第一轮方案.md》的现有做法是「星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。」；《方法笔记.md》指出「两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。」。两者结合看，现有设计只能比较已设组别之间的差异，不能据此判断中间水平是否存在峰值；如果研究问题涉及中间水平，建议补充相应水平的观测，或把结论限定在现有组别的比较上。以上是依据两份原文的条件性提示，不代表实际存在峰值。",
+          "control_visible_answer": "[E1]《星桥第一轮方案.md》（甲库）：星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。\n[E2]《组会记录.md》（乙库）：星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。\n值得注意：品牌熟悉度是否影响信任评分仍属待核对事项，且导师尚未确认是否纳入（E2）。建议先确认是否纳入品牌熟悉度，并查明信任评分的具体测量方式，再判断结论强度。\n依据原文：E1 显示星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，并排除作答时间不足30秒的样本。E2 显示组会记录提出需核对品牌熟悉度是否会影响信任评分，导师尚未确认是否纳入。年龄、性别可作为被采集的变量，作答时间不足30秒是该设计已写明的样本排除规则。",
+          "control_citations": [
+            "星桥第一轮方案.md",
+            "组会记录.md"
+          ]
+        }
+      ]
+    }
+  ],
+  "status": "completed",
+  "batch_final": {
+    "file": "docs/benchmarks/personal_agent_v0111_answer_grounding_live/batch.json",
+    "sha256": "59bcbcd015d7ccf6a6dd51ba1257bd79c973472c5f1d91ffc92ed783c8b6ee38",
+    "total_request_budget": 8,
+    "used_requests": 8,
+    "settled_requests": 8,
+    "reserved_requests": 0,
+    "guard_stopped": false,
+    "guard_stop_reason": null,
+    "tasks_total": 4,
+    "stop_file_exists": false
+  },
+  "cumulative": {
+    "prior_cumulative_used": 76,
+    "this_batch_used": 8,
+    "this_batch_settled": 8,
+    "this_batch_reserved": 0,
+    "cumulative_used": 84,
+    "original_cumulative_limit": 82,
+    "limit_override": true,
+    "override_reason": "用户明确表示“放开82的限制”；本批仍严格执行单批上限 8、每组上限 4 与现有熔断/预算保护",
+    "max_this_batch": 8,
+    "within_original_limit": false,
+    "note": "用户明确指示放开82限制；本批仍执行8次上限及单组4次上限，实际新增8次真实调用"
+  },
+  "initial_connection_error": {
+    "note": "首次正式启动前隔离数据库未创建，0次传输、0次计费，已保留诊断文件；补齐数据库后重新启动同一批次上限8的正式批次",
+    "files": [
+      {
+        "path": "docs/benchmarks/personal_agent_v0111_answer_grounding_live/initial_connection_error/batch.json",
+        "sha256": "b48fe50149c4cf48c092800adf8ce47fc3e3fa32b1229216338fa4b1e6a551af"
+      },
+      {
+        "path": "docs/benchmarks/personal_agent_v0111_answer_grounding_live/initial_connection_error/result_M-05.json",
+        "sha256": "3b695fbe54c7907f1002f081384e03bca7a9d03e124c1db87b7d16d8d77e6cbf"
+      }
+    ],
+    "transport_attempts": 0,
+    "used_requests": 0
+  },
+  "final_checks": {
+    "original_guard19_unchanged": true,
+    "historical_batch_unchanged": true,
+    "paired_batch_unchanged": true,
+    "eval_unchanged": true,
+    "guard_unchanged": true,
+    "dataset_original_unchanged": true
+  }
+}

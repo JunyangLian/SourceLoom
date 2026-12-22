@@ -1,0 +1,201 @@
+{
+  "batch_file": "D:/1_yanjiusheng/实习项目/拾源/docs/benchmarks/personal_agent_v0111_answer_grounding_live/batch.json",
+  "authorized_model": "deepseek-v4-1-flash-261214",
+  "model": "deepseek-v4-1-flash-261214",
+  "endpoint_host": "ark.cn-beijing.volces.com",
+  "total_request_budget": 8,
+  "settled_requests": 0,
+  "reserved_requests": 0,
+  "used_requests": 0,
+  "tasks": {
+    "regression:case:M-05": {
+      "kind": "case",
+      "ident": "M-05",
+      "dataset_kind": "regression",
+      "status": "failed",
+      "reserved_calls": 0,
+      "calls_used": 0,
+      "first_failure": "error: unknown",
+      "row": {
+        "id": "M-05",
+        "category": "memory_awakening",
+        "held_out": true,
+        "manual_content_review": "待人工核对",
+        "manual_usefulness": "待人工判定",
+        "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+        "visible_answer": "",
+        "error": "unknown",
+        "error_category": "unknown",
+        "error_label": "未知",
+        "first_failure": "error: unknown",
+        "latency_ms": 143,
+        "model_requests": 0,
+        "attempted_requests": 0,
+        "transport_success": 0,
+        "parseable_outputs": 0,
+        "call_records": [],
+        "cost_availability": {
+          "available": false,
+          "amount": null,
+          "currency": null,
+          "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+        },
+        "manual_judgment": {
+          "answer_correct": "待人工判定",
+          "answer_complete": "待人工判定",
+          "citation_support": "待人工判定",
+          "extra_discovery_useful": "待人工判定",
+          "decidable": null
+        },
+        "execution_path": "case_error",
+        "fallback_from_answer_request": false,
+        "fallback_category": "unknown",
+        "verification": {
+          "captured": false,
+          "verification_detail_status": "unknown",
+          "removed_any": null,
+          "fully_fallback": null,
+          "issue_count": null,
+          "field_counts": {},
+          "kind_counts": {},
+          "categories": [],
+          "reason": null
+        },
+        "verification_calls": [],
+        "guard_blocked": false,
+        "guard_blocked_calls": 0,
+        "guard_stop_reason": null,
+        "model_score_eligible": false,
+        "memory_send_attempted": false,
+        "memory_written_to_pending": false,
+        "memory_sent_to_model": false,
+        "model_declared_memory_codes": [],
+        "model_declared_memory_ids": [],
+        "product_adopted_memory_ids": [],
+        "dataset_kind": "regression"
+      },
+      "result": null
+    },
+    "regression:control:without_memory:M-05": {
+      "kind": "control",
+      "ident": "without_memory:M-05",
+      "dataset_kind": "regression",
+      "status": "failed",
+      "reserved_calls": 0,
+      "calls_used": 0,
+      "first_failure": "error: unknown",
+      "row": {
+        "id": "M-05",
+        "category": "memory_awakening",
+        "held_out": true,
+        "manual_content_review": "待人工核对",
+        "manual_usefulness": "待人工判定",
+        "citation_verification": "以实际引用绑定为准，内容支撑待人工核对",
+        "visible_answer": "",
+        "error": "unknown",
+        "error_category": "unknown",
+        "error_label": "未知",
+        "first_failure": "error: unknown",
+        "latency_ms": 167,
+        "model_requests": 0,
+        "attempted_requests": 0,
+        "transport_success": 0,
+        "parseable_outputs": 0,
+        "call_records": [],
+        "cost_availability": {
+          "available": false,
+          "amount": null,
+          "currency": null,
+          "reason": "传输层未返回可核验的计费字段；不填 0，费用可得性记为不可得"
+        },
+        "manual_judgment": {
+          "answer_correct": "待人工判定",
+          "answer_complete": "待人工判定",
+          "citation_support": "待人工判定",
+          "extra_discovery_useful": "待人工判定",
+          "decidable": null
+        },
+        "execution_path": "case_error",
+        "fallback_from_answer_request": false,
+        "fallback_category": "unknown",
+        "verification": {
+          "captured": false,
+          "verification_detail_status": "unknown",
+          "removed_any": null,
+          "fully_fallback": null,
+          "issue_count": null,
+          "field_counts": {},
+          "kind_counts": {},
+          "categories": [],
+          "reason": null
+        },
+        "verification_calls": [],
+        "guard_blocked": false,
+        "guard_blocked_calls": 0,
+        "guard_stop_reason": null,
+        "model_score_eligible": false,
+        "memory_send_attempted": false,
+        "memory_written_to_pending": false,
+        "memory_sent_to_model": false,
+        "model_declared_memory_codes": [],
+        "model_declared_memory_ids": [],
+        "product_adopted_memory_ids": [],
+        "dataset_kind": "regression"
+      },
+      "result": {
+        "case_id": "M-05",
+        "control": "without_memory",
+        "baseline_memory_cards": 0,
+        "control_memory_cards": 0,
+        "baseline_used_memory_ids": [],
+        "control_used_memory_ids": [],
+        "baseline_memory_sent": false,
+        "control_memory_sent": false,
+        "baseline_visible_answer": "",
+        "control_visible_answer": "",
+        "baseline_outcome": null,
+        "control_outcome": null,
+        "baseline_execution_path": "case_error",
+        "control_execution_path": "case_error",
+        "control_gaps": [],
+        "control_call_records": [],
+        "control_manual_judgment": {
+          "answer_correct": "待人工判定",
+          "answer_complete": "待人工判定",
+          "citation_support": "待人工判定",
+          "extra_discovery_useful": "待人工判定",
+          "decidable": null
+        },
+        "control_first_failure": "error: unknown",
+        "baseline_model_valid": false,
+        "control_model_valid": false,
+        "model_comparable": false,
+        "model_comparison_exclusion_reasons": [
+          "baseline_not_valid_model_delivery",
+          "control_not_valid_model_delivery"
+        ]
+      }
+    }
+  },
+  "first_failures": [
+    "error: unknown"
+  ],
+  "run_files": [
+    {
+      "output_file": "D:/1_yanjiusheng/实习项目/拾源/docs/benchmarks/personal_agent_v0111_answer_grounding_live/result_M-05.json",
+      "dataset_kind": "regression",
+      "used_requests": 0
+    }
+  ],
+  "dataset_kinds": [
+    "regression"
+  ],
+  "guard_version": 2,
+  "guard_consecutive_failures": 0,
+  "guard_stopped": false,
+  "guard_stop_reason": null,
+  "guard_stop_seq": null,
+  "guard_next_seq": 1,
+  "guard_events": [],
+  "guard_conflicts": []
+}

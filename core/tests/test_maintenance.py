@@ -123,8 +123,9 @@ def test_cleanup_removes_noncurrent_versions(conn, tmp_path):
 
 
 def test_ocr_stage_job_is_recorded(conn, tmp_path, monkeypatch):
-    monkeypatch.setattr(ocr, "engine_info", lambda: {
-        "available": True, "engine": "windows-ocr", "languages": ["zh-Hans-CN"], "message": None})
+    monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", True)
+    monkeypatch.setattr(ocr, "engine_info", lambda *args, **kwargs: {
+        "available": True, "engine": "rapidocr", "languages": ["zh-Hans", "en"], "message": None})
     monkeypatch.setattr(ocr, "extract_image",
                         lambda path: [ocr.Section(text="图片里的文字", page=None)])
     _, source_id = _source(conn, tmp_path, {"图.png": b"\x89PNG\r\n\x1a\n" + b"0" * 16})

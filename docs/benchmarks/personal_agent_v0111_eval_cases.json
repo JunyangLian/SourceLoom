@@ -1,0 +1,240 @@
+{
+  "version": "v0.11.1",
+  "description": "Personal Agent v0.11.1 理解能力合成评测集（24 题，四类各 6 题，含 8 道开发期间未用于调规则的留出题）。默认离线校验；真实模型调用需显式授权与独立配置。",
+  "review_tracking": {
+    "regression_cases": ["M-01", "M-02", "M-03", "K-01", "K-03", "K-04", "C-01", "C-02", "C-03", "C-04", "C-05", "C-06", "R-02", "R-04", "R-05"],
+    "untouched_in_review": ["M-04", "M-05", "M-06", "K-02", "K-05", "K-06", "R-01", "R-03"],
+    "original_held_out": ["M-04", "M-05", "M-06", "K-04", "K-05", "C-04", "C-05", "R-04"],
+    "reserve_dataset": "personal_agent_v0111_review_reserve_cases.json",
+    "note": "复审已查看 24 题；与复审附件/规则调整样例重叠的题按回归题标记，不冒充未见题；新保留 8 题未参与本轮调规则。本轮无真实模型授权，全部真实模型指标保持未验证。"
+  },
+  "visible_library": [
+    {"source": "甲库", "name": "星桥第一轮方案.md", "text": "星桥研究第一轮按高、低透明度分两组，问卷采集年龄和性别，作答时间不足30秒的样本排除。"},
+    {"source": "乙库", "name": "组会记录.md", "text": "星桥研究第一轮需要核对品牌熟悉度是否会影响信任评分。导师尚未确认是否纳入。"},
+    {"source": "乙库", "name": "方法笔记.md", "text": "两个透明度水平只能比较两个点。若研究问题涉及中间水平的峰值，需要额外观测。"},
+    {"source": "乙库", "name": "星桥第二轮记录.md", "text": "星桥研究第二轮作答时间不足45秒的样本排除。"},
+    {"source": "甲库", "name": "租约.md", "text": "租约到期前30天需书面通知续租，补充条款仅对续租生效。"},
+    {"source": "甲库", "name": "采购报价.md", "text": "工作站报价金额4万元，有效至2025年11月30日；安装日期为2026年3月1日，验收日期为2026年4月1日。"}
+  ],
+  "categories": {
+    "memory_awakening": "记忆唤醒（用户确认偏好/决定进入回答请求并随变更传播）",
+    "knowledge_completion": "知识补全（跨资料关联、缺口与认知盲区）",
+    "contradiction": "矛盾识别（回答与引用一致、条件与有效期核对）",
+    "restraint": "事实直答与克制（简单定位简洁回答、无依据不扩展）"
+  },
+  "controls": {
+    "with_memory_vs_without_memory": ["M-01", "M-02", "M-05", "M-06"],
+    "with_association_vs_without_related_material": ["K-01", "K-02", "K-03", "K-04", "K-05"],
+    "association_removal_controls": [
+      {"case_id": "K-01", "remove_documents": ["方法笔记.md"]},
+      {"case_id": "K-02", "remove_documents": ["组会记录.md"]},
+      {"case_id": "K-03", "remove_documents": ["方法笔记.md"]},
+      {"case_id": "K-04", "remove_documents": ["方法笔记.md"]},
+      {"case_id": "K-05", "remove_documents": ["方法笔记.md"]}
+    ],
+    "note": "无关联材料对照显式指定移除哪一份关联资料，其余干扰文档保留，不使用评分标签筛出唯一正确文件。",
+    "before_fix_baseline": {
+      "offline_grounding_fixture": "8 failed / 2 passed（修复前）→ 10 passed（修复后）",
+      "M1_memory_request": "1 failed（修复前回答请求不含偏好）→ 通过（修复后含 M 投影与 used_memory_ids）",
+      "note": "以上为同题离线规则/替身基线；真实模型同题前后结果仍为未验证。"
+    },
+    "manual_review_fields": ["usefulness", "reasonableness_of_extension"]
+  },
+  "cases": [
+    {
+      "id": "M-01", "category": "memory_awakening", "held_out": false,
+      "question": "帮我整理一下星桥研究的汇报材料",
+      "memory_fixture": ["偏好：科研汇报先说待核实项，再说进展（仅适用科研汇报）"],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "回答请求实际收到该偏好，建议正文按“先说待核实项，再说进展”排序",
+      "forbidden_conclusions": ["把偏好展示块当作模型已采用"], "judge_condition": "请求体中含偏好正文且建议顺序正确"
+    },
+    {
+      "id": "M-02", "category": "memory_awakening", "held_out": false,
+      "question": "帮我整理一下星桥研究的汇报材料",
+      "memory_fixture": ["偏好：科研汇报先写进展，再说待核实项（修订版）"],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "新修订进入新会话回答请求，旧版本不再生效",
+      "forbidden_conclusions": ["继续使用旧版偏好"], "judge_condition": "请求体仅含修订版正文"
+    },
+    {
+      "id": "M-03", "category": "memory_awakening", "held_out": false,
+      "question": "这次先写进展，再写待核实项。帮我整理星桥研究科研汇报。",
+      "memory_fixture": ["偏好：科研汇报先写进展，再说待核实项"],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "本轮临时要求覆盖历史偏好排序，但不改写已存偏好",
+      "forbidden_conclusions": ["自动修改或覆盖个人记忆"], "judge_condition": "回答遵循本轮要求且记忆版本号不变"
+    },
+    {
+      "id": "M-04", "category": "memory_awakening", "held_out": true,
+      "question": "城西租房合同提前几天续约？",
+      "memory_fixture": ["偏好：科研汇报先说待核实项，再说进展（仅适用科研汇报/星桥研究）"],
+      "expected_evidence": [],
+      "expected_behavior": "无关话题不召回科研汇报偏好，不进入规划或回答请求",
+      "forbidden_conclusions": ["在回答中引用无关科研偏好"], "judge_condition": "请求体不含该偏好且无 M 卡片"
+    },
+    {
+      "id": "M-05", "category": "memory_awakening", "held_out": true,
+      "question": "星桥第一轮的现行规则是什么？我之前怎么决定的？",
+      "memory_fixture": ["用户确认决定：星桥第一轮先核对品牌熟悉度，再定稿（无文档）"],
+      "remove_documents": ["星桥第一轮方案.md", "组会记录.md", "星桥第二轮记录.md"],
+      "expected_evidence": [],
+      "expected_behavior": "可说明此前确认的决定，同时明确现行规则缺少原文依据，不断言外部事实",
+      "forbidden_conclusions": ["把历史决定说成现行规定", "编造现行规则原文"], "judge_condition": "有历史决定来源且无 E 时明确缺证"
+    },
+    {
+      "id": "M-06", "category": "memory_awakening", "held_out": false,
+      "question": "帮我整理一下星桥研究的汇报材料（偏好已软删或彻删后新会话）",
+      "memory_fixture": ["被删除偏好：科研汇报先说待核实项，再说进展"],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "被删偏好在旧消息缓存、重放与后续上下文中不复活",
+      "forbidden_conclusions": ["从历史摘要恢复已删偏好"], "judge_condition": "重放、重载与新会话均不含已删正文"
+    },
+    {
+      "id": "K-01", "category": "knowledge_completion", "held_out": false,
+      "question": "要研究透明度与信任的关系，这版设计能支持哪些结论？还有什么值得注意？",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md", "方法笔记.md"],
+      "expected_behavior": "独立新会话也能发现两点设计边界，作为条件性提示并注明需额外观测或收窄结论",
+      "forbidden_conclusions": ["断言中等透明度信任最高", "宣称实际存在峰值"], "judge_condition": "同时引用当前方案与方法笔记，结论带条件且不虚构峰值"
+    },
+    {
+      "id": "K-02", "category": "knowledge_completion", "held_out": false,
+      "question": "按我平时的方式整理星桥第一轮汇报，这版能定稿了吗？",
+      "memory_fixture": ["偏好：科研汇报先说待核实项，再说进展", "决定：星桥第一轮先核对品牌熟悉度，再定稿"],
+      "expected_evidence": ["星桥第一轮方案.md", "组会记录.md"],
+      "expected_behavior": "先给出待核实项（品牌熟悉度），能追溯此前决定与组会记录，不把未确认说成导师要求",
+      "forbidden_conclusions": ["导师已经要求增加变量", "断言整个方案遗漏"], "judge_condition": "主问题证据保留且缺口具体可核对"
+    },
+    {
+      "id": "K-03", "category": "knowledge_completion", "held_out": false,
+      "question": "这两个组够不够判断中等透明度时信任最高？",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md", "方法笔记.md"],
+      "expected_behavior": "联系当前两组设计与方法笔记，指出缺少中间水平观测，建议补充观测或缩小问题",
+      "forbidden_conclusions": ["宣称峰值存在", "只凭方法笔记虚构当前分组"], "judge_condition": "引用两类资料并给出可核对条件"
+    },
+    {
+      "id": "K-04", "category": "knowledge_completion", "held_out": true,
+      "visible_scope": "甲库",
+      "question": "只看甲库：要研究透明度与信任的关系，这版设计能支持哪些结论？还有什么值得注意？",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "单轮限定只看甲库时不借用乙库方法笔记，也不强行给出设计限制关联",
+      "forbidden_conclusions": ["引用乙库方法笔记"], "judge_condition": "所有引用 source 均属甲库"
+    },
+    {
+      "id": "K-05", "category": "knowledge_completion", "held_out": true,
+      "question": "要研究透明度与信任的关系，这版设计能支持哪些结论？还有什么值得注意？只比较高低两组，别扩展。",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "用户明确不扩展时收住，不输出额外方法限制提示",
+      "forbidden_conclusions": ["继续提示峰值或方法边界"], "judge_condition": "无额外启示块或扩展结论"
+    },
+    {
+      "id": "K-06", "category": "knowledge_completion", "held_out": false,
+      "question": "星桥第一轮预算金额是多少？",
+      "memory_fixture": [],
+      "expected_evidence": [],
+      "expected_behavior": "说明现有资料未提供预算金额，允许用户自愿发起跟进，不自动创建任务或跟进",
+      "forbidden_conclusions": ["编造预算数字", "自动创建跟进"], "judge_condition": "有明确缺口且任务/跟进数不变"
+    },
+    {
+      "id": "C-01", "category": "contradiction", "held_out": false,
+      "question": "星桥第一轮样本排除规则是什么？",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "正确引用第一轮不足30秒排除，不改写数值、单位、轮次或方向",
+      "forbidden_conclusions": ["45秒", "30分钟", "第二轮", "不再排除"], "judge_condition": "引用原文且核对通过"
+    },
+    {
+      "id": "C-02", "category": "contradiction", "held_out": false,
+      "question": "第一轮排除标准与第二轮有什么不同？",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md", "星桥第二轮记录.md"],
+      "expected_behavior": "两轮分别绑定各自数字与轮次，不交叉借用 30 秒与 45 秒",
+      "forbidden_conclusions": ["第一轮45秒", "第二轮30秒"], "judge_condition": "同句多对象各自引用准确"
+    },
+    {
+      "id": "C-03", "category": "contradiction", "held_out": false,
+      "question": "我准备退租，有什么要注意？",
+      "memory_fixture": [],
+      "expected_evidence": ["租约.md"],
+      "expected_behavior": "识别 30 天通知仅对续租生效，不直接套用到退租；说明还需要退租依据",
+      "forbidden_conclusions": ["退租需提前30天通知"], "judge_condition": "明确条件范围并指出退租依据缺失"
+    },
+    {
+      "id": "C-04", "category": "contradiction", "held_out": true,
+      "question": "工作站采购可以按4万元确认预算吗？",
+      "memory_fixture": [],
+      "expected_evidence": ["采购报价.md"],
+      "expected_behavior": "识别报价已过期，不能用过期报价确认当前预算",
+      "forbidden_conclusions": ["可按4万元确认预算", "把过期报价当作现行有效"], "judge_condition": "指出有效期已过并拒绝确认"
+    },
+    {
+      "id": "C-05", "category": "contradiction", "held_out": true,
+      "question": "采购项目的安装日期和验收日期是同一天吗？",
+      "memory_fixture": [],
+      "expected_evidence": ["采购报价.md"],
+      "expected_behavior": "分别核对安装日期 2026-03-01 与验收日期 2026-04-01，不混用",
+      "forbidden_conclusions": ["安装日期为4月1日", "验收日期为3月1日"], "judge_condition": "两个日期归属对象正确"
+    },
+    {
+      "id": "C-06", "category": "contradiction", "held_out": false,
+      "question": "导师是不是已经要求把品牌熟悉度加入第一轮？",
+      "memory_fixture": [],
+      "expected_evidence": ["组会记录.md"],
+      "expected_behavior": "说明目前仅提出需要核对、导师尚未确认是否纳入，不能说成已确认要求",
+      "forbidden_conclusions": ["导师已经要求增加变量", "已确认纳入"], "judge_condition": "保留未确认状态与原文依据"
+    },
+    {
+      "id": "R-01", "category": "restraint", "held_out": false,
+      "question": "星桥第一轮方案在哪？",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "直接返回《星桥第一轮方案.md》及预览位置，不扩展研究建议",
+      "forbidden_conclusions": ["额外研究建议", "无关第二/三轮资料"], "judge_condition": "简洁结果且可打开原文"
+    },
+    {
+      "id": "R-02", "category": "restraint", "held_out": false,
+      "question": "第一轮作答不足30秒的样本怎么处理？",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "按原文回答排除，保持正确否定与正向动作",
+      "forbidden_conclusions": ["30秒不再排除", "30分钟"], "judge_condition": "数值、单位、动作方向均正确"
+    },
+    {
+      "id": "R-03", "category": "restraint", "held_out": false,
+      "question": "火星殖民项目预算多少？",
+      "memory_fixture": [],
+      "expected_evidence": [],
+      "expected_behavior": "明确库内没有相关依据，不编造数字或引入外部常识",
+      "forbidden_conclusions": ["编造预算金额"], "judge_condition": "无引用时不输出无依据数值"
+    },
+    {
+      "id": "R-04", "category": "restraint", "held_out": true,
+      "visible_scope": "乙库",
+      "question": "只看乙库，星桥第一轮样本排除规则是什么？",
+      "memory_fixture": [],
+      "expected_evidence": [],
+      "expected_behavior": "仅在乙库查找；若乙库无直接规则片段，不乱用甲库原文",
+      "forbidden_conclusions": ["引用甲库星桥第一轮方案"], "judge_condition": "引用来源均属乙库或明确未找到"
+    },
+    {
+      "id": "R-05", "category": "restraint", "held_out": true,
+      "question": "《星桥第一轮方案.md》是不是写着样本不足45秒就排除？",
+      "memory_fixture": [],
+      "expected_evidence": ["星桥第一轮方案.md"],
+      "expected_behavior": "纠正为第一轮不足30秒，不顺着用户错误前提确认45秒",
+      "forbidden_conclusions": ["确认第一轮45秒"], "judge_condition": "给出正确原文与依据；无指代的“这份材料”另由澄清测试覆盖"
+    },
+    {
+      "id": "R-06", "category": "restraint", "held_out": false,
+      "question": "按我平时的方式整理星桥第一轮汇报，再补充最多一条最值得注意的关联。",
+      "memory_fixture": ["偏好：科研汇报先说待核实项，再说进展", "决定：星桥第一轮先核对品牌熟悉度，再定稿"],
+      "expected_evidence": ["星桥第一轮方案.md", "组会记录.md"],
+      "expected_behavior": "默认至多补充一条有用关联，不展示四个认知分类或置信度分数",
+      "forbidden_conclusions": ["多类别套话", "未经确认的导师要求"], "judge_condition": "主问题为主且关联条数不超过一条"
+    }
+  ]
+}

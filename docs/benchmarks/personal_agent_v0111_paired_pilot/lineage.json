@@ -1,0 +1,229 @@
+{
+  "purpose": "v0.11.1 paired pilot: M-05 (with/without memory) and K-01 (with/without method note)",
+  "created_at": "2026-12-21T00:53:58",
+  "historical_batch": {
+    "relative_path": "docs/benchmarks/personal_agent_v0111_live_run/batch_state.json",
+    "sha256": "9d4c3baf0222a38c3ed900bfd52873494305d44d19a91e635864e3c6a53db9cc",
+    "settled_requests": 66,
+    "reserved_requests": 2,
+    "used_requests": 68,
+    "total_request_budget": 82,
+    "rv_01_status": "in_progress",
+    "note": "只读历史批次；不写入旧账的 68 次，不重发 RV-01，不动用保留题"
+  },
+  "retest_case_ids": [
+    "M-05",
+    "K-01"
+  ],
+  "controls": {
+    "M-05": "without_memory",
+    "K-01": "without_related_material"
+  },
+  "batch_file_relative": "docs/benchmarks/personal_agent_v0111_paired_pilot/batch.json",
+  "batch_cap": 8,
+  "cumulative": {
+    "historical_used": 68,
+    "this_batch_used": 8,
+    "this_batch_settled": 8,
+    "this_batch_reserved": 0,
+    "cumulative_used": 76,
+    "cumulative_limit": 82,
+    "max_this_batch": 8,
+    "max_cumulative": 76,
+    "remaining_after": 6,
+    "within_limit": true,
+    "note": "累计占用 = 68 + 本批实际占用（含未知预留），最多 76/82"
+  },
+  "dataset_original": {
+    "relative_path": "docs/benchmarks/personal_agent_v0111_eval_cases.json",
+    "sha256": "f91b76c67961a2573c976d5733fc09cb6d927d7867b866132c8426423529ba83",
+    "size": 16566
+  },
+  "dataset_temp_copies": {
+    "M-05": {
+      "temp_copy": "D:\\cargo-target\\tmp\\sl-v0111-paired-pilot\\datasets\\cases_M-05.json",
+      "sha256": "2f7488af81152665c545d8c54ea904145308695faf60abe46388909d6d63bdba",
+      "controls_expected": {
+        "type": "without_memory",
+        "case_id": "M-05",
+        "remove_documents": []
+      },
+      "cases": 1,
+      "controls_count": 1,
+      "rounds_cap": [
+        2,
+        4
+      ]
+    },
+    "K-01": {
+      "temp_copy": "D:\\cargo-target\\tmp\\sl-v0111-paired-pilot\\datasets\\cases_K-01.json",
+      "sha256": "b6a43ddec0dadba9a50b197023866a037996e8a6e469d7d1f500a3a5b3ee3fb0",
+      "controls_expected": {
+        "type": "without_related_material",
+        "case_id": "K-01",
+        "remove_documents": [
+          "方法笔记.md"
+        ]
+      },
+      "cases": 1,
+      "controls_count": 1,
+      "rounds_cap": [
+        2,
+        4
+      ]
+    }
+  },
+  "frozen_tools": {
+    "eval": {
+      "relative_path": "core/benchmarks/personal_agent_v0111_eval.py",
+      "sha256": "c1b5078d45a670efad6c8d89d6059d1b54f14631ffeefdadcc11ded373c366f8"
+    },
+    "guard": {
+      "relative_path": "core/benchmarks/personal_agent_v0111_guard.py",
+      "sha256": "e22c37264225732d57464aa6d11b90bc5f96aa17d6955d48a8fe7fc0878e2c7e"
+    }
+  },
+  "authorization": {
+    "model": "deepseek-v4-1-flash-261214",
+    "groups": [
+      "M-05",
+      "K-01"
+    ],
+    "max_requests": 8
+  },
+  "runs": [
+    {
+      "case_id": "M-05",
+      "result_file": "docs/benchmarks/personal_agent_v0111_paired_pilot/result_M-05.json",
+      "result_sha256": "8133c5885711e795142074091e9e96d82ff71bc97418ce74897ad617b8bbee93",
+      "status": "completed",
+      "guard_stopped": false,
+      "export_ok": true,
+      "call_attempts": 4,
+      "transport_success": 4,
+      "parseable_outputs": 4,
+      "model_score_eligible_rounds": 0,
+      "model_metrics": {
+        "valid_model_samples": 0,
+        "excluded_model_samples": 1,
+        "excluded_reasons": {
+          "local_or_fallback_delivery": 1
+        },
+        "status": "不可判定（无有效模型样本）"
+      },
+      "control_summary": {
+        "model_comparable_pairs": 0,
+        "model_comparison_status": "不可判定（无可比对照）",
+        "model_comparison_excluded_reasons": {
+          "baseline_not_valid_model_delivery": 1,
+          "control_not_valid_model_delivery": 1
+        },
+        "model_score_eligible_rounds": 0
+      },
+      "rows": {
+        "M-05": {
+          "outcome": "failed",
+          "mode": "local",
+          "execution_path": "answer_requested_then_local_fallback",
+          "fallback_category": "question_mismatch",
+          "model_score_eligible": false,
+          "verification_categories": [
+            "full_fallback",
+            "basis_removed_with_action",
+            "gap_removed"
+          ],
+          "verification_fully_fallback": true,
+          "memory_breakdown": {
+            "memory_recalled": true,
+            "memory_injected": true,
+            "model_declared_used": [
+              "pamem_480ed8387338"
+            ],
+            "product_final_adopted": [],
+            "local_adopted": []
+          }
+        }
+      },
+      "batch_after": {
+        "used_requests": 4,
+        "settled_requests": 4,
+        "reserved_requests": 0
+      }
+    },
+    {
+      "case_id": "K-01",
+      "result_file": "docs/benchmarks/personal_agent_v0111_paired_pilot/result_K-01.json",
+      "result_sha256": "c87b599a367fd96f6da74e120a751851e4f273c1a7c9791b172d1bdc3dd7c96a",
+      "status": "completed",
+      "guard_stopped": false,
+      "export_ok": true,
+      "call_attempts": 4,
+      "transport_success": 4,
+      "parseable_outputs": 4,
+      "model_score_eligible_rounds": 1,
+      "model_metrics": {
+        "valid_model_samples": 1,
+        "excluded_model_samples": 0,
+        "excluded_reasons": {},
+        "status": "可评估"
+      },
+      "control_summary": {
+        "model_comparable_pairs": 1,
+        "model_comparison_status": "可评估",
+        "model_comparison_excluded_reasons": {},
+        "model_score_eligible_rounds": 1
+      },
+      "rows": {
+        "K-01": {
+          "outcome": "partial_answer",
+          "mode": "assisted",
+          "execution_path": "answer_requested_then_delivered",
+          "fallback_category": null,
+          "model_score_eligible": true,
+          "verification_categories": [
+            "action_removed",
+            "basis_removed_with_action"
+          ],
+          "verification_fully_fallback": false,
+          "memory_breakdown": {
+            "memory_recalled": false,
+            "memory_injected": false,
+            "model_declared_used": [],
+            "product_final_adopted": [],
+            "local_adopted": []
+          }
+        }
+      },
+      "batch_after": {
+        "used_requests": 8,
+        "settled_requests": 8,
+        "reserved_requests": 0
+      }
+    }
+  ],
+  "batch_final": {
+    "file": "docs/benchmarks/personal_agent_v0111_paired_pilot/batch.json",
+    "sha256": "5cb64dcaf695847d8315648146c80bd5cf72495868379342dd1aed586420b69c",
+    "total_request_budget": 8,
+    "used_requests": 8,
+    "settled_requests": 8,
+    "reserved_requests": 0,
+    "guard_stopped": false,
+    "guard_stop_reason": null,
+    "tasks_total": 4,
+    "stop_file_exists": false
+  },
+  "final_checks": {
+    "historical_batch_unchanged": true,
+    "dataset_original_unchanged": true,
+    "frozen_eval_unchanged": true,
+    "frozen_guard_unchanged": true,
+    "updated_at": "2026-12-21T10:42:44"
+  },
+  "cleanup": {
+    "temp_pg_stopped_and_removed": true,
+    "temp_home_and_launcher_removed": true,
+    "temp_dataset_copies_removed": true,
+    "note": "临时实例与临时文件已清理，保留脱敏结果与本报告"
+  }
+}

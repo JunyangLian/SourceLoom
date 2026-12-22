@@ -33,7 +33,7 @@ def _isolated_schema(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_rapidocr(monkeypatch):
-    """默认测试走 Windows OCR；需要测 RapidOCR 时在用例内覆盖为 True。"""
+    """默认禁用真实 RapidOCR；需要测 OCR 的用例显式打开替身或覆盖为 True。"""
     monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", False)
 
 

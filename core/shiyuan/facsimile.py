@@ -288,12 +288,12 @@ def _is_image(path: Path) -> bool:
 
 
 def _ocr_engine(conn) -> str:
-    """按 OCR 设置与引擎可用性，选出图片页文字识别用的引擎。"""
+    """图片页文字识别固定使用随包 PP-OCRv6（RapidOCR）。"""
     from . import indexer  # 延迟导入：索引模块较重，且只在处理图片时需要
 
     engine = indexer._route_engine("", 0, ocr.plan_engines(conn))
     if engine is None:
-        raise ValueError("没有可用的 OCR 引擎：请安装 RapidOCR，或在系统里添加 OCR 语言包")
+        raise ValueError("没有可用的 OCR 引擎：请安装 RapidOCR 与 PP-OCRv6 模型")
     return engine
 
 
@@ -307,15 +307,7 @@ def _ocr_lines(page: _ImagePage) -> list[dict]:
         image = image.resize((max(1, round(image.width * scale)),
                               max(1, round(image.height * scale))))
     try:
-        if page.engine == "rapidocr":
-            section = ocr._rapid_section(ocr._rapid_items_for_image(image), None)
-        else:
-            temp = ocr._temp_png(image)
-            try:
-                sections = ocr.extract_image(temp)
-            finally:
-                temp.unlink(missing_ok=True)
-            section = sections[0] if sections else None
+        section = ocr._rapid_section(ocr._rapid_items_for_image(image), None)
     except ocr.OcrUnavailable as exc:
         raise ValueError(f"OCR 不可用：{exc}") from exc
     fitz = _fitz()

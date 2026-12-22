@@ -19,8 +19,10 @@ def conn(tmp_path):
 
 
 def _fake_engine(monkeypatch, available: bool = True):
-    info = {"available": available, "engine": "windows-ocr", "label": "Windows OCR",
-            "languages": ["zh-Hans-CN"], "message": None if available else "无可用语言包"}
+    info = {"available": available, "engine": "rapidocr", "label": "PP-OCRv6 small",
+            "languages": ["zh-Hans", "en"] if available else [],
+            "message": None if available else "未安装 RapidOCR"}
+    monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", available)
     monkeypatch.setattr(ocr, "engine_info", lambda *args, **kwargs: info)
     return info
 
@@ -222,18 +224,12 @@ def test_api_ocr_rejects_when_engine_unavailable(client, tmp_path, monkeypatch):
 
 def test_default_routes_scanned_pdf_to_rapidocr(conn, tmp_path, monkeypatch):
     _fake_engine(monkeypatch)
-    monkeypatch.setattr(ocr, "_RAPID_AVAILABLE", True)
-    calls = {"windows": 0, "rapid": 0}
-
-    def fake_windows(path, **kwargs):
-        calls["windows"] += 1
-        return []
+    calls = {"rapid": 0}
 
     def fake_rapid(path, **kwargs):
         calls["rapid"] += 1
         return [ocr.Section(text="扫描件 麒麟", page=1, boxes=[[1, 2, 30, 12]])]
 
-    monkeypatch.setattr(ocr, "extract_pdf", fake_windows)
     monkeypatch.setattr(ocr, "extract_pdf_rapid", fake_rapid)
     root = tmp_path / "扫描件"
     root.mkdir()
@@ -248,7 +244,7 @@ def test_default_routes_scanned_pdf_to_rapidocr(conn, tmp_path, monkeypatch):
     result = indexer.index_ocr_pending(conn, source_id)
 
     assert result["indexed"] == 1
-    assert calls == {"windows": 0, "rapid": 1}
+    assert calls == {"rapid": 1}
     signature = conn.execute(
         "SELECT parser_signature FROM parse_artifacts WHERE parser_signature LIKE 'l2.%'"
     ).fetchone()["parser_signature"]
@@ -285,35 +281,26 @@ def test_ocr_policy_settings_default_and_validation(client, conn, monkeypatch):
     assert saved.json()["policy"] == "rapidocr"
 
 
-def test_oversized_image_is_downscaled_or_tiled(tmp_path):
+def test_oversized_image_is_downscaled_or_tiled(monkeypatch):
     from PIL import Image
 
-    wide = tmp_path / "wide.png"
-    Image.new("RGB", (12000, 1000), "white").save(wide)
-    tiles = ocr._windows_tiles(wide)
-    try:
-        assert len(tiles) == 1
-        assert tiles[0][0] != wide
-        with Image.open(tiles[0][0]) as image:
-            assert max(image.size) <= ocr.WINDOWS_MAX_IMAGE_DIM
-    finally:
-        for _, _, _, temp in tiles:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
+    calls: list[tuple[int, int]] = []
 
-    huge = tmp_path / "huge.png"
-    Image.new("RGB", (21000, 1000), "white").save(huge)
-    tiles = ocr._windows_tiles(huge)
-    try:
-        assert len(tiles) >= 3
-        for path, _, _, temp in tiles:
-            assert path == temp
-            with Image.open(path) as image:
-                assert max(image.size) <= ocr.WINDOWS_TILE_SIZE
-    finally:
-        for _, _, _, temp in tiles:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
+    def fake_run(image):
+        calls.append(image.size)
+        return []
+
+    monkeypatch.setattr(ocr, "_run_rapid", fake_run)
+    wide = Image.new("RGB", (12000, 1000), "white")
+    assert ocr._rapid_items_for_image(wide) == []
+    assert calls == [(12000, 1000)]
+
+    calls.clear()
+    huge = Image.new("RGB", (1000, 4200), "white")
+    assert ocr._rapid_items_for_image(huge) == []
+    assert len(calls) >= 3
+    assert all(height <= ocr.RAPID_TILE_HEIGHT for _, height in calls)
+    assert all(width == 1000 for width, _ in calls)
 
 
 def test_empty_image_is_empty_not_failed(conn, tmp_path, monkeypatch):

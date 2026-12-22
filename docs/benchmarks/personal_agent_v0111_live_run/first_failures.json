@@ -1,0 +1,10 @@
+{
+  "status": "stopped_on_consecutive_transport_failures",
+  "first_failures": [
+    "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。",
+    "模型结论与引用原文不一致，已拦截并回退本地查证结果。",
+    "模型调用暂时不可用，已降级为本地整理结果。"
+  ],
+  "note": "来自批次清单的真实首次失败；阶段 A 无传输失败但 5 题均有被引用核验移除的模型子句；阶段 B 连续传输失败，阶段 C RV-01 状态不明按占用计。",
+  "initial_blocked_record": "first_failures_initial_blocked.json"
+}

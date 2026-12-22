@@ -113,7 +113,7 @@ flowchart LR
 
 ### 本地翻译
 
-从检索页的「翻译文本」或文档预览进入翻译。默认在本机完成中英互译。默认使用 CTranslate2 与 OPUS-MT 模型（CPU、离线），模型按需下载到数据目录；配置生成模型后可以改用模型翻译。翻译时会保留代码块、URL、表格结构与占位符。
+从检索页的「翻译文本」或文档预览进入翻译。配置生成模型后可使用模型翻译；安装包不再内置 CTranslate2 离线小模型引擎（需要时可在源码环境安装 `ctranslate2` 与 `sentencepiece` 后运行）。翻译时会保留代码块、URL、表格结构与占位符。
 
 ### 项目知识空间（核心 API 与 MCP）
 
@@ -492,7 +492,7 @@ For PDFs and images, SourceLoom can produce a translated copy that keeps the ori
 
 ### Local translation
 
-Chinese-to-English and English-to-Chinese translation runs on your machine. It uses CTranslate2 with OPUS-MT models (CPU, offline) by default, downloading models to the data directory on demand, and can switch to a generative model once one is configured. Code blocks, URLs, table structure and placeholders are preserved.
+Chinese-to-English and English-to-Chinese translation is available through a configured generative model. The installer no longer bundles the CTranslate2 offline model engine; to use it, install `ctranslate2` and `sentencepiece` in a source environment. Code blocks, URLs, table structure and placeholders are preserved.
 
 ### Project knowledge spaces (core API and MCP)
 

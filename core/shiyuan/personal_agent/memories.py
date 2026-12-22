@@ -1024,14 +1024,35 @@ def _scrub_assistant_message_memory(
     mems = [m for m in orig_mems if str((m or {}).get("memory_id") or "") != memory_id]
     created_mems = [m for m in orig_created if str((m or {}).get("memory_id") or "") != memory_id]
     maint_acts = [a for a in orig_maint if str((a or {}).get("memory_id") or "") != memory_id]
+    purged_used = any(
+        isinstance(m, dict)
+        and str(m.get("memory_id") or "") == memory_id
+        and bool(m.get("used"))
+        for m in orig_mems
+    )
 
     new_blocks: list[dict[str, Any]] = []
     blocks_changed = False
+    model_blocks_removed = False
     for blk in orig_blocks:
         if not isinstance(blk, dict):
             continue
         subtype = blk.get("block_subtype")
         label = str(blk.get("label") or "")
+        if purged_used and blk.get("kind") in {"suggestion", "inference"}:
+            blocks_changed = True
+            model_blocks_removed = True
+            continue
+        if (
+            blk.get("kind") == "notice"
+            and (
+                label.startswith("历史决定存在冲突")
+                or (label.startswith("历史决定") and "未注明批次" in str(blk.get("content") or ""))
+            )
+        ):
+            blocks_changed = True
+            model_blocks_removed = True
+            continue
         if subtype == "recalled_memories" or label.startswith("个人记忆"):
             blocks_changed = True
             if mems:
@@ -1070,6 +1091,15 @@ def _scrub_assistant_message_memory(
                 new_blocks.append(blk_copy)
         else:
             new_blocks.append(blk)
+
+    if model_blocks_removed:
+        blocks_changed = True
+        new_blocks.append({
+            "kind": "notice",
+            "label": "相关记忆已删除",
+            "content": "相关记忆已彻底删除，原模型建议已移除，请以原文依据为准。",
+            "citations": [],
+        })
 
     changed = (
         len(mems) != len(orig_mems)
@@ -1533,6 +1563,39 @@ def forget_by_instruction(
     }
 
 
+def memory_allowed_in_source(conn, memory_id: str, source_id: str | None) -> bool:
+    """本轮限定知识库时：纯文档衍生的记忆不得跨库召回；独立用户偏好/决定与文档事实分开处理。"""
+    if not source_id:
+        return True
+    rows = conn.execute(
+        "SELECT source_kind, source_id, ref_json FROM pa_memory_sources WHERE memory_id = ?",
+        (memory_id,),
+    ).fetchall()
+    if not rows:
+        return True
+    doc_sources: list[str] = []
+    has_independent_source = False
+    for r in rows:
+        kind = str(r["source_kind"] or "")
+        sid = str(r["source_id"] or "")
+        if not sid and r["ref_json"]:
+            try:
+                ref = json.loads(r["ref_json"]) if isinstance(r["ref_json"], str) else r["ref_json"]
+            except (TypeError, ValueError):
+                ref = None
+            if isinstance(ref, dict):
+                sid = str(ref.get("source_id") or "")
+        if kind == "document_ref" or sid:
+            doc_sources.append(sid)
+        else:
+            has_independent_source = True
+    if not doc_sources:
+        return True
+    if source_id in doc_sources:
+        return True
+    return has_independent_source
+
+
 def recall_memories(
     conn,
     *,
@@ -1540,6 +1603,7 @@ def recall_memories(
     task_id: str | None = None,
     max_items: int = 5,
     max_chars: int = 1200,
+    source_id: str | None = None,
 ) -> dict[str, Any]:
     """按主题/任务范围/时效与来源复核召回最多 N 条个人记忆（M1..M5），无关记忆绝不进模型。"""
     rows = conn.execute(
@@ -1553,6 +1617,8 @@ def recall_memories(
     candidates: list[tuple[int, Any, list[dict[str, Any]], str, bool]] = []
     for row in rows:
         st = str(row["scope_type"] or "topic")
+        if source_id and not memory_allowed_in_source(conn, row["memory_id"], source_id):
+            continue
         # 1) 作用域强过滤
         if st == "task":
             if not task_id or row["scope_task_id"] != task_id:
@@ -1624,6 +1690,7 @@ def recall_memories(
             {
                 "id": f"M{m_idx}",
                 "memory_id": row["memory_id"],
+                "revision": int(row["current_revision"]),
                 "category": row["category"],
                 "category_label": _CATEGORY_LABELS.get(row["category"], row["category"]),
                 "title": row["title"],
@@ -1645,6 +1712,85 @@ def recall_memories(
         "items": selected,
         "has_local_only": any_local_only,
         "total_chars": used_chars,
+    }
+
+
+def refresh_recalled_items(
+    conn,
+    items: list[dict[str, Any]] | None,
+    *,
+    source_id: str | None = None,
+) -> dict[str, Any]:
+    """在模型调用前后重新核验已召回记忆；返回最新投影、变更编号与被剔除编号。
+
+    - 仅保留仍为 active 且来源核验通过的条目；
+    - 修订、正文、范围、确认状态、核验状态、local_only 等任一变化都标记为 changed；
+    - 不修改数据库内已有消息，只供本轮决定是否继续采用模型输出。
+    """
+    fresh_items: list[dict[str, Any]] = []
+    changed_ids: list[str] = []
+    dropped_ids: list[str] = []
+    any_local_only = False
+    for item in items or []:
+        code = str(item.get("id") or "")
+        mid = str(item.get("memory_id") or "")
+        if source_id and not memory_allowed_in_source(conn, mid, source_id):
+            dropped_ids.append(code)
+            continue
+        row = conn.execute("SELECT * FROM pa_memories WHERE memory_id = ?", (mid,)).fetchone()
+        if row is None:
+            dropped_ids.append(code)
+            continue
+        checked_row, proj_sources, local_only = _sync_live_verification(conn, row)
+        if str(checked_row["status"]) != "active":
+            dropped_ids.append(code)
+            continue
+        vstate = str(checked_row["verify_state"] or "current")
+        warning = None
+        if vstate != "current":
+            warning = "原依据已变化或撤出，但该记录为用户独立确认决定"
+        fresh = {
+            "id": code,
+            "memory_id": mid,
+            "revision": int(checked_row["current_revision"]),
+            "category": checked_row["category"],
+            "category_label": _CATEGORY_LABELS.get(checked_row["category"], checked_row["category"]),
+            "title": checked_row["title"],
+            "content": checked_row["content"],
+            "why_remembered": checked_row["why_remembered"],
+            "scope_type": checked_row["scope_type"],
+            "scope_label": _scope_label(checked_row, conn),
+            "source_summary": checked_row["source_summary"],
+            "user_confirmed": bool(checked_row["user_confirmed"]),
+            "locked": bool(checked_row["locked"]),
+            "verify_state": vstate,
+            "source_warning": warning,
+            "local_only": bool(local_only),
+            "sources": proj_sources,
+        }
+        compare_keys = (
+            "title", "content", "category", "scope_type", "scope_label", "source_summary",
+            "user_confirmed", "locked", "verify_state", "local_only", "revision",
+        )
+        if item.get("revision") is not None:
+            changed = any(item.get(k) != fresh.get(k) for k in compare_keys)
+        else:
+            changed = any(
+                k in item and item.get(k) != fresh.get(k)
+                for k in ("title", "content", "category", "scope_type", "scope_label", "user_confirmed", "locked", "verify_state", "local_only")
+            )
+        if changed:
+            changed_ids.append(code)
+        if item.get("used"):
+            fresh["used"] = True
+        if local_only:
+            any_local_only = True
+        fresh_items.append(fresh)
+    return {
+        "items": fresh_items,
+        "changed_ids": changed_ids,
+        "dropped_ids": dropped_ids,
+        "has_local_only": any_local_only,
     }
 
 

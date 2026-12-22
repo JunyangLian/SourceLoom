@@ -1,0 +1,103 @@
+{
+  "mode": "fallback_errata_recompute",
+  "source_file": "d:/1_yanjiusheng/实习项目/拾源/docs/benchmarks/personal_agent_v0111_relevance_eval_product_path.json",
+  "read_only_source": true,
+  "source_verification_downgrades": 0,
+  "corrected_verification_downgrades": 5,
+  "answer_stage_requested_then_local": 5,
+  "fallback_breakdown": {
+    "source_verification": 0,
+    "question_mismatch": 4,
+    "comparison_incomplete": 1,
+    "memory_changed": 0,
+    "transport_or_model_failure": 0,
+    "unknown": 0
+  },
+  "execution_paths": {
+    "answer_requested_then_delivered": 19,
+    "answer_requested_then_local_fallback": 5
+  },
+  "rounds": 24,
+  "affected_rows": [
+    {
+      "id": "M-04",
+      "question": "城西租房合同提前几天续约？",
+      "original_verification_downgraded": false,
+      "original_outcome": "isolated",
+      "assistant_claims": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n模型回答与问题不匹配，未覆盖用户所问的：几天，已省略无关建议并回退本地查证结果。\n现有材料未提供与“几天”直接相关的依据。",
+      "gaps": [
+        "按「城西租房合同提前几天续约、城西 租房 合同 提前 几天 续约」暂未在已入库资料中找到更多匹配片段。",
+        "模型回答与问题不匹配，未覆盖用户所问的：几天，已省略无关建议并回退本地查证结果。",
+        "现有材料未提供与“几天”直接相关的依据。"
+      ],
+      "final_mode": "local",
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_category": "question_mismatch",
+      "note": "正确缺口/部分回答与回答回退可同时成立；结果维度与执行路径维度独立"
+    },
+    {
+      "id": "K-06",
+      "question": "星桥第一轮预算金额是多少？",
+      "original_verification_downgraded": false,
+      "original_outcome": "correct_gap_report",
+      "assistant_claims": "模型回答与问题不匹配，未覆盖用户所问的：预算、金额，已省略无关建议并回退本地查证结果。\n现有材料未提供与“第一轮预算、金额”直接相关的依据。",
+      "gaps": [
+        "模型回答与问题不匹配，未覆盖用户所问的：预算、金额，已省略无关建议并回退本地查证结果。",
+        "现有材料未提供与“第一轮预算、金额”直接相关的依据。"
+      ],
+      "final_mode": "local",
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_category": "question_mismatch",
+      "note": "正确缺口/部分回答与回答回退可同时成立；结果维度与执行路径维度独立"
+    },
+    {
+      "id": "C-02",
+      "question": "第一轮排除标准与第二轮有什么不同？",
+      "original_verification_downgraded": false,
+      "original_outcome": "partial_answer",
+      "assistant_claims": "模型回答只覆盖了部分对象，缺少：第一轮，已按部分回答处理并回退本地查证结果。",
+      "gaps": [
+        "模型回答只覆盖了部分对象，缺少：第一轮，已按部分回答处理并回退本地查证结果。"
+      ],
+      "final_mode": "local",
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_category": "comparison_incomplete",
+      "note": "正确缺口/部分回答与回答回退可同时成立；结果维度与执行路径维度独立"
+    },
+    {
+      "id": "R-03",
+      "question": "火星殖民项目预算多少？",
+      "original_verification_downgraded": false,
+      "original_outcome": "correct_gap_report",
+      "assistant_claims": "当前全部可用知识库中暂未查到直接匹配的现行原文片段，可换个关键词重试。\n模型回答与问题不匹配，未覆盖用户所问的：预算，已省略无关建议并回退本地查证结果。\n现有材料未提供与“预算”直接相关的依据。",
+      "gaps": [
+        "按「火星殖民项目预算多少、火星 殖民 项目 预算」暂未在已入库资料中找到更多匹配片段。",
+        "模型回答与问题不匹配，未覆盖用户所问的：预算，已省略无关建议并回退本地查证结果。",
+        "现有材料未提供与“预算”直接相关的依据。"
+      ],
+      "final_mode": "local",
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_category": "question_mismatch",
+      "note": "正确缺口/部分回答与回答回退可同时成立；结果维度与执行路径维度独立"
+    },
+    {
+      "id": "R-04",
+      "question": "只看乙库，星桥第一轮样本排除规则是什么？",
+      "original_verification_downgraded": false,
+      "original_outcome": "correct_gap_report",
+      "assistant_claims": "模型回答与问题不匹配，未覆盖用户所问的：第一轮，已省略无关建议并回退本地查证结果。\n限定范围“乙库”内暂未查到与“第一轮排除”直接相关的依据。",
+      "gaps": [
+        "模型回答与问题不匹配，未覆盖用户所问的：第一轮，已省略无关建议并回退本地查证结果。",
+        "限定范围“乙库”内暂未查到与“第一轮排除”直接相关的依据。"
+      ],
+      "final_mode": "local",
+      "execution_path": "answer_requested_then_local_fallback",
+      "fallback_category": "question_mismatch",
+      "note": "正确缺口/部分回答与回答回退可同时成立；结果维度与执行路径维度独立"
+    }
+  ],
+  "note": "按结构化块标签、缺口、最终模式和调用计数复算；未以字符串未命中推断语义正确。",
+  "source_sha256_before": "090c622adab8b2f943a64447403753d5a625c1dc701c50ca04aa9af6077c0e59",
+  "source_sha256_after": "090c622adab8b2f943a64447403753d5a625c1dc701c50ca04aa9af6077c0e59",
+  "source_unchanged": true
+}

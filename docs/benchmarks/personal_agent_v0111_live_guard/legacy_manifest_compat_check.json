@@ -1,0 +1,34 @@
+{
+  "note": "仅对临时副本执行旧清单兼容检查；原 batch_state.json 未改动、未作为恢复入口直接运行，未发起任何请求。",
+  "temp_copy_relative": "D:\\cargo-target\\tmp\\sl-v0111-guard-legacy\\batch_state.json",
+  "initialize_allowed_continue": false,
+  "guard_stopped": true,
+  "guard_stop_reason": "legacy_manifest_requires_new_batch",
+  "guard_conflicts": [
+    {
+      "kind": "legacy_manifest_requires_new_batch",
+      "note": "旧清单缺少守卫字段；仅兼容读取，保守停止，不回减历史占用"
+    }
+  ],
+  "used_requests_before_after": [
+    68,
+    68
+  ],
+  "settled_requests_before_after": [
+    66,
+    66
+  ],
+  "reserved_requests_before_after": [
+    2,
+    2
+  ],
+  "rv01_status_before_after": [
+    "in_progress",
+    "in_progress"
+  ],
+  "tasks_count_before_after": [
+    34,
+    34
+  ],
+  "stop_file_written_to_copy": true
+}

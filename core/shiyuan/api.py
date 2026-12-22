@@ -558,11 +558,11 @@ def _run_ocr(source_id: str) -> None:
 
 @app.post("/api/sources/{source_id}/ocr", status_code=202)
 def start_ocr(source_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    """按策略做深度解析：默认使用随包的 PP-OCRv6（精度优先），可显式切换 Windows OCR。"""
+    """按固定策略做深度解析：使用随包的 PP-OCRv6（RapidOCR）。"""
     if store.get_source(conn, source_id) is None:
         raise HTTPException(status_code=404, detail="数据源不存在")
     plan = ocr.plan_engines(conn)
-    if not plan["windows"] and not plan["rapidocr"]:
+    if not plan["rapidocr"]:
         raise HTTPException(status_code=400, detail="没有可用的 OCR 引擎")
     if not scanner.request_scan(source_id):
         raise HTTPException(status_code=409, detail="该数据源正在同步，请稍后再试")
@@ -575,7 +575,8 @@ def start_ocr(source_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> d
 
 
 @app.get("/api/search")
-def run_search(request: Request, q: str = "", limit: int = 50, offset: int = 0,
+def run_search(request: Request, q: str = Query(default="", max_length=2000),
+               limit: int = 50, offset: int = 0,
                source_id: str | None = None, ext: str | None = None,
                project_id: str | None = None, scope: str | None = None,
                mtime_days: int | None = None,
@@ -1250,6 +1251,11 @@ def put_translation_settings(payload: TranslationSettingsPayload,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/translate/engine")
+def translate_engine() -> dict:
+    return translation.engine_status()
+
+
 @app.get("/api/translate/models")
 def translate_models() -> dict:
     return translation.models_status()
@@ -1259,6 +1265,8 @@ def translate_models() -> dict:
 def download_translate_model(payload: TranslateModelPayload) -> dict:
     try:
         return translation.start_download(payload.pair)
+    except translation.ModelMissing as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1888,7 +1896,7 @@ def retry_index_job(job_id: str, conn: sqlite3.Connection = Depends(get_conn)) -
         raise HTTPException(status_code=404, detail="任务不存在")
     if job["stage"] == "l2":
         plan = ocr.plan_engines(conn)
-        if not plan["windows"] and not plan["rapidocr"]:
+        if not plan["rapidocr"]:
             raise HTTPException(status_code=400, detail="没有可用的 OCR 引擎")
     if not scanner.request_scan(job["source_id"]):
         raise HTTPException(status_code=409, detail="该数据源正在同步，请稍后再试")
@@ -1931,7 +1939,7 @@ def maintenance_ocr(source_id: str | None = None,
                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     """清空 OCR 产物后对图片与无文本层 PDF 重跑。"""
     plan = ocr.plan_engines(conn)
-    if not plan["windows"] and not plan["rapidocr"]:
+    if not plan["rapidocr"]:
         raise HTTPException(status_code=400, detail="没有可用的 OCR 引擎")
     return _start_maintenance("ocr", source_id, conn)
 

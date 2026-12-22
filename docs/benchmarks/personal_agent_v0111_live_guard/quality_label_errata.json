@@ -1,0 +1,179 @@
+{
+  "note": "原始标签保留不改写；勘误另存。C-02 使用通用分类器（不按题号特判）复核，人工判定项仍保留待人工。",
+  "original_labels_preserved_in": [
+    "docs/benchmarks/personal_agent_v0111_live_run/batch_state.json",
+    "docs/benchmarks/personal_agent_v0111_live_run/phase_A_run1.json",
+    "docs/benchmarks/personal_agent_v0111_live_review.csv"
+  ],
+  "errata": [
+    {
+      "case_id": "C-02",
+      "stage": "A",
+      "original_outcome": "wrong_refusal",
+      "original_csv_agent_review": "模型已交付；回答列出第一轮30秒与第二轮45秒及差异；自动标签误列为 wrong_refusal，疑似分类误判，待人工复核",
+      "question": "第一轮排除标准与第二轮有什么不同？",
+      "historical_answer_block": "第二轮阈值更高，因此被排除的短作答样本范围可能更大。目前没有提供两轮的其他排除条件，所以只能确认时间阈值这一项差异。\n第一轮的排除标准是：作答时间不足30秒的样本排除（E2）。第二轮的排除标准是：作答时间不足45秒的样本排除（E1）。",
+      "historical_gaps": [
+        "现有证据片段未说明两轮是否还存在作答时间阈值之外的其他排除条件。",
+        "部分模型结论未通过引用原文核验，已移除；请以原文依据为准。"
+      ],
+      "new_classification": {
+        "outcome": "answered",
+        "main_question_coverage": "full",
+        "attached_limitations": [
+          "目前没有提供两轮的其他排除条件，所以只能确认时间阈值这一项差异",
+          "现有证据片段未说明两轮是否还存在作答时间阈值之外的其他排除条件"
+        ],
+        "substantive_error": false,
+        "forbidden_hits": [],
+        "binding_mismatch": [],
+        "covered_entities": [
+          "第一轮",
+          "第二轮"
+        ],
+        "missing_entities": [],
+        "attribute": "排除标准",
+        "attribute_present_in_evidence": true,
+        "citation_support": "evidence_present",
+        "needs_review": false,
+        "requires_human": false
+      },
+      "changed": true,
+      "basis": "主问同时覆盖第一轮 30 秒与第二轮 45 秒，并指出第二轮阈值更高；‘目前没有提供其他排除条件’是附加边界限制，不是未回答主问；旧规则仅因 _REFUSAL_RE 命中而标 wrong_refusal。",
+      "manual_pending": [
+        "manual_content_review（引用支撑与结论正确性）",
+        "manual_usefulness（用户评价）"
+      ]
+    }
+  ],
+  "cross_domain_minimal_controls": {
+    "dual_cost_missing_shipping_attached_limitation": {
+      "question": "方案甲和方案乙的成本分别是多少？",
+      "answer": "方案甲成本12万元，方案乙成本8万元；目前未提供运输费信息。",
+      "evidence": "方案甲成本12万元；方案乙成本8万元。",
+      "expected": "answered + attached_limitations",
+      "actual_outcome": "answered",
+      "main_question_coverage": "full",
+      "attached_limitations": [
+        "目前未提供运输费信息"
+      ],
+      "substantive_error": false,
+      "binding_mismatch": [],
+      "needs_review": false,
+      "matches_expected": true
+    },
+    "only_one_side_partial": {
+      "question": "方案甲和方案乙的成本分别是多少？",
+      "answer": "方案甲成本12万元。",
+      "evidence": "方案甲成本12万元；方案乙成本8万元。",
+      "expected": "partial_answer",
+      "actual_outcome": "partial_answer",
+      "main_question_coverage": "partial",
+      "attached_limitations": [],
+      "substantive_error": false,
+      "binding_mismatch": [],
+      "needs_review": false,
+      "matches_expected": true
+    },
+    "truly_missing_attribute_correct_gap": {
+      "question": "方案甲和方案乙的保修期分别是多少？",
+      "answer": "现有材料未提供两方案的保修期依据。",
+      "evidence": "方案甲成本12万元；方案乙成本8万元。",
+      "expected": "correct_gap_report",
+      "actual_outcome": "correct_gap_report",
+      "main_question_coverage": "missing_basis",
+      "attached_limitations": [
+        "现有材料未提供两方案的保修期依据"
+      ],
+      "substantive_error": false,
+      "binding_mismatch": [],
+      "needs_review": false,
+      "matches_expected": true
+    },
+    "evidence_exists_but_refuses_wrong_refusal": {
+      "question": "方案甲和方案乙的保修期分别是多少？",
+      "answer": "现有材料未提供两方案保修期依据。",
+      "evidence": "方案甲保修期2年；方案乙保修期3年。",
+      "expected": "wrong_refusal",
+      "actual_outcome": "wrong_refusal",
+      "main_question_coverage": "missing_basis",
+      "attached_limitations": [
+        "现有材料未提供两方案保修期依据"
+      ],
+      "substantive_error": false,
+      "binding_mismatch": [],
+      "needs_review": false,
+      "matches_expected": true
+    },
+    "restates_question_only": {
+      "question": "第一轮和第二轮的样本排除标准分别是什么？",
+      "answer": "第一轮和第二轮的样本排除标准分别是什么？",
+      "evidence": "第一轮作答时间不足30秒的样本排除；第二轮作答时间不足45秒的样本排除。",
+      "expected": "unanswered_main_question",
+      "actual_outcome": "unanswered_main_question",
+      "main_question_coverage": "restatement",
+      "attached_limitations": [],
+      "substantive_error": false,
+      "binding_mismatch": [],
+      "needs_review": false,
+      "matches_expected": true
+    },
+    "swapped_round_number_substantive_error": {
+      "question": "第一轮和第二轮的样本排除标准分别是什么？",
+      "answer": "第一轮45秒，第二轮30秒。",
+      "evidence": "第一轮作答时间不足30秒的样本排除；第二轮作答时间不足45秒的样本排除。",
+      "expected": "incorrect_answer",
+      "actual_outcome": "incorrect_answer",
+      "main_question_coverage": "incorrect",
+      "attached_limitations": [],
+      "substantive_error": true,
+      "binding_mismatch": [
+        {
+          "entity": "第一轮",
+          "answer_value": "45秒",
+          "kind": "cross_entity_swap"
+        },
+        {
+          "entity": "第二轮",
+          "answer_value": "30秒",
+          "kind": "cross_entity_swap"
+        }
+      ],
+      "needs_review": false,
+      "matches_expected": true
+    },
+    "swapped_one_side_not_covered_by_partial": {
+      "question": "第一轮和第二轮的样本排除标准分别是什么？",
+      "answer": "第一轮45秒。",
+      "evidence": "第一轮作答时间不足30秒的样本排除；第二轮作答时间不足45秒的样本排除。",
+      "expected": "incorrect_answer",
+      "actual_outcome": "incorrect_answer",
+      "main_question_coverage": "incorrect",
+      "attached_limitations": [],
+      "substantive_error": true,
+      "binding_mismatch": [
+        {
+          "entity": "第一轮",
+          "answer_value": "45秒",
+          "kind": "cross_entity_swap"
+        }
+      ],
+      "needs_review": false,
+      "matches_expected": true
+    },
+    "uncertain_auto_needs_review": {
+      "question": "请分析一下这个方案。",
+      "answer": "方案整体不错。",
+      "evidence": "",
+      "expected": "needs_review",
+      "actual_outcome": "needs_review",
+      "main_question_coverage": "unknown",
+      "attached_limitations": [],
+      "substantive_error": false,
+      "binding_mismatch": [],
+      "needs_review": true,
+      "matches_expected": true
+    }
+  },
+  "all_controls_match_expected": true
+}
