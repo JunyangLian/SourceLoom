@@ -5,7 +5,7 @@
 **本地优先的个人知识工作台：随手收集，立即解析，按需入库，每条答案都能回到原文核对。**
 
 [![Release](https://img.shields.io/github/v/release/JunyangLian/SourceLoom)](https://github.com/JunyangLian/SourceLoom/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/JunyangLian/SourceLoom/total?label=downloads)](https://github.com/JunyangLian/SourceLoom/releases)
+[![Downloads](https://img.shields.io/github/downloads/JunyangLian/SourceLoom/total?label=downloads&style=flat)](https://github.com/JunyangLian/SourceLoom/releases)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4)
 ![Core](https://img.shields.io/badge/core-Python%203.10%2B-3776AB)
 ![Local-first](https://img.shields.io/badge/local--first-offline%20ready-2ea44f)
