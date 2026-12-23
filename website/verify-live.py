@@ -9,9 +9,9 @@ from urllib.parse import urljoin
 from pathlib import Path
 
 base = 'https://yangzz.online/SourceLoom/'
-installer = base+'assets/SourceLoom_0.12.0_x64-setup.exe'
-size = 185830571
-expected = 'aa5121dce1505ee7b35b923dc005be4db3994dbbeb8d8a832ab364ed61b9e858'
+installer = base+'assets/SourceLoom_0.13.0_x64-setup.exe'
+size = 186423571
+expected = '52d9565d5c0acd446bb766bfc2485629a081da80103db9f7a16d34588627d80c'
 client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 class Links(HTMLParser):

@@ -3,8 +3,8 @@ param([string]$Installer, [switch]$StatsOnly)
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'public'
 $out = Join-Path $PSScriptRoot 'dist'
-$filename = 'SourceLoom_0.12.0_x64-setup.exe'
-$sha = 'aa5121dce1505ee7b35b923dc005be4db3994dbbeb8d8a832ab364ed61b9e858'
+$filename = 'SourceLoom_0.13.0_x64-setup.exe'
+$sha = '52d9565d5c0acd446bb766bfc2485629a081da80103db9f7a16d34588627d80c'
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 $statsFiles = @('index.html','stats.js','admin/index.php','admin/panel.css','admin/event.php','admin/common.php','admin/cli.php')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -34,7 +34,7 @@ $local = Join-Path $source "assets/$filename"
 if (!$Installer) { $Installer=$local }
 if (!(Test-Path -LiteralPath $Installer -PathType Leaf)) { throw "Supply -Installer with the path to $filename" }
 if ((Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash -ne $sha) {
-    throw 'Installer SHA256 is different from v0.12.0 on GitHub Releases.'
+    throw 'Installer SHA256 is different from v0.13.0 on GitHub Releases.'
 }
 $mirror=Join-Path $out 'server'
 $assets=Join-Path $mirror 'assets'

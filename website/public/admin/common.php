@@ -2,8 +2,8 @@
 declare(strict_types=1);
 date_default_timezone_set('Asia/Shanghai');
 umask(0077);
-const RELEASE = '0.12.0';
-const SIZES = ['0.7.0'=>241379824,'0.11.0'=>241765912,'0.12.0'=>185830571];
+const RELEASE = '0.13.0';
+const SIZES = ['0.7.0'=>241379824,'0.11.0'=>241765912,'0.12.0'=>185830571,'0.13.0'=>186423571];
 const SOURCES = ['xhs'=>'小红书','github'=>'GitHub','wechat'=>'微信','search'=>'搜索引擎','site'=>'站内','direct'=>'直接 / 未知','other'=>'其他网站'];
 const FEATURES = ['preview'=>'原文预览','search'=>'资料检索','ai'=>'智能回答','compare'=>'版本对比','markdown'=>'Markdown','translate'=>'对照翻译','pet'=>'桌面小精灵'];
 const ACTIONS = ['pv','play','backup','download'];

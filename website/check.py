@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parent
 dist=root/'dist'
 site=dist/'server'
-expected='aa5121dce1505ee7b35b923dc005be4db3994dbbeb8d8a832ab364ed61b9e858'
+expected='52d9565d5c0acd446bb766bfc2485629a081da80103db9f7a16d34588627d80c'
 def hash_file(f):
     h=hashlib.sha256()
     for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
@@ -25,9 +25,9 @@ with zipfile.ZipFile(dist/'SourceLoom-Web-Aliyun.zip') as archive:
         with archive.open(path) as a,(site/path).open('rb') as b:assert hash_file(a)==hash_file(b)
     html=archive.read('index.html')
     assert html==(root/'public/index.html').read_bytes()
-    assert html.count(b'href="./assets/SourceLoom_0.12.0_x64-setup.exe"')==2
+    assert html.count(b'href="./assets/SourceLoom_0.13.0_x64-setup.exe"')==2
     assert b'github.com/JunyangLian/SourceLoom/releases/download/' not in html
-    with (root/'public/assets/SourceLoom_0.12.0_x64-setup.exe').open('rb') as f:assert hash_file(f)==expected
+    with (root/'public/assets/SourceLoom_0.13.0_x64-setup.exe').open('rb') as f:assert hash_file(f)==expected
 class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.path=='/admin/event.php':

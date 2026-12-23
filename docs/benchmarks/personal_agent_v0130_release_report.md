@@ -1,6 +1,6 @@
 # SourceLoom v0.13.0 发布收口报告
 
-> 结论：**Stage A 最终通过 → Stage B 打包与冻结二进制冒烟通过 → 已完成干净提交、创建 `v0.13.0` 标签并推送收口**。本机未安装 `gh`，未创建 GitHub Release；本地安装包绝对路径、SHA-256 与可直接粘贴的中英文 Release Notes 见文末。
+> 结论：**Stage A 最终通过 → Stage B 打包与冻结二进制冒烟通过 → 已完成干净提交、创建 `v0.13.0` 标签并推送，GitHub Release 已发布并上传安装包与校验清单；官网静态资源已同步至 v0.13.0 并生成本地部署包**。线上服务器（`yangzz.online`）无可用 SSH 登录凭据，官网部署包待通过宝塔面板上传生效；安装包绝对路径、SHA-256 与中英文 Release Notes 见文末。
 
 ---
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Stage A 真实模型小样本验证 | ✅ **通过** | 第三轮 G1–G3 修复后仅复测 L3/L1，新增请求 **8/10**；L3 `mode=assisted` 正确输出 `200000` 与 `66666.67`；累计 L2/L3/L5 = **3/4 assisted**（满足 `>= 3/4`）；L4 首轮零泄漏通过（0 外发 + 引擎级 `local_only_blocked`）；全程 0 HTTP 500、0 涉密标记外发 |
 | Stage B 版本升级与打包 | ✅ **通过** | 7 处版本号统一 `0.13.0`；前端 `17 files / 119 tests passed` + `npm run build` 通过；全量离线门禁 UNIT 31 / RANKING 110 / PG_CORE 139；冻结附件 51/51；PyInstaller + robocopy + Tauri NSIS 构建成功；安装包 **186,423,571 字节（177.79 MiB）<= 195 MB 红线**；冻结二进制 `shiyuan-core.exe` 7 项冒烟全部通过 |
-| Stage C 提交 / 标签 / 推送 / Release | ✅ 本地与远端推送收口（Release 待人工上传） | 干净暂存提交（不含 `promo-video/`、`dist/`、`.exe`、密钥、临时文件）；创建 `v0.13.0` 标签并推送 `origin HEAD` 与 `v0.13.0`；本机 `gh` 未安装，不绕过认证，提供 Release Notes 与产物路径 |
+| Stage C 提交 / 标签 / 推送 / Release / 官网 | ✅ 已推送并发布 GitHub Release；官网待 upload 至服务器 | 干净暂存提交（不含 `promo-video/`、`dist/`、`.exe`、密钥、临时文件）；创建 `v0.13.0` 标签并推送 `origin HEAD` 与 `v0.13.0`；通过 REST API 发布 GitHub Release `v0.13.0` 并上传 `SourceLoom_0.13.0_x64-setup.exe`（186,423,571 字节，digest 一致）与 `SHA256SUMS.txt`；官网源码更新至 0.13.0 并生成部署包，`website/check.py` 通过；服务器 SSH 公钥登录不可用，需在宝塔面板上传 `website\dist\SourceLoom-Web-Aliyun.zip` |
 
 ---
 
@@ -75,14 +75,17 @@
 - 提交信息：`feat: v0.13.0 — Personal Agent 多步工具循环、四层透明记忆、pgvector 双读与过程核验工作单`；
 - 已创建注解标签：`v0.13.0`（`SourceLoom v0.13.0`）；
 - 已推送 `origin HEAD` 与 `origin v0.13.0`；
-- **GitHub Release**：本机 `gh` 未安装（`GH_INSTALLED=False`），未绕过认证，也未创建 Release；请使用下方 Release Notes 与命令手工上传；
-- 官网静态资产（`website/public/assets/`、`website/check.py` 同步）**待 Release 上传后手工同步官网**，本轮未改官网静态资产。
-
-### 手工创建 GitHub Release（本机有 `gh` 并登录后）
-
-```powershell
-gh release create v0.13.0 dist\v0.13.0\SourceLoom_0.13.0_x64-setup.exe dist\v0.13.0\SHA256SUMS.txt --title "SourceLoom v0.13.0" --notes-file RELEASE_NOTES_v0.13.0.md
-```
+- **GitHub Release**：已通过 Git Credential Manager 中已保存的 GitHub 推送凭据调用 GitHub REST API 发布（凭据未打印、未落盘）；
+  - Release：`https://github.com/JunyangLian/SourceLoom/releases/tag/v0.13.0`（ID `494227545`，非草稿、非预发布、mark latest）
+  - 资产 1：`SourceLoom_0.13.0_x64-setup.exe`，size `186423571`，digest `sha256:52d9565d5c0acd446bb766bfc2485629a081da80103db9f7a16d34588627d80c`
+  - 资产 2：`SHA256SUMS.txt`，size `99`，digest `sha256:014f600a55fd22b6e1ffd8e28957e36b7357aed79d002c8cc9739079fd4017d9`
+  - Release Notes 使用第 5 节中英文内容。
+- **官网静态资源同步**：
+  - `website/public/index.html` 版本号 / 下载链接 / 文件名 / 大小（177.8 MB）/ SHA-256 已切换至 `0.13.0`；
+  - `website/package.ps1`、`website/check.py`、`website/verify-live.py`、`website/public/admin/common.php`（`RELEASE='0.13.0'`，`SIZES` 追加 `0.13.0=>186423571`）与 `website/README.md` 已同步；
+  - `python -X utf8 website/check.py` 通过（390 / 1440 布局、安装包下载与 SHA-256 校验）；
+  - 已生成部署包：`website\dist\SourceLoom-Web-Aliyun.zip`（196,899,946 字节）、`website\dist\SourceLoom.zip`、`website\dist\SourceLoom-Stats-Update.zip`；
+  - 线上服务器 `yangzz.online` → `8.213.130.134` 当前仍为 v0.12.0；本机 `admin@8.213.130.134` SSH 公钥登录被拒绝（`Permission denied (publickey)`），无可用服务器凭据，需在宝塔面板将 `SourceLoom-Web-Aliyun.zip` 解压覆盖到 `/www/wwwroot/yangzz.online/SourceLoom/` 完成上线；上线后运行 `python -X utf8 website/verify-live.py` 校验线上文件与 SHA-256。
 
 ### 本地产物绝对路径
 

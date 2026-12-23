@@ -12,7 +12,7 @@
 
 ## 官网部署
 
-正式地址为 [yangzz.online/SourceLoom/](https://yangzz.online/SourceLoom/)，区分大小写。两个主下载按钮都指向当前站点下的 `./assets/SourceLoom_0.12.0_x64-setup.exe`，GitHub 发布页用作备用。一次完整下载约占 177 MB 出站流量。
+正式地址为 [yangzz.online/SourceLoom/](https://yangzz.online/SourceLoom/)，区分大小写。两个主下载按钮都指向当前站点下的 `./assets/SourceLoom_0.13.0_x64-setup.exe`，GitHub 发布页用作备用。一次完整下载约占 177.8 MB 出站流量。
 
 宝塔已有网站时，将 [阿里云部署包](dist/SourceLoom-Web-Aliyun.zip) 解压到站点根目录下的 `SourceLoom/`，确保 `SourceLoom/index.html` 和 `SourceLoom/assets/` 同级。也可以把 [目录版压缩包](dist/SourceLoom.zip) 解压到网站根目录，它已包含顶层 SourceLoom 目录。更新时先备份线上版本。不要覆盖主站的 index.html。保持原有站点和 HTTPS 配置。
 
@@ -43,7 +43,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## 版本与后期维护
 
-安装包来自 [GitHub v0.12.0](https://github.com/JunyangLian/SourceLoom/releases/tag/v0.12.0)，文件名为 `SourceLoom_0.12.0_x64-setup.exe`，共 185830571 字节。页面底部提供 SHA-256。发布版本被固定，避免本机镜像和 GitHub 指向不同版本。
+安装包来自 [GitHub v0.13.0](https://github.com/JunyangLian/SourceLoom/releases/tag/v0.13.0)，文件名为 `SourceLoom_0.13.0_x64-setup.exe`，共 186423571 字节。页面底部提供 SHA-256。发布版本被固定，避免本机镜像和 GitHub 指向不同版本。
 
 - 在 `public/index.html` 调整文案与链接，在 `public/site.css` 调整视觉样式，在 `public/site.js` 维护示例数据和交互。
 - 换版本时同时更新页面中的版本号、发布链接、安装包文件名、大小和校验值，以及打包脚本、检查脚本中的版本与校验值。将同版本安装包路径传给打包脚本。
@@ -52,6 +52,6 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ```powershell
 # 在仓库根目录运行
-.\website\package.ps1 -Installer .tmp\web-release\SourceLoom_0.12.0_x64-setup.exe
+.\website\package.ps1 -Installer .tmp\web-release\SourceLoom_0.13.0_x64-setup.exe
 python -X utf8 website/check.py
 ```
