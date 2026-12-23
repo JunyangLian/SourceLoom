@@ -86,18 +86,20 @@ flowchart LR
 ### 检索与证据
 
 - **三路召回**：文件夹路径、文件名、正文。正文检索基于 PostgreSQL 全文索引，中文由 jieba 分词，短词回退到子串匹配。
-- **查询理解**：去掉疑问词与口语词，展开中文 2/3-gram 与内置同义词；问题中点名某个数据源时，自动把检索限定在该数据源内。
+- **查询理解**：去掉疑问词与口语词，展开中文 2/3-gram 与内置同义词；采用线性时间查询归一化，并在 HTTP 与 MCP 入口施加显式查询长度上限。问题中点名某个数据源时，自动把检索限定在该数据源内。
 - **智能检索（Smart Search）**：支持文件/版本精准定位、复合主题检索与中英文方法概念词表统一，结合正式文件/草稿/模板/表单身份识别与日期年份对齐防止误报；默认按需路由（高置信本地直出，复杂查询再调用外部模型），支持阶段反馈、取消与异常降级。
 - **证据选择**：在条数与字数预算内优先覆盖不同的文档与版本，内容高度重合的片段会被跳过。每条证据都能打开原文件核对。
 - **知识包与任务上下文**：一次返回事实、原文陈述、证据、相关实体 / 主题 / 文档，以及冲突、缺失证据与任务上下文包（Task Context / Task Memory）。尚未实现的字段返回空数组，不补造结论。
 - **确定性知识引擎**：从正文中抽取数值、定义、DOI 与表头字段，经引文逐字校验后才会启用；模型或 Agent 提交的内容只进入待审池。
-- **可选的语义检索**：接入 OpenAI 兼容或 Ollama 的 Embedding 服务后，向量结果会与关键词结果融合排序。默认关闭。
+- **可选的语义检索**：接入 OpenAI 兼容或 Ollama 的 Embedding 服务后，向量结果会与关键词结果融合排序；内嵌数据库支持 **pgvector（`halfvec` HNSW）** 原生双读与自动回填（支持 SQL 作用域下推、回填完成后免占 Python 向量内存，并可通过 `SHIYUAN_PGVECTOR=off` 回退）。默认关闭。
 
 ### 智能回答
 
 复杂问题可以交给智能回答：它先改写追问，把问题拆成 1 到 4 个子问题，逐个检索并阅读相关片段，最后由模型给出带编号引用的回答，无效引用会被剔除。如果尚未配置大模型，点击「智能回答」会弹出指引窗口，填写模型服务地址后即可一键保存并继续回答；若仍仅使用软件本身，也可回退为按检索结果整理引文。切换知识库会清空上一库的追问上下文。
 
-调用远程大模型前支持自动脱敏常见敏感信息（姓名、手机号、邮箱、证件号等），回答返回后再在本地自动还原；涉及 `local_only` 项目的资料会自动拦截云端外发。
+支持**双模型路由与私有兜底**：保留主模型槽位（`main`），可按需启用快速子模型槽位（`fast`，用于查询改写、摘要与后台巡检，未启用时自动回退主模型）以及本机/局域网私有兜底槽位（`local_fallback`，RFC1918 私网需显式开启）供 `local_only` 范围使用。
+
+云端脱敏默认关闭（`enabled=False`）以保留完整语义；开启后提供两档预设：`strict_pii`（推荐零语义损档，仅脱敏身份证、银行卡、手机号、邮箱、统一社会信用代码、护照、API Key/密钥与本机绝对路径）与 `full_entity`（额外覆盖人名与自定义词库）。涉及 `local_only` 项目或资产的资料在单轮与多跳工具链路上均会被硬拦截，严禁外发云端。
 
 ### 版式译文
 
@@ -124,10 +126,11 @@ flowchart LR
 
 ### Personal Agent（Beta）
 
-- **多对话工作区**：支持多会话创建、搜索、置顶、重命名与流式续接；默认全库只读检索个人资料，识别单轮或跨轮知识库范围与原文引用，并严格与既有的全文搜索、智能检索、MCP 与数据源列表保持单向隔离。
-- **用户可管理记忆库（我的记忆）**：支持通过对话或手工界面管理个人偏好、项目进展与决定、资料摘记及经验关联；记忆卡片（`[M1]`）与原件引文（`[1]`）严格分离显示，完整保存版本历史与差异对照，支持锁定防覆盖、回收站恢复及彻底删除（不可逆且防止旧事件重演）。
-- **事件驱动自动化维护**：从自然对话中筛选稳定偏好与可验证资料摘记，过滤一次性要求、假设句与提示注入；原件更新后自动演化未锁定摘记并留存旧版，对已锁定或用户确认的记忆生成冲突仲裁（保留原值 / 采用新版 / 分开保存），支持随时一键暂停自动维护或单条撤销。
-- **任务续接与证据对比辅助**：支持基于原件证据的任务交接稿生成与依据变化复核、跨文档数值与口径差异对照，以及绑定原件硬约束的双方案决策记录（仅由用户最终拍板）。
+- **多对话工作区与受控多步工具循环**：支持多会话创建、搜索、置顶、重命名与流式续接，严格与既有搜索、智能检索、MCP 和数据源保持单向隔离；提供有界只读 `tools-in-a-loop`（`search_kb`、`read_chunk_window`、`compare_versions`、`recall_memory`、`verify_draft_claims` 及按需表格工具），支持复杂任务先规划确认（`plan_first`）、不可压缩固定约束以及单轮 Token/估算费用透明展示（`usage_summary`）。
+- **统一核验契约、过程工作单与原文高亮直跳**：采用 fail-closed 结构化 `claims` 核验契约（`verification.py`），拦截数值/单位编造、跨批次混用及将讨论稿/已撤销文件升级表述为现行规定；每条回答顶部附默认折叠的**过程与核验工作单（`TurnTraceCard`）**，清晰展示检索步骤、排除原因、记忆采纳与核验状态；点击正文 `[E#]` 引用可直跳预览并高亮对应原文片段（不暴露本机绝对路径）。
+- **四层透明记忆与懒加载技能（Skills）**：区分不可修改的系统核验铁律（`SOUL`）、用户偏好（`user`）、项目决定（`project_memory`）与程序性技能（`pa_skills`）；支持渐进披露索引、冲突决定自动标记替代（`superseded_by`，保护已锁定记忆不被覆盖）、版本历史与回收站、人类可读 Markdown 预览导出，以及输入框 `/` 快捷调用技能与回答一键存为 Skill。
+- **只读主动守护、本地表格计算与 Studio 成品导出**：内置只读 Routines（新文件入库冲突巡检、期限到期提醒、每周资料变更简报，依赖源变更即自动撤回）；提供零重依赖 `Decimal` 本地 CSV/XLSX 统计计算（`table_calc`）并绑定可核验计算引用；支持一键导出带样式的对比矩阵 Excel（`.xlsx`）、对比矩阵 Markdown、决策演进时间线与自包含零外链 HTML 核查简报（`ArtifactDrawer`）。
+- **任务续接、证据对比与受控扩展边界**：支持基于原件证据的任务交接稿生成与失效复核、跨文档数值与口径差异对照、绑定硬约束的双方案决策记录，并提供受控 MCP Client 注册表与写操作 HITL 审批门禁（`ApprovalCard`），凭证仅在执行边界注入。
 
 ## 系统架构
 
@@ -145,10 +148,10 @@ flowchart TB
         FEATURE["智能回答 · 版式译文 · 本地翻译 · Personal Agent（Beta）<br/>隐私门禁 · 自动脱敏 · 注入防护"]
     end
 
-    PG[("内嵌 PostgreSQL<br/>资产 · 分块 · 全文索引 · 迁移 · 任务队列")]
+    PG[("内嵌 PostgreSQL<br/>资产 · 分块 · 全文索引 · pgvector 向量索引 · 迁移 · 任务队列")]
     FILES[("单一数据目录<br/>文件副本 · 模型 · 备份 · 缓存")]
     MCP["MCP 服务<br/>独立进程 · stdio"]
-    MODELS["可选大模型<br/>本机模型 · OpenAI 兼容接口"]
+    MODELS["可选大模型<br/>主/快双槽位 · 本机/私网兜底"]
 
     MAIN -->|"HTTP + Bearer 令牌"| API
     SPRITE -->|"HTTP + Bearer 令牌"| API
@@ -168,6 +171,7 @@ core/
                       Personal Agent（Beta）、隐私门禁与脱敏、注入防护、版本迁移、
                       任务队列、应用内更新、翻译、MCP
   tests/              pytest 测试
+  scripts/            分层测试金字塔（run_test_pyramid.py）与性能基准脚本
   benchmarks/         检索、扫描等基准脚本
   shiyuan-core.spec   PyInstaller 打包配置（onedir 核心）
 desktop/
@@ -284,6 +288,8 @@ $env:CARGO_TARGET_DIR = "D:\cargo-target"
 | `SHIYUAN_MCP_ALLOW_WRITE` | 关闭 | 开放候选知识提交，只写入待审池 |
 | `SHIYUAN_TRANSLATION_INDEX_URL` | Argos 模型索引 | 翻译模型的下载地址，可指向内网镜像 |
 | `SHIYUAN_AGENT_MAX_SUB` / `SHIYUAN_AGENT_MAX_READS` / `SHIYUAN_AGENT_TIMEOUT` | `4` / `8` / `120` | 智能回答的子问题数上限、阅读片段数上限与超时（秒） |
+| `SHIYUAN_PA_AGENT_LOOP` | `auto` | Personal Agent 多步工具循环开关（`auto` / `on` / `off`） |
+| `SHIYUAN_PGVECTOR` | `on` | 控制 pgvector `halfvec` HNSW 双读（设为 `off` 回退传统缓存） |
 
 </details>
 
@@ -292,6 +298,7 @@ $env:CARGO_TARGET_DIR = "D:\cargo-target"
 
 ```powershell
 cd core; python -m pytest -q -m "not libreoffice"   # LibreOffice 相关用例用 -m libreoffice 单独运行
+python -B core/scripts/run_test_pyramid.py --tier all  # 分层测试金字塔（unit / ranking / pg_core）
 cd desktop; npm test                               # Vitest
 cd desktop; npm run build                          # 类型检查与前端构建
 ```
@@ -334,9 +341,9 @@ npm run tauri build
 - 除跨域预检外，所有 `/api/*` 请求都必须携带令牌。
 - 跨域来源只放行本地开发端口与 Tauri 窗口。
 - 模型密钥使用 Windows DPAPI 加密后入库。
-- 外部令牌绑定单个项目，只能调用只读接口，可以单独撤销。`local_only` 项目不签发外部令牌，且在隐私门禁层拦截全链路云端模型外发。
-- 发往远程大模型的证据正文默认经过本地脱敏与还原，并用随机边界标签隔离不可信文档原文以防范提示词注入。
-- 监听地址改为非回环地址时，核心会强制开启令牌校验。
+- 外部令牌绑定单个项目，只能调用只读接口，可以单独撤销。`local_only` 项目不签发外部令牌，且在单轮回答、多跳工具循环（`search_kb` / `recall_memory`）与公网 Ollama 判定中全程硬拦截云端模型外发。
+- 云端脱敏默认关闭以保留完整语义；显式开启时默认采用零语义损的 `strict_pii` 预设（可选 `full_entity`），并配合随机边界标签隔离不可信文档原文以防范提示词注入。
+- 查询归一化采用线性时间算法并对 HTTP 与 MCP 入口施加显式长度上限；监听地址改为非回环地址时，核心会强制开启令牌校验。
 
 ## 验证与基准
 
@@ -346,6 +353,7 @@ npm run tauri build
 | 真实问句回归集 | Hit@1 0.574，Hit@10 0.877，MRR 0.675，P50 638 ms | 126 道题 |
 | 目录扫描 | 首次 2.12 s，约 943 个文件每秒；再次扫描 0.56 s | 2000 个文件 |
 | 真实资料库检索 | 中位延迟 1.93 s、1.97 s、2.33 s | 13,012 个资产、382,678 个分块；依次为项目主资料、加关联资料、全局 |
+| pgvector 0.8.7 向量检索 | Recall@10 98.0%–99.3%，P50 2.24–2.90 ms，Python 向量内存 0 MB | 50,000 × 384 维合成向量，`halfvec` HNSW（旧 `int8` 缓存 P50 27.27 ms、18.7 MB） |
 
 合成语料上的满分只说明召回链路按设计工作，不代表真实问句的效果。各项数字的来源见 [BREAKPOINT.md](docs/BREAKPOINT.md)、[PHASE3_AUDIT.md](docs/audit/PHASE3_AUDIT.md) 与 [PROJECTS.md](docs/PROJECTS.md)；涉及模型的组合多数标记为 untested，记录在 [docs/benchmarks](docs/benchmarks)。
 
@@ -356,7 +364,7 @@ npm run tauri build
 - **不内置生成模型**：智能回答与版式译文需要本机模型（如 Ollama / vLLM / LM Studio）或 OpenAI 兼容服务。
 - **确定性知识只覆盖可抽取的内容**，例如数值、定义、DOI 与表头字段，其余结论仍需阅读原文。
 - **跨盘移动**会被识别为「新增」加「失联」；新建、删除或重命名文件夹会触发整个数据源重新扫描。
-- **脱敏基于规则匹配**：云端脱敏当前覆盖常见结构化敏感字段（人名、手机号、邮箱、证件号等），高度领域特定的专有术语仍建议纳入 `local_only` 项目。
+- **脱敏基于规则匹配**：云端脱敏默认关闭；显式开启时 `strict_pii` 覆盖证件、银行卡、手机号、邮箱、统一社会信用代码、护照、密钥与本机路径，`full_entity` 额外覆盖人名与自定义词库，高度敏感业务资料仍建议纳入 `local_only` 项目。
 - **家族归并依赖内容相似度**，改动过大的版本可能被拆成两个家族，暂不支持手动合并。
 
 ## Roadmap
@@ -385,6 +393,8 @@ SourceLoom 正沿着**「个人知识库 → 个人上下文引擎 → 个人认
 
 ## 文档
 
+- [ARCHITECTURE_V013_ROADMAP.md](docs/ARCHITECTURE_V013_ROADMAP.md)：v0.13 架构瘦身、统一核验、pgvector 双读与测试金字塔路线图
+- [PERSONAL_AGENT_NEXT_GEN_STRATEGY.md](docs/PERSONAL_AGENT_NEXT_GEN_STRATEGY.md)：Personal Agent 下一代演进战略与主流架构对比
 - [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md)：技术愿景、架构设计与分阶段推进路线
 - [V0_8_BASELINE_EVALUATION.md](docs/audit/V0_8_BASELINE_EVALUATION.md)：v0.8 基座代码级评测报告
 - [PRD.md](docs/PRD.md)：产品需求与设计
@@ -465,18 +475,20 @@ Collecting and filing are kept apart so that you can gather material without dec
 ### Search and evidence
 
 - **Three-way recall**: folder path, file name and body text. Body search uses a PostgreSQL full-text index with jieba segmentation for Chinese, and falls back to substring matching for short terms.
-- **Query understanding**: question words and filler are stripped, Chinese 2/3-grams and built-in synonyms are expanded, and a question that names a data source is restricted to that source.
+- **Query understanding**: question words and filler are stripped, Chinese 2/3-grams and built-in synonyms are expanded, linear-time normalization with explicit query-length caps is enforced on HTTP and MCP entry points, and a question that names a data source is restricted to that source.
 - **Smart Search**: supports file/version targeting, multi-topic compound search, and unified bilingual method/concept lexicons, with formal-document/draft/template/form disambiguation and date alignment; defaults to on-demand LLM routing (high-confidence local results return immediately), with stage feedback, cancellation, and fallback.
 - **Evidence selection**: within a budget of items and characters, coverage across documents and versions comes first, and passages that largely duplicate an already selected one are skipped. Every piece of evidence can be checked against the original file.
 - **Knowledge Pack & Task Context**: a single response with facts, source statements, evidence, related entities, topics and documents, plus conflicts, missing evidence, and Task Context / Task Memory support. Fields that are not implemented return empty arrays instead of invented content.
 - **Deterministic knowledge engine**: numbers, definitions, DOIs and table header fields are extracted from the text and enabled only after verbatim verification against the source. Anything a model or an agent submits goes to a review queue.
-- **Optional semantic search**: once an OpenAI-compatible or Ollama embedding service is configured, vector results are fused with keyword results. It is off by default.
+- **Optional semantic search**: once an OpenAI-compatible or Ollama embedding service is configured, vector results are fused with keyword results. The embedded database supports **pgvector (`halfvec` HNSW)** native dual-read and automatic backfill with SQL scope pushdown, zero Python RAM vector cache once backfilled, and `SHIYUAN_PGVECTOR=off` fallback. It is off by default.
 
 ### Agentic answers
 
 For complex questions, agentic answers rewrite the follow-up question, split it into one to four sub-questions, search and read passages for each, and then have a model compose an answer with numbered citations. Invalid citations are removed. If no model is configured yet, clicking Agentic Answer opens a guided dialog so you can enter a model endpoint and continue immediately. Switching libraries clears the previous follow-up context.
 
-Before sending passages to a remote model, common sensitive fields are redacted locally and restored after the answer returns; material in `local_only` projects is automatically blocked from cloud egress.
+Supports **dual-model routing and private fallback**: a main model slot (`main`), an optional fast sub-model slot (`fast`, falling back to `main` when unset, for query rewriting, summaries, and background routines), and an optional local/LAN private fallback slot (`local_fallback`, with opt-in RFC1918 LAN support) for `local_only` scopes.
+
+Cloud redaction is **opt-in** (`enabled=False` by default) to preserve semantic fidelity. When enabled, two explicit presets are provided: `strict_pii` (recommended zero-semantic-loss: IDs, bank cards, phone numbers, emails, USCC, passports, API keys/tokens, and local absolute paths) and `full_entity` (adds names and custom terms). Material in `local_only` projects or assets is hard-blocked from cloud egress across both single-turn and multi-hop agent tools.
 
 ### Layout-preserving translation
 
@@ -503,10 +515,11 @@ Chinese-to-English and English-to-Chinese translation is available through a con
 
 ### Personal Agent (Beta)
 
-- **Multi-conversation workspace**: Create, search, pin, rename and stream follow-up conversations across your local libraries with source-verified citations, while enforcing strict one-way isolation so legacy search, smart search, MCP and libraries never read Personal Agent tables.
-- **User-managed memory database**: Manage personal preferences, project progress and decisions, verified source notes and reusable experience with clear separation between memory badges (`[M1]`) and source citations (`[1]`), full version history diffs, overwrite locks, trash recovery and irreversible purge with replay suppression.
-- **Event-driven automated maintenance**: Captures stable preferences and verified source notes from natural turns while filtering one-off requests, hypotheticals and prompt injections; evolves unlocked notes incrementally on source updates, raises conflict arbitration (`keep_old` / `adopt_new` / `save_separate`) when locked or user-confirmed items are affected, and supports instant pause and single-action undo.
-- **Task handoff, comparison and decision support**: Generates evidence-backed task handoffs with staleness re-checks, compares metrics and scopes across documents, and evaluates candidate options against cited hard constraints while keeping final decisions strictly with the user.
+- **Multi-conversation workspace & bounded tools-in-a-loop**: Create, search, pin, rename and stream follow-up conversations across local libraries with strict one-way isolation from legacy search, smart search, MCP and libraries; runs a bounded read-only `tools-in-a-loop` (`search_kb`, `read_chunk_window`, `compare_versions`, `recall_memory`, `verify_draft_claims`, plus on-demand table tools), optional `plan_first` plan-and-confirm mode, non-compressible pinned constraints, and transparent per-turn token/cost `usage_summary`.
+- **Unified verification, turn trace & inline citation jump**: Fail-closed structured `claims` binding (`verification.py`) blocks fabricated numbers/units, cross-batch conflation, and upgrading drafts/revoked docs into current rules; every assistant answer includes a collapsible **turn trace card (`TurnTraceCard`)** showing steps, excluded sources, memory adoption and verification counts; clickable inline `[E#]` citations jump directly to highlighted passages without exposing absolute local paths.
+- **Four-layer transparent memory & lazy-loaded Skills**: Separates immutable verification rules (`SOUL`), user preferences (`user`), project decisions (`project_memory`), and procedural skills (`pa_skills`); supports progressive disclosure index, automatic conflict superseding (`superseded_by`) while protecting `locked` entries, version history and trash recovery, human-readable Markdown preview export, `/` skill picker in chat, and one-click save-as-skill.
+- **Read-only Routines, local table calc & Studio artifacts**: Read-only Routines (new-file conflict checks, deadline reminders, weekly change digests with automatic invalidation on source changes); zero-heavy-dependency `Decimal` local CSV/XLSX aggregation (`table_calc`) with deterministic verification binding; one-click export to styled comparison Excel (`.xlsx`), Markdown matrix, decision timeline, and self-contained zero-CDN HTML verification briefs (`ArtifactDrawer`).
+- **Task handoff, comparison & governed extensions**: Evidence-backed task handoffs with staleness re-checks, cross-document comparison and decision evaluation against cited hard constraints, plus a governed MCP Client registry and write-action HITL approval gate (`ApprovalCard`) with boundary-injected secrets.
 
 ## Architecture
 
@@ -524,10 +537,10 @@ flowchart TB
         FEATURE["Agentic answers · layout translation · local translation · Personal Agent (Beta)<br/>privacy gate · auto redaction · prompt guard"]
     end
 
-    PG[("Embedded PostgreSQL<br/>assets · chunks · full-text index · migrations · jobs")]
+    PG[("Embedded PostgreSQL<br/>assets · chunks · full-text · pgvector HNSW · migrations · jobs")]
     FILES[("Single data directory<br/>file copies · models · backups · caches")]
     MCP["MCP server<br/>separate process · stdio"]
-    MODELS["Optional LLM<br/>local models · OpenAI-compatible APIs"]
+    MODELS["Optional LLMs<br/>main/fast slots · local/LAN fallback"]
 
     MAIN -->|"HTTP + bearer token"| API
     SPRITE -->|"HTTP + bearer token"| API
@@ -548,6 +561,7 @@ core/
                       privacy gate & redaction, prompt guard, migrations,
                       job queue, in-app updater, translation, MCP
   tests/              pytest suite
+  scripts/            tiered test pyramid (run_test_pyramid.py) and benchmarks
   benchmarks/         retrieval, scanning and other benchmark scripts
   shiyuan-core.spec   PyInstaller spec for the bundled core (onedir)
 desktop/
@@ -664,6 +678,8 @@ $env:CARGO_TARGET_DIR = "D:\cargo-target"
 | `SHIYUAN_MCP_ALLOW_WRITE` | Off | Enable candidate knowledge submission, which writes to the review queue only |
 | `SHIYUAN_TRANSLATION_INDEX_URL` | Argos model index | Download location of the translation models; can point to an internal mirror |
 | `SHIYUAN_AGENT_MAX_SUB` / `SHIYUAN_AGENT_MAX_READS` / `SHIYUAN_AGENT_TIMEOUT` | `4` / `8` / `120` | Limits for agentic answers: sub-questions, passages read, and timeout in seconds |
+| `SHIYUAN_PA_AGENT_LOOP` | `auto` | Personal Agent bounded tools-in-a-loop mode (`auto` / `on` / `off`) |
+| `SHIYUAN_PGVECTOR` | `on` | Toggle pgvector `halfvec` HNSW dual-read (`off` falls back to legacy cache) |
 
 </details>
 
@@ -672,6 +688,7 @@ $env:CARGO_TARGET_DIR = "D:\cargo-target"
 
 ```powershell
 cd core; python -m pytest -q -m "not libreoffice"   # Run LibreOffice cases separately with -m libreoffice
+python -B core/scripts/run_test_pyramid.py --tier all  # Tiered test pyramid (unit / ranking / pg_core)
 cd desktop; npm test                               # Vitest
 cd desktop; npm run build                          # Type check and frontend build
 ```
@@ -714,9 +731,9 @@ Security boundaries:
 - Every `/api/*` request must carry a token, with the single exception of cross-origin preflights.
 - Cross-origin access is limited to the local development port and the Tauri windows.
 - Model keys are encrypted with Windows DPAPI before they are stored.
-- External tokens are bound to a single project, can call read-only endpoints only, and can be revoked individually. Projects marked `local_only` are never issued an external token and are blocked from cloud model egress by the privacy gate.
-- Passages sent to remote LLMs are redacted locally by default (and restored on return) and wrapped with randomized nonce boundaries to mitigate prompt injection.
-- If the core is made to listen on an address other than the loopback interface, token checks are enforced.
+- External tokens are bound to a single project, can call read-only endpoints only, and can be revoked individually. Projects marked `local_only` are never issued an external token and are hard-blocked from cloud model egress across single-turn answers, multi-hop agent tools (`search_kb` / `recall_memory`), and remote-URL Ollama checks.
+- Cloud redaction is opt-in (off by default to preserve semantic fidelity); when enabled it defaults to the zero-semantic-loss `strict_pii` preset (with optional `full_entity`) and wraps untrusted passages with randomized nonce boundaries to mitigate prompt injection.
+- Linear-time query normalization and explicit length caps are enforced on HTTP and MCP entry points; if the core listens on a non-loopback address, token checks are enforced.
 
 ## Verification and benchmarks
 
@@ -726,6 +743,7 @@ Security boundaries:
 | Real-question regression set | Hit@1 0.574, Hit@10 0.877, MRR 0.675, P50 638 ms | 126 questions |
 | Directory scan | 2.12 s for the first pass, about 943 files per second; 0.56 s for a repeat scan | 2,000 files |
 | Search on a real library | Median latency 1.93 s, 1.97 s and 2.33 s | 13,012 assets and 382,678 chunks; project primary material, primary plus related material, then everything |
+| pgvector 0.8.7 vector search | Recall@10 98.0%–99.3%, P50 2.24–2.90 ms, 0 MB Python vector RAM | 50,000 × 384-dim synthetic vectors, `halfvec` HNSW (legacy `int8` cache: P50 27.27 ms, 18.7 MB) |
 
 A perfect score on synthetic data shows that the recall pipeline behaves as designed. It says little about real questions. The sources for each figure are [BREAKPOINT.md](docs/BREAKPOINT.md), [PHASE3_AUDIT.md](docs/audit/PHASE3_AUDIT.md) and [PROJECTS.md](docs/PROJECTS.md). Most combinations that involve a model are marked untested; the records are in [docs/benchmarks](docs/benchmarks).
 
@@ -736,7 +754,7 @@ A perfect score on synthetic data shows that the recall pipeline behaves as desi
 - **No built-in generative model.** Agentic answers and layout-preserving translation require a local model (such as Ollama, vLLM or LM Studio) or an OpenAI-compatible service.
 - **Deterministic knowledge covers what can be extracted**, such as numbers, definitions, DOIs and table header fields. Other conclusions still require reading the source.
 - **Moving a file to another drive** is detected as one addition and one lost file. Creating, deleting or renaming a folder triggers a full rescan of that source.
-- **Rule-based cloud redaction.** Automatic redaction covers common structured PII patterns (names, phone numbers, emails, IDs); highly sensitive domain terms should still live in `local_only` projects.
+- **Rule-based cloud redaction.** Cloud redaction is off by default. When enabled, `strict_pii` covers IDs, bank cards, phone numbers, emails, USCC, passports, API keys and local paths, while `full_entity` adds names and custom terms. Highly sensitive domain material should still live in `local_only` projects.
 - **Family grouping relies on content similarity.** A version that differs too much may end up in a separate family, and families cannot be merged by hand yet.
 
 ## Roadmap
@@ -765,6 +783,8 @@ Run the tests listed under Tests and packaging before you submit a change.
 
 ## Documentation
 
+- [ARCHITECTURE_V013_ROADMAP.md](docs/ARCHITECTURE_V013_ROADMAP.md): v0.13 architecture slimming, unified verification, pgvector dual-read and test pyramid roadmap
+- [PERSONAL_AGENT_NEXT_GEN_STRATEGY.md](docs/PERSONAL_AGENT_NEXT_GEN_STRATEGY.md): next-gen Personal Agent strategy and architecture benchmark
 - [COGNITIVE_ENGINE_ROADMAP.md](docs/architecture/COGNITIVE_ENGINE_ROADMAP.md): technical vision, architecture and phased execution roadmap
 - [V0_8_BASELINE_EVALUATION.md](docs/audit/V0_8_BASELINE_EVALUATION.md): code-level baseline evaluation of v0.8
 - [PRD.md](docs/PRD.md): product requirements and design
