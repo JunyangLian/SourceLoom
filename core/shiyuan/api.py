@@ -310,6 +310,16 @@ class AnswerSettingsPayload(BaseModel):
     clear_key: bool = False
     allow_cloud: bool | None = None
     top_k: int | None = Field(default=None, ge=1, le=12)
+    fast_enabled: bool | None = None
+    fast_provider: str | None = None
+    fast_base_url: str | None = None
+    fast_model: str | None = None
+    fast_api_key: str | None = None
+    clear_fast_key: bool = False
+    local_fallback_enabled: bool | None = None
+    local_fallback_base_url: str | None = None
+    local_fallback_model: str | None = None
+    allow_lan_local: bool | None = None
 
 
 class QuerySettingsPayload(BaseModel):
@@ -1979,19 +1989,33 @@ def maintenance_organize(source_id: str | None = None,
 
 class PrivacySettingsPayload(BaseModel):
     cloud_redaction_enabled: bool
+    cloud_redaction_preset: str | None = None
 
 
 @app.get("/api/settings/privacy")
 def get_privacy_settings(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
     policy = privacy_gate.load_cloud_redaction_policy(conn)
-    return {"cloud_redaction_enabled": policy["enabled"]}
+    return {
+        "cloud_redaction_enabled": policy["enabled"],
+        "cloud_redaction_preset": policy.get("preset") or "strict_pii",
+    }
 
 
 @app.put("/api/settings/privacy")
 def put_privacy_settings(payload: PrivacySettingsPayload,
                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    saved = privacy_gate.update_cloud_redaction_policy(conn, payload.cloud_redaction_enabled)
-    return {"cloud_redaction_enabled": saved["enabled"]}
+    try:
+        saved = privacy_gate.update_cloud_redaction_policy(
+            conn,
+            payload.cloud_redaction_enabled,
+            preset=payload.cloud_redaction_preset,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "cloud_redaction_enabled": saved["enabled"],
+        "cloud_redaction_preset": saved.get("preset") or "strict_pii",
+    }
 
 
 @app.get("/api/jobs")

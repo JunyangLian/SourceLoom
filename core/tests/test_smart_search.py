@@ -45,6 +45,7 @@ def corpus(tmp_path):
         conn.close()
 
 
+@pytest.mark.unit
 def test_parse_intent():
     clauses = smart_intent.parse(QUESTION)
     assert {c["label"] for c in clauses} == {"论文 / 文献", "发表时间 · 2024 年及以后",
@@ -115,6 +116,7 @@ def test_persistent_http_queries(corpus):
     assert client.get(path + "/" + sid).status_code == 404
 
 
+@pytest.mark.unit
 def test_compound_templates_and_followup_filters():
     def labels(q):
         return [c["label"] for c in smart_intent.parse(q)]
@@ -1223,5 +1225,33 @@ def test_proxy_retry_does_not_retry_timeout(monkeypatch):
     with pytest.raises(knowledge.KnowledgeError):
         knowledge._post_json("https://timeout-host.invalid/v1/chat/completions", {"model": "x"}, {}, 8)
     assert calls == ["proxy"]
+
+
+@pytest.mark.unit
+def test_smart_intent_strip_equivalence_and_boundaries():
+    assert smart_intent._strip("  :请问帮我找一下关于碳排放？! ") == "碳排放"
+    assert smart_intent._strip("只看必须有且包含双重差分法的论文") == "双重差分法的论文"
+    assert smart_intent._strip("有效样本量") == "有效样本量"
+    assert smart_intent._strip("关于研究背景") == "背景"
+    assert smart_intent._strip("find  carbon emissions") == "carbon emissions"
+    assert smart_intent._strip("且有碳排放") == "碳排放"
+    assert smart_intent._strip("且关于") == "且关于"
+    assert smart_intent._strip("find ") == "find"
+    assert smart_intent._strip("find 预算 ") == "预算"
+    assert smart_intent._strip("  ::？？!!  ") == ""
+    assert smart_intent._strip("的" * 5 + "合同") == "合同"
+
+
+@pytest.mark.unit
+def test_smart_intent_strip_linear_time_on_repeated_prefixes():
+    import time
+
+    for ch in ("的", "只"):
+        payload = ch * 32000
+        start = time.perf_counter()
+        out = smart_intent._strip(payload)
+        elapsed = time.perf_counter() - start
+        assert out == ""
+        assert elapsed < 0.2, f"_strip({ch!r}*32000) took {elapsed:.3f}s"
 
 

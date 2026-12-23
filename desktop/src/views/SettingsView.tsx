@@ -67,12 +67,28 @@ export default function SettingsView({ ready }: { ready: boolean }) {
         provider: loaded.provider === "extractive" ? "extractive" : "openai",
         base_url: loaded.base_url || (loaded.provider === "ollama" ? "http://127.0.0.1:11434" : ""),
         api_key: "",
+        fast_enabled: Boolean(loaded.fast_enabled),
+        fast_provider: loaded.fast_provider === "ollama" ? "ollama" : "openai",
+        fast_base_url: loaded.fast_base_url || "",
+        fast_model: loaded.fast_model || "",
+        fast_api_key: "",
+        local_fallback_enabled: Boolean(loaded.local_fallback_enabled),
+        local_fallback_base_url: loaded.local_fallback_base_url || "",
+        local_fallback_model: loaded.local_fallback_model || "",
+        allow_lan_local: Boolean(loaded.allow_lan_local),
       });
     }
     if (results[1].status === "fulfilled") setIntelligence(results[1].value);
     if (results[2].status === "fulfilled") setIngest(results[2].value);
     if (results[3].status === "fulfilled") setStorage(results[3].value);
-    if (results[4].status === "fulfilled" && results[4].value) setPrivacy(results[4].value);
+    if (results[4].status === "fulfilled" && results[4].value) {
+      const loadedPrivacy = results[4].value;
+      setPrivacy({
+        ...loadedPrivacy,
+        cloud_redaction_preset:
+          loadedPrivacy.cloud_redaction_preset === "full_entity" ? "full_entity" : "strict_pii",
+      });
+    }
     if (results[5].status === "fulfilled" && results[5].value) setUpdateSettings(results[5].value);
     if (results[6].status === "fulfilled" && results[6].value) setDownloadState(results[6].value);
     // 兼容精简测试环境：仅核心设置 0..3 失败时报错
@@ -137,12 +153,22 @@ export default function SettingsView({ ready }: { ready: boolean }) {
         base_url: normalizedUrl,
         model: answer.model.trim(),
         allow_cloud: useLlm,
+        fast_enabled: Boolean(answer.fast_enabled),
+        fast_provider: answer.fast_provider === "ollama" ? "ollama" : "openai",
+        fast_base_url: (answer.fast_base_url || "").trim(),
+        fast_model: (answer.fast_model || "").trim(),
+        local_fallback_enabled: Boolean(answer.local_fallback_enabled),
+        local_fallback_base_url: (answer.local_fallback_base_url || "").trim(),
+        local_fallback_model: (answer.local_fallback_model || "").trim(),
+        allow_lan_local: Boolean(answer.allow_lan_local),
         ...(answer.api_key?.trim() ? { api_key: answer.api_key.trim() } : {}),
+        ...(answer.fast_api_key?.trim() ? { fast_api_key: answer.fast_api_key.trim() } : {}),
       });
       setAnswer({
         ...saved,
         provider: saved.provider === "extractive" ? "extractive" : "openai",
         api_key: "",
+        fast_api_key: "",
       });
       if (privacy !== null) {
         const savedPrivacy = await api.savePrivacySettings(privacy);
@@ -340,7 +366,7 @@ export default function SettingsView({ ready }: { ready: boolean }) {
         <div className="panel-head">
           <h2>软件更新</h2>
           <span className="muted small-text">
-            当前版本 v{updateSettings?.current_version || "0.12.0"}
+            当前版本 v{updateSettings?.current_version || "0.13.0"}
             {updateCheck ? ` · 最新 v${updateCheck.latest_version}（${updateCheck.source_label}）` : ""}
           </span>
         </div>
@@ -506,19 +532,135 @@ export default function SettingsView({ ready }: { ready: boolean }) {
                   />
                 </label>
                 {!isLocalModelUrl(answer.base_url) && privacy ? (
-                  <label className="checkbox-line">
-                    <input
-                      type="checkbox"
-                      checked={privacy.cloud_redaction_enabled}
-                      onChange={(event) =>
-                        setPrivacy({ cloud_redaction_enabled: event.target.checked })
-                      }
-                    />
-                    发往外部模型前自动脱敏敏感信息（回答返回后本地自动还原）
-                  </label>
+                  <>
+                    <label className="checkbox-line">
+                      <input
+                        type="checkbox"
+                        checked={privacy.cloud_redaction_enabled}
+                        onChange={(event) =>
+                          setPrivacy({
+                            ...privacy,
+                            cloud_redaction_enabled: event.target.checked,
+                          })
+                        }
+                      />
+                      发往外部模型前自动脱敏敏感信息（回答返回后本地自动还原）
+                    </label>
+                    {privacy.cloud_redaction_enabled ? (
+                      <label style={{ gridColumn: "1 / -1" }}>
+                        云端脱敏预设
+                        <select
+                          aria-label="云端脱敏预设"
+                          value={privacy.cloud_redaction_preset || "strict_pii"}
+                          onChange={(event) =>
+                            setPrivacy({
+                              ...privacy,
+                              cloud_redaction_preset: event.target.value,
+                            })
+                          }
+                        >
+                          <option value="strict_pii">strict_pii（零语义损，推荐）</option>
+                          <option value="full_entity">full_entity（高敏分享档）</option>
+                        </select>
+                        <small className="muted">
+                          strict_pii 仅脱敏证件、手机、邮箱、卡号、密钥与本机路径，不伤公司名/人名/项目名/术语；full_entity 额外脱敏人名与自定义词库。
+                        </small>
+                      </label>
+                    ) : null}
+                  </>
                 ) : null}
               </>
             ) : null}
+            <details className="small-text" style={{ gridColumn: "1 / -1" }}>
+              <summary>高级：快速子模型与私有兜底槽位</summary>
+              <div className="settings-grid" style={{ marginTop: "8px" }}>
+                <label className="checkbox-line">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(answer.fast_enabled)}
+                    onChange={(event) => setAnswer({ ...answer, fast_enabled: event.target.checked })}
+                  />
+                  启用快速子模型（查询改写、摘要与后台巡检，未启用时自动回退主模型）
+                </label>
+                {answer.fast_enabled ? (
+                  <>
+                    <label>
+                      快速模型服务地址
+                      <input
+                        type="text"
+                        value={answer.fast_base_url || ""}
+                        placeholder="例如 https://api.deepseek.com/v1"
+                        onChange={(event) => setAnswer({ ...answer, fast_base_url: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      快速模型名称
+                      <input
+                        type="text"
+                        value={answer.fast_model || ""}
+                        placeholder="例如 kimi-k3.2-flash"
+                        onChange={(event) => setAnswer({ ...answer, fast_model: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      快速模型 API Key
+                      <input
+                        type="password"
+                        value={answer.fast_api_key || ""}
+                        placeholder={answer.has_fast_key ? "已保存（留空不修改）" : "仅本地加密保存"}
+                        onChange={(event) => setAnswer({ ...answer, fast_api_key: event.target.value })}
+                      />
+                    </label>
+                  </>
+                ) : null}
+                <label className="checkbox-line">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(answer.local_fallback_enabled)}
+                    onChange={(event) =>
+                      setAnswer({ ...answer, local_fallback_enabled: event.target.checked })
+                    }
+                  />
+                  启用仅本地/内网私有兜底模型（local_only 项目拦截云端时自动切换）
+                </label>
+                {answer.local_fallback_enabled ? (
+                  <>
+                    <label>
+                      私有兜底服务地址
+                      <input
+                        type="text"
+                        value={answer.local_fallback_base_url || ""}
+                        placeholder="留空使用本机 Ollama 默认地址"
+                        onChange={(event) =>
+                          setAnswer({ ...answer, local_fallback_base_url: event.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      私有兜底模型名称
+                      <input
+                        type="text"
+                        value={answer.local_fallback_model || ""}
+                        placeholder="例如 qwen2.5:7b"
+                        onChange={(event) =>
+                          setAnswer({ ...answer, local_fallback_model: event.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="checkbox-line">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(answer.allow_lan_local)}
+                        onChange={(event) =>
+                          setAnswer({ ...answer, allow_lan_local: event.target.checked })
+                        }
+                      />
+                      允许实验室局域网私网地址（10/8、172.16/12、192.168/16）
+                    </label>
+                  </>
+                ) : null}
+              </div>
+            </details>
             <div className="panel-actions">
               <button className="primary" type="submit" disabled={saving === "answer"}>
                 {saving === "answer" ? "保存中…" : "保存"}

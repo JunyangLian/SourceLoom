@@ -7,9 +7,28 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from .. import db
-from . import compare, conversations, decisions, evidence, followups, maintenance, memories, resume, tasks
-from .conversation_models import CreateConversationRequest, TurnRequest, UpdateConversationRequest
+from .. import db, privacy_gate
+from . import (
+    artifacts,
+    compare,
+    conversations,
+    decisions,
+    evidence,
+    followups,
+    maintenance,
+    mcp_client,
+    memories,
+    resume,
+    routines,
+    skills,
+    tasks,
+)
+from .conversation_models import (
+    ConfirmTurnRequest,
+    CreateConversationRequest,
+    TurnRequest,
+    UpdateConversationRequest,
+)
 from .followups import (
     CreateFollowupRequest,
     FollowupFeedbackRequest,
@@ -175,6 +194,15 @@ def build_router(get_conn) -> APIRouter:
     ) -> dict:
         return _run(conversations.list_messages, conn, conversation_id, cursor=cursor, limit=limit)
 
+    @router.get("/conversations/{conversation_id}/messages/{message_id}/trace")
+    def get_conversation_message_trace(
+        conversation_id: str,
+        message_id: str,
+        conn=Depends(get_conn),
+    ) -> dict:
+        from .conversation_store import get_message_trace
+        return _run(get_message_trace, conn, conversation_id, message_id)
+
     @router.post("/conversations/{conversation_id}/turns")
     def post_conversation_turn(
         conversation_id: str,
@@ -195,6 +223,40 @@ def build_router(get_conn) -> APIRouter:
                     payload,
                     prep_kind=prep_kind,
                     prep_data=prep_data,
+                ):
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            finally:
+                if closed:
+                    stream_conn.close()
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @router.post("/conversations/{conversation_id}/turns/{request_id}/confirm")
+    def confirm_conversation_turn(
+        conversation_id: str,
+        request_id: str,
+        payload: ConfirmTurnRequest,
+        conn=Depends(get_conn),
+    ) -> StreamingResponse:
+        def _check():
+            from .conversation_store import peek_pending_plan
+            if peek_pending_plan(conversation_id, request_id) is None:
+                raise PaError(404, "plan_not_found", "待确认计划不存在或已过期，请重新发起提问")
+            return {"ok": True}
+
+        _run(_check)
+
+        def events():
+            raw_conn = getattr(conn, "_conn", conn)
+            closed = bool(getattr(raw_conn, "closed", False))
+            stream_conn = db.connect() if closed else conn
+            try:
+                for event in conversations.confirm_turn_events(
+                    stream_conn, conversation_id, request_id, payload
                 ):
                     yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
             finally:
@@ -229,6 +291,7 @@ def build_router(get_conn) -> APIRouter:
     def list_memories_route(
         q: str = Query(default="", max_length=160),
         category: str | None = Query(default=None, max_length=32),
+        layer: str | None = Query(default=None, max_length=32),
         status: str | None = Query(default=None, max_length=32),
         topic: str | None = Query(default=None, max_length=120),
         source_kind: str | None = Query(default=None, max_length=40),
@@ -242,6 +305,7 @@ def build_router(get_conn) -> APIRouter:
             conn,
             q=q,
             category=category,
+            layer=layer,
             status=status,
             topic=topic,
             source_kind=source_kind,
@@ -249,6 +313,14 @@ def build_router(get_conn) -> APIRouter:
             limit=limit,
             offset=offset,
         )
+
+    @router.get("/memories/markdown-view")
+    def memories_markdown_view_route(
+        task_id: str | None = Query(default=None, max_length=64),
+        layer: str | None = Query(default=None, max_length=32),
+        conn=Depends(get_conn),
+    ) -> dict:
+        return _run(memories.render_memories_markdown, conn, task_id=task_id, layer=layer)
 
     @router.post("/memories", status_code=201)
     def create_memory_route(payload: CreateMemoryRequest, conn=Depends(get_conn)) -> dict:
@@ -285,6 +357,107 @@ def build_router(get_conn) -> APIRouter:
     @router.post("/memories/{memory_id}/purge")
     def purge_memory_route(memory_id: str, payload: PurgeMemoryRequest, conn=Depends(get_conn)) -> dict:
         return _run(memories.purge_memory, conn, memory_id, payload)
+
+    @router.post("/conversations/{conversation_id}/messages/{message_id}/export-artifact")
+    def export_message_artifact_route(
+        conversation_id: str,
+        message_id: str,
+        payload: dict | None = None,
+        conn=Depends(get_conn),
+    ) -> dict:
+        fmt = str((payload or {}).get("format") or "")
+        return _run(artifacts.export_artifact, conn, conversation_id, message_id, fmt)
+
+    # ------------------------------------------------------------ M5 受控 MCP Client 注册表（离线 Mock）
+    @router.get("/mcp/tools")
+    def list_mcp_tools_route() -> dict:
+        return _run(mcp_client.list_tools)
+
+    @router.post("/mcp/tools/{tool_name}/invoke")
+    def invoke_mcp_tool_route(
+        tool_name: str,
+        payload: dict | None = None,
+        conn=Depends(get_conn),
+    ) -> dict:
+        body = payload or {}
+        # 服务端复核 local_only：不信任客户端传入的 local_only 标记
+        server_local_only = False
+        pid = body.get("project_id")
+        if isinstance(pid, str) and pid.strip():
+            server_local_only = server_local_only or privacy_gate.project_is_local_only(conn, pid.strip())
+        sid = body.get("source_id")
+        if isinstance(sid, str) and sid.strip():
+            server_local_only = server_local_only or privacy_gate.source_has_local_only_project(conn, sid.strip())
+        # 当前为离线 Mock 阶段；未来接入真实外部 MCP Server 时必须改为服务端签发/校验
+        # approval_id，不可信任客户端传入的 approved。
+        return _run(
+            mcp_client.invoke_tool,
+            conn,
+            tool_name,
+            body.get("args") if isinstance(body.get("args"), dict) else {},
+            approved=bool(body.get("approved")),
+            local_only=bool(body.get("local_only")) or server_local_only,
+        )
+
+    # ------------------------------------------------------------ M4 只读主动守护 Routines
+    @router.get("/followups/routines")
+    def list_routines_route(conn=Depends(get_conn)) -> dict:
+        return _run(routines.list_routines, conn)
+
+    @router.post("/followups/routines/run")
+    def run_routines_route(payload: dict | None = None, conn=Depends(get_conn)) -> dict:
+        body = payload or {}
+        kind = str(body.get("routine_kind") or "").strip()
+        source_id = body.get("source_id") or None
+
+        def _run_routines() -> dict:
+            cards: list[dict] = []
+            if kind in ("", "new_file_conflict"):
+                cards.extend(routines.run_new_file_conflict_routine(conn, source_id=source_id))
+            if kind in ("", "deadline_due"):
+                cards.extend(routines.run_deadline_routine(conn))
+            if kind in ("", "weekly_digest"):
+                cards.extend(routines.run_weekly_digest_routine(conn))
+            verified = routines.verify_routine_cards(conn, cards)
+            enhanced = routines.enhance_with_fast_model(conn, verified) if body.get("enhance") else None
+            return {
+                "cards": verified,
+                "read_only": True,
+                "enhanced": enhanced,
+            }
+
+        return _run(_run_routines)
+
+    # ------------------------------------------------------------ M3 Skills（程序性记忆）
+    @router.get("/skills")
+    def list_skills_route(
+        include_disabled: bool = Query(default=True),
+        conn=Depends(get_conn),
+    ) -> dict:
+        return _run(skills.list_skills, conn, include_disabled=include_disabled)
+
+    @router.post("/skills", status_code=201)
+    def create_skill_route(payload: skills.SkillCreateRequest, conn=Depends(get_conn)) -> dict:
+        return _run(skills.create_skill, conn, payload)
+
+    @router.patch("/skills/{skill_id}")
+    def update_skill_route(
+        skill_id: str, payload: skills.SkillUpdateRequest, conn=Depends(get_conn)
+    ) -> dict:
+        return _run(skills.update_skill, conn, skill_id, payload)
+
+    @router.delete("/skills/{skill_id}")
+    def delete_skill_route(skill_id: str, conn=Depends(get_conn)) -> dict:
+        return _run(skills.delete_skill, conn, skill_id)
+
+    @router.post("/conversations/{conversation_id}/messages/{message_id}/save-as-skill", status_code=201)
+    def save_message_as_skill_route(
+        conversation_id: str,
+        message_id: str,
+        payload: dict | None = None,
+        conn=Depends(get_conn),
+    ) -> dict:
+        return _run(skills.save_as_skill, conn, conversation_id, message_id, payload)
 
     # ------------------------------------------------------------ Beta 5.3 自动维护与冲突仲裁
     @router.get("/maintenance/status")

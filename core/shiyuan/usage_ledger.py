@@ -36,6 +36,43 @@ def estimate_tokens(text: str) -> int:
     return max(1, int(len(clean) / 2.5))
 
 
+# 估算价目（人民币元 / 百万 Token，仅用于界面透明展示，不代表账单）。
+_DEFAULT_PRICES = {
+    "deepseek-chat": (2.0, 8.0),
+    "kimi-k3.2-flash": (0.1, 0.4),
+    "qwen-plus": (0.8, 2.0),
+    "gpt-4o-mini": (1.1, 4.4),
+}
+
+
+def estimate_cost(model: str | None, input_tokens: int, output_tokens: int) -> float:
+    """按内置估算价目或环境覆盖价目计算单次调用费用；未知模型返回 0.0。"""
+    name = str(model or "").strip()
+    if not name:
+        return 0.0
+    prices = _DEFAULT_PRICES
+    raw = os.environ.get("SHIYUAN_MODEL_PRICES_JSON", "").strip()
+    if raw:
+        try:
+            import json
+            custom = json.loads(raw)
+            if isinstance(custom, dict):
+                prices = {
+                    str(key): (float(value[0]), float(value[1]))
+                    for key, value in custom.items()
+                    if isinstance(value, (list, tuple)) and len(value) == 2
+                }
+        except (TypeError, ValueError):
+            prices = _DEFAULT_PRICES
+    pair = prices.get(name)
+    if not pair and "/" in name:
+        pair = prices.get(name.rsplit("/", 1)[-1])
+    if not pair:
+        return 0.0
+    inp, out = pair
+    return round((max(0, input_tokens) * inp + max(0, output_tokens) * out) / 1_000_000, 6)
+
+
 def record(conn, *, action: str, provider: str,
            model: str | None = None,
            project_id: str | None = None,

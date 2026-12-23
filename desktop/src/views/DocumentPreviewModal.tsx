@@ -31,11 +31,73 @@ const LEGACY_OFFICE_EXTS = new Set([
 ]);
 
 export interface PreviewTarget {
-  focus?: { page: number | null; sheet: string | null; snippet: string; match: string };
+  focus?: {
+    page: number | null;
+    sheet: string | null;
+    snippet: string;
+    match: string;
+    asset_id?: string;
+    version_id?: string;
+    start?: number;
+    end?: number;
+    quote?: string;
+  };
   name: string;
   locationId: string;
   path: string;
   ext: string;
+}
+
+function normalizeQuote(quote: string) {
+  return (quote || "").replace(/\s+/g, " ").trim();
+}
+
+/** 按空白归一化后的引用定位原文起止位置，兼容摘录与正文换行差异。 */
+function locateQuote(text: string, quote: string): { start: number; end: number } | null {
+  const needle = normalizeQuote(quote);
+  if (!text || !needle) return null;
+  let norm = "";
+  const map: number[] = [];
+  let prevSpace = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const ch = text[index];
+    if (/\s/.test(ch)) {
+      if (!prevSpace) {
+        norm += " ";
+        map.push(index);
+        prevSpace = true;
+      }
+    } else {
+      norm += ch;
+      map.push(index);
+      prevSpace = false;
+    }
+  }
+  const idx = norm.indexOf(needle);
+  if (idx < 0) return null;
+  return { start: map[idx], end: map[idx + needle.length - 1] + 1 };
+}
+
+function renderHighlightedText(text: string, quote: string) {
+  const range = locateQuote(text, quote);
+  if (!range) return text;
+  return (
+    <>
+      {text.slice(0, range.start)}
+      <mark className="pa-preview-highlight">{text.slice(range.start, range.end)}</mark>
+      {text.slice(range.end)}
+    </>
+  );
+}
+
+/** 预览头部只展示文件名，避免把本机绝对路径暴露到页面文本中。 */
+function displayPath(path: string) {
+  const trimmed = (path || "").trim();
+  if (!trimmed) return "";
+  if (/^[a-zA-Z]:[\\/]|^\\\\|^\//.test(trimmed)) {
+    return trimmed.split(/[\\/]+/).filter(Boolean).pop() || "";
+  }
+  return trimmed;
 }
 
 /** 左右分栏的文件预览内容，弹窗和贴屏窗口共用。 */
@@ -275,6 +337,12 @@ export function DocumentPreviewContent({
               {target.focus.sheet ? " · " + target.focus.sheet : ""}</strong>
             <p>{target.focus.snippet}</p>
           </div>}
+          {!layoutView && target.focus && extractedText && (() => {
+            const quote = target.focus.quote || target.focus.snippet || "";
+            return quote && !locateQuote(extractedText, quote) ? (
+              <p className="muted small-text pa-highlight-missing">原文已变更或移出，无法精确高亮</p>
+            ) : null;
+          })()}
           {layoutView ? (
             <DocumentFacsimile locationId={target.locationId} />
           ) : extracting ? (
@@ -294,7 +362,12 @@ export function DocumentPreviewContent({
                 {pane === "translated"
                   ? (translatedText
                     || (translating ? "正在翻译…" : (translateError ? "" : "还没有译文。")))
-                  : (extractedText || "没有可预览的正文。")}
+                  : (extractedText
+                    ? renderHighlightedText(
+                        extractedText,
+                        target.focus?.quote || target.focus?.snippet || "",
+                      )
+                    : "没有可预览的正文。")}
               </pre>
             </div>
           )}
@@ -334,7 +407,7 @@ export default function DocumentPreviewModal({
         <div className="family-modal-head">
           <div>
             <h3>{target.name}</h3>
-            <p className="muted small-text">{target.path}</p>
+            <p className="muted small-text">{displayPath(target.path)}</p>
           </div>
           <div className="preview-head-actions">
             <button className="ghost small" onClick={() => void openFile(target.path)}>

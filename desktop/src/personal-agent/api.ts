@@ -24,9 +24,17 @@ import type {
   MaintenanceStatus,
   MemoryCategory,
   MemoryDetail,
+  ArtifactExportResult,
+  ArtifactFormat,
   MemoryListResponse,
+  MemoryMarkdownView,
   MemoryScopeType,
   MemoryStatus,
+  McpInvokeResult,
+  McpToolInfo,
+  RoutineListResponse,
+  SkillListResponse,
+  SkillSummary,
   RefInput,
   ResumeInput,
   ResumeResponse,
@@ -36,6 +44,7 @@ import type {
   TaskListResponse,
   TurnSseEvent,
   TurnStreamInput,
+  TurnTraceDetail,
 } from "./types";
 
 export { ApiError };
@@ -272,6 +281,12 @@ export const paApi = {
       signal,
     ),
 
+  getMessageTrace: (conversationId: string, messageId: string, signal?: AbortSignal) =>
+    request<TurnTraceDetail>(
+      `/api/personal-agent/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/trace`,
+      { signal },
+    ),
+
   cancelTurn: (conversationId: string, requestId: string) =>
     request<{ conversation_id: string; request_id: string; status: string; cancel_requested: boolean }>(
       `/api/personal-agent/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(requestId)}/cancel`,
@@ -288,6 +303,7 @@ export const paApi = {
     params: {
       q?: string;
       category?: MemoryCategory | "";
+      layer?: string;
       status?: MemoryStatus | "";
       topic?: string;
       include_deleted?: boolean;
@@ -299,6 +315,7 @@ export const paApi = {
     const query = new URLSearchParams();
     if (params.q) query.set("q", params.q);
     if (params.category) query.set("category", params.category);
+    if (params.layer) query.set("layer", params.layer);
     if (params.status) query.set("status", params.status);
     if (params.topic) query.set("topic", params.topic);
     if (params.include_deleted) query.set("include_deleted", "true");
@@ -311,9 +328,106 @@ export const paApi = {
   getMemory: (memoryId: string, signal?: AbortSignal) =>
     request<MemoryDetail>(`/api/personal-agent/memories/${encodeURIComponent(memoryId)}`, { signal }),
 
+  memoriesMarkdownView: (params: { task_id?: string; layer?: string } = {}, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (params.task_id) query.set("task_id", params.task_id);
+    if (params.layer) query.set("layer", params.layer);
+    const qs = query.toString();
+    return request<MemoryMarkdownView>(
+      `/api/personal-agent/memories/markdown-view${qs ? `?${qs}` : ""}`,
+      { signal },
+    );
+  },
+
+  listSkills: (includeDisabled = true, signal?: AbortSignal) =>
+    request<SkillListResponse>(
+      `/api/personal-agent/skills${includeDisabled ? "" : "?include_disabled=false"}`,
+      { signal },
+    ),
+
+  createSkill: (
+    input: {
+      name: string;
+      description?: string;
+      trigger_keywords?: string[];
+      prompt_template: string;
+      allowed_tools?: string[];
+      enabled?: boolean;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<SkillSummary>("/api/personal-agent/skills", {
+      method: "POST",
+      body: JSON.stringify(input),
+      signal,
+    }),
+
+  updateSkill: (
+    skillId: string,
+    input: {
+      name?: string;
+      description?: string;
+      trigger_keywords?: string[];
+      prompt_template?: string;
+      allowed_tools?: string[];
+      enabled?: boolean;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<SkillSummary>(`/api/personal-agent/skills/${encodeURIComponent(skillId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+      signal,
+    }),
+
+  deleteSkill: (skillId: string, signal?: AbortSignal) =>
+    request<{ skill_id: string; deleted: boolean; disabled: boolean; is_builtin: boolean }>(
+      `/api/personal-agent/skills/${encodeURIComponent(skillId)}`,
+      { method: "DELETE", signal },
+    ),
+
+  saveAsSkill: (
+    conversationId: string,
+    messageId: string,
+    payload: { name?: string; description?: string; prompt_template?: string; trigger_keywords?: string[] } = {},
+    signal?: AbortSignal,
+  ) =>
+    request<SkillSummary>(
+      `/api/personal-agent/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/save-as-skill`,
+      { method: "POST", body: JSON.stringify(payload), signal },
+    ),
+
+  exportArtifact: (
+    conversationId: string,
+    messageId: string,
+    format: ArtifactFormat,
+    signal?: AbortSignal,
+  ) =>
+    request<ArtifactExportResult>(
+      `/api/personal-agent/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/export-artifact`,
+      { method: "POST", body: JSON.stringify({ format }), signal },
+    ),
+
+  listRoutines: (signal?: AbortSignal) =>
+    request<RoutineListResponse>("/api/personal-agent/followups/routines", { signal }),
+
+  listMcpTools: (signal?: AbortSignal) =>
+    request<{ items: McpToolInfo[]; total: number }>("/api/personal-agent/mcp/tools", { signal }),
+
+  invokeMcpTool: (
+    toolName: string,
+    input: { args?: Record<string, unknown>; approved?: boolean; local_only?: boolean },
+    signal?: AbortSignal,
+  ) =>
+    request<McpInvokeResult>(
+      `/api/personal-agent/mcp/tools/${encodeURIComponent(toolName)}/invoke`,
+      { method: "POST", body: JSON.stringify(input), signal },
+    ),
+
   createMemory: (
     input: {
       category: MemoryCategory;
+      memory_layer?: "user" | "project_memory";
       title: string;
       content: string;
       why_remembered?: string;

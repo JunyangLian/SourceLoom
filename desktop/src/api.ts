@@ -1088,6 +1088,16 @@ export interface AnswerSettings {
   max_tokens?: number;
   has_key: boolean;
   api_key?: string;
+  fast_enabled?: boolean;
+  fast_provider?: "openai" | "ollama";
+  fast_base_url?: string;
+  fast_model?: string;
+  fast_api_key?: string;
+  has_fast_key?: boolean;
+  local_fallback_enabled?: boolean;
+  local_fallback_base_url?: string;
+  local_fallback_model?: string;
+  allow_lan_local?: boolean;
 }
 
 export interface EmbeddingSettings {
@@ -1133,6 +1143,7 @@ export interface StorageInfo {
 
 export interface PrivacySettings {
   cloud_redaction_enabled: boolean;
+  cloud_redaction_preset?: "strict_pii" | "full_entity" | string;
 }
 
 export type AppUpdateChannel = "auto" | "official" | "github";

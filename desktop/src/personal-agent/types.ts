@@ -684,6 +684,94 @@ export interface ConversationClarification {
   candidate_total?: number;
 }
 
+export interface UsageByModel {
+  model: string;
+  tier: "main" | "fast" | string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost: number;
+}
+
+export interface UsageSummary {
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost: number;
+  models_used: string[];
+  by_model: UsageByModel[];
+}
+
+export interface TraceStep {
+  kind: string;
+  tool: string;
+  status: string;
+  summary: string;
+  hits: number;
+  elapsed_ms: number;
+  query?: string;
+  docs?: string[];
+  memory_code?: string;
+  memory_state?: "recalled" | "used" | "skipped" | string;
+  title?: string;
+  reason?: string;
+}
+
+export interface ExcludedSource {
+  name: string;
+  state: string;
+  reason: string;
+  notice: string;
+}
+
+export interface TraceVerification {
+  passed: number;
+  blocked: number;
+  repair_attempted: boolean;
+  issues: Array<{ kind: string; detail: string }>;
+}
+
+export interface TraceSummary {
+  trace_id: string;
+  execution_mode: string;
+  doc_count: number;
+  steps_count: number;
+  excluded_count: number;
+  excluded_draft_count: number;
+  memory_recalled_count: number;
+  memory_used_count: number;
+  verified_passed: number;
+  verified_blocked: number;
+  verified_total: number;
+  has_blocked: boolean;
+}
+
+export interface TurnTraceDetail {
+  trace_id: string;
+  conversation_id: string;
+  message_id: string | null;
+  request_id: string;
+  execution_mode: string;
+  steps: TraceStep[];
+  excluded_sources: ExcludedSource[];
+  verification: TraceVerification;
+  usage: UsageSummary;
+  trace_summary: TraceSummary;
+  created_at: string;
+}
+
+export interface PlanPreview {
+  plan_id: string;
+  request_id: string;
+  message: string;
+  scope_label: string;
+  steps: string[];
+  pinned_constraints: string[];
+  expected_model_calls: number;
+  uses_cloud: boolean;
+  status: string;
+}
+
 export interface ConversationMessage {
   message_id: string;
   conversation_id: string;
@@ -716,6 +804,8 @@ export interface ConversationMessage {
   used_memory_ids?: string[];
   created_memories?: MemorySummary[];
   maintenance_actions?: MaintenanceAction[];
+  usage_summary?: UsageSummary | null;
+  trace_summary?: TraceSummary | null;
   stats: {
     model_calls: number;
     retrieval_calls: number;
@@ -738,11 +828,12 @@ export interface TurnStreamInput {
   task_id?: string | null;
   base_revision?: number | null;
   reply_to_message_id?: string | null;
+  execution_mode?: "auto" | "direct" | "plan_first";
 }
 
 export interface TurnSseEvent {
   seq: number;
-  event: "started" | "progress" | "evidence" | "block" | "done" | "cancelled" | "error";
+  event: "started" | "progress" | "evidence" | "block" | "done" | "cancelled" | "error" | "plan_preview" | "trace_step";
   conversation_id: string;
   request_id: string;
   user_message_id?: string;
@@ -754,6 +845,9 @@ export interface TurnSseEvent {
   index?: number;
   block?: ConversationBlock;
   code?: string;
+  usage_summary?: UsageSummary;
+  plan?: PlanPreview;
+  step?: TraceStep;
 }
 
 export interface CitationReviewResult {
@@ -825,6 +919,9 @@ export interface MemorySummary {
   memory_id: string;
   category: MemoryCategory;
   category_label: string;
+  memory_layer?: "user" | "project_memory" | string;
+  superseded_by?: string | null;
+  last_recalled_at?: string | null;
   title: string;
   content: string;
   why_remembered: string;
@@ -880,12 +977,103 @@ export interface MemoryListResponse {
   offset: number;
 }
 
+export interface SkillSummary {
+  skill_id: string;
+  slug: string;
+  name: string;
+  description: string;
+  trigger_keywords: string[];
+  prompt_template: string;
+  allowed_tools: string[];
+  scope_type: string;
+  scope_task_id: string | null;
+  is_builtin: boolean;
+  enabled: boolean;
+  usage_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SkillListResponse {
+  items: SkillSummary[];
+  total: number;
+}
+
+export interface MemoryMarkdownView {
+  markdown: string;
+  generated_at: string;
+  counts: Record<string, number>;
+}
+
+export type ArtifactFormat = "comparison_xlsx" | "comparison_md" | "timeline_md" | "brief_html";
+
+export interface ArtifactExportResult {
+  format: ArtifactFormat;
+  filename: string;
+  media_type: string;
+  encoding: "utf-8" | "base64";
+  content_text?: string;
+  content_base64?: string;
+  generated_at: string;
+  conversation_id: string;
+  message_id: string;
+  summary: {
+    citations: number;
+    gaps: number;
+    verification: Record<string, unknown>;
+  };
+}
+
+export interface RoutineTemplate {
+  routine_kind: string;
+  name: string;
+  description: string;
+  schedule_cron: string;
+  read_only: boolean;
+}
+
+export interface RoutineListResponse {
+  templates: RoutineTemplate[];
+  items: Array<Record<string, unknown>>;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  read_only: boolean;
+  allow_cloud: boolean;
+  requires_approval: boolean;
+  timeout_s: number;
+  server: string;
+}
+
+export interface McpInvokeResult {
+  executed: boolean;
+  status: "ok" | "pending_approval" | "blocked" | "timeout" | "error";
+  tool: string;
+  result?: unknown;
+  approval?: {
+    approval_id: string;
+    tool: string;
+    server?: string;
+    read_only?: boolean;
+    allow_cloud?: boolean;
+    timeout_s?: number;
+    risk?: string;
+    args_summary?: Record<string, string>;
+    message?: string;
+  };
+  reason?: string;
+  error?: string;
+}
+
 export interface RecalledMemory {
   id: string;
   memory_id: string;
   revision?: number;
   category: MemoryCategory;
   category_label: string;
+  memory_layer?: string;
   title: string;
   content: string;
   why_remembered: string;

@@ -4,6 +4,8 @@ from benchmarks.agent_qa_eval import score_answer
 from benchmarks import readoc_eval
 from shiyuan.fact_checks import check_citations
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("question,gold,pred", [
     ("排序分别是多少", "2012年为1，2017年为1", "2012年和2017年均为第19位[1]"),

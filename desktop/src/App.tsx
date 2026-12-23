@@ -134,7 +134,7 @@ export default function App() {
   const coreStatusText =
     online === null ? "连接本地核心…" : online ? "本地核心已就绪" : "本地核心未启动";
   const statusTone = online ? "ok" : online === false ? "bad" : "";
-  const versionTag = `v${version || "0.12.0"}`;
+  const versionTag = `v${version || "0.13.0"}`;
 
   const pages: { key: View; node: ReactNode }[] = [
     { key: "search", node: <SearchView ready={online === true} active={view === "search"}

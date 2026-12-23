@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -208,7 +209,10 @@ def test_live_dry_run_zero_transport_and_plan(monkeypatch, capsys):
 
 
 def test_live_invalid_config_blocks_zero_transport(monkeypatch, capsys):
-    monkeypatch.setenv("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test")
+    monkeypatch.setenv(
+        "SHIYUAN_DATABASE_URL",
+        os.environ.get("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test"),
+    )
     base_env = {
         "SHIYUAN_LIVE_BASE_URL": "http://127.0.0.1:9/v1",
         "SHIYUAN_LIVE_MODEL": "model-B",
@@ -234,7 +238,10 @@ def test_live_invalid_config_blocks_zero_transport(monkeypatch, capsys):
         third = json.loads(capsys.readouterr().out)
         assert third["status"] == "blocked" and "隔离测试库" in third["status_reason"]
         # 4) 额度不足
-        monkeypatch.setenv("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test")
+        monkeypatch.setenv(
+        "SHIYUAN_DATABASE_URL",
+        os.environ.get("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test"),
+    )
         monkeypatch.setenv("SHIYUAN_LIVE_REQUEST_BUDGET", "1")
         rc = bench.main(["--execute-live-product-path", "--authorized-model", "model-B"])
         assert rc != 0 and spy.call_count == 0
@@ -366,7 +373,10 @@ def test_live_config_group_strict_reading_and_partial_conflict(monkeypatch, caps
     cfg = bench._resolve_live_env_config()
     assert cfg["config_group"] == "LIVE" and cfg["config_complete"] is False
     assert "SHIYUAN_LIVE_API_KEY" in str(cfg["config_error"])
-    monkeypatch.setenv("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test")
+    monkeypatch.setenv(
+        "SHIYUAN_DATABASE_URL",
+        os.environ.get("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test"),
+    )
     with patch("requests.post") as spy:
         rc = bench.main(["--execute-live-product-path", "--authorized-model", "model-live"])
         assert rc != 0 and spy.call_count == 0
@@ -376,6 +386,7 @@ def test_live_config_group_strict_reading_and_partial_conflict(monkeypatch, caps
     assert "key-eval" not in out and "key-live" not in out
 
 
+@pytest.mark.slow_eval
 def test_live_endpoint_policy_strict_and_zero_send(monkeypatch, capsys):
     good = bench._live_endpoint_policy("https://ark.cn-beijing.volces.com/api/v3", "deepseek-v4-1-flash-261214")
     assert good["valid"] is True and good["approved_endpoint"] is True and good["approved_model"] is True
@@ -395,7 +406,10 @@ def test_live_endpoint_policy_strict_and_zero_send(monkeypatch, capsys):
     monkeypatch.setenv("SHIYUAN_LIVE_BASE_URL", "https://other.example.com/api/v3")
     monkeypatch.setenv("SHIYUAN_LIVE_MODEL", "deepseek-v4-1-flash-261214")
     monkeypatch.setenv("SHIYUAN_LIVE_API_KEY", "sk-policy-check")
-    monkeypatch.setenv("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test")
+    monkeypatch.setenv(
+        "SHIYUAN_DATABASE_URL",
+        os.environ.get("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test"),
+    )
     with patch("requests.post") as spy:
         rc = bench.main([
             "--execute-live-product-path", "--authorized-model", "deepseek-v4-1-flash-261214",
@@ -648,7 +662,10 @@ def test_live_batch_preserves_first_failure_and_does_not_auto_retry(tmp_path):
 def test_live_cli_wiring_and_error_degrades_without_crash(monkeypatch, tmp_path, capsys):
     mini = _mini_dataset(["C-01"])
     monkeypatch.setattr(bench, "load_dataset", lambda path: mini)
-    monkeypatch.setenv("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test")
+    monkeypatch.setenv(
+        "SHIYUAN_DATABASE_URL",
+        os.environ.get("SHIYUAN_DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:55432/shiyuan_test"),
+    )
     monkeypatch.setenv("SHIYUAN_LIVE_MODEL", "local-live")
     monkeypatch.setenv("SHIYUAN_LIVE_API_KEY", "sk-cli-dummy")
     ok_fake = _FakeOpenAI("ok")

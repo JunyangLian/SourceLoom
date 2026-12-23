@@ -291,6 +291,8 @@ class PathMatch:
     # 文件名里命中的最长关键词长度：2 字 gram 太容易巧合（「染色」之于「染色体」），
     # 不足以说明这个文件就是问题的主体。
     name_strength: int = 0
+    # 文件名里命中的独立短语概念数（phrase=True 且非泛词/纯数字），如「专利的创新点」中的「专利」。
+    name_phrases: int = 0
 
 
 def _relative_path(path: str, root: str | None) -> str:
@@ -317,7 +319,7 @@ def _term_in(value: str, variant: str) -> bool:
     return variant in value
 
 
-def _path_score(path: str, analysis: dict) -> tuple[int, int, int, bool, str | None, int, bool, bool, str | None, int, int]:
+def _path_score(path: str, analysis: dict) -> tuple[int, int, int, bool, str | None, int, bool, bool, str | None, int, int, int]:
     """路径匹配评分：文件夹名与文件名都参与，越深的文件夹命中越具体。
 
     path 应当是数据源内的相对路径；根目录名不参与打分。
@@ -325,7 +327,7 @@ def _path_score(path: str, analysis: dict) -> tuple[int, int, int, bool, str | N
     lowered = (path or "").lower()
     parts = [part for part in re.split(r"[\\/]+", lowered) if part]
     if not parts:
-        return 0, 0, 0, False, None, -1, False, False, None, -1, 0
+        return 0, 0, 0, False, None, -1, False, False, None, -1, 0, 0
     # 文件名里的下划线/连字符按空格处理：「cover_letter」要能被「cover letter」命中。
     keys = [re.sub(r"[_\-]+", " ", part) for part in parts]
     name = keys[-1]
@@ -338,6 +340,7 @@ def _path_score(path: str, analysis: dict) -> tuple[int, int, int, bool, str | N
     matched_variants = 0
     name_matched = False
     name_strength = 0
+    name_phrases = 0
     specific = False
     folder_specific = False
     best_folder: str | None = None
@@ -349,6 +352,8 @@ def _path_score(path: str, analysis: dict) -> tuple[int, int, int, bool, str | N
 
     for concept in analysis["concepts"]:
         concept_hit = False
+        phrase_name_hit = False
+        is_phrase = bool(concept.get("phrase"))
         for variant in concept["variants"]:
             if len(variant) < 2:
                 continue
@@ -362,6 +367,8 @@ def _path_score(path: str, analysis: dict) -> tuple[int, int, int, bool, str | N
                 if variant not in _GENERIC_PATH_TERMS:
                     specific = True
                     name_strength = max(name_strength, len(variant))
+                    if is_phrase and not is_numeric_term(variant):
+                        phrase_name_hit = True
             for depth, folder in enumerate(folders):
                 if not _term_in(folder, probe):
                     continue
@@ -382,6 +389,8 @@ def _path_score(path: str, analysis: dict) -> tuple[int, int, int, bool, str | N
                     best_folder_index = depth
         if concept_hit:
             matched_concepts += 1
+        if phrase_name_hit:
+            name_phrases += 1
 
     # 多词问题（如「FE RE」）不能把空格去掉拼成 fere 再去匹配 different；
     # 整句核心词奖励只对单个词/短语生效。
@@ -402,7 +411,7 @@ def _path_score(path: str, analysis: dict) -> tuple[int, int, int, bool, str | N
             score += 60
     return (score, matched_concepts, matched_variants, name_matched,
             best_folder, best_folder_index, specific, folder_specific,
-            specific_folder, specific_folder_index, name_strength)
+            specific_folder, specific_folder_index, name_strength, name_phrases)
 
 
 def path_matches(conn: sqlite3.Connection, analysis: dict, *,
@@ -463,7 +472,7 @@ def path_matches(conn: sqlite3.Connection, analysis: dict, *,
         relative = _relative_path(row["path"], root)
         (score, concepts, matched_variants, name_matched,
          folder, folder_index, specific, folder_specific,
-         specific_folder, specific_folder_index, name_strength) = _path_score(
+         specific_folder, specific_folder_index, name_strength, name_phrases) = _path_score(
             relative, analysis)
         if score <= 0:
             continue
@@ -489,6 +498,7 @@ def path_matches(conn: sqlite3.Connection, analysis: dict, *,
             specific_folder=specific_folder,
             specific_folder_path=folder_abs(specific_folder_index),
             name_strength=name_strength,
+            name_phrases=name_phrases,
         )
     return matches
 

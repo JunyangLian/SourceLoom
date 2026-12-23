@@ -7,21 +7,14 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import evidence
+from . import evidence, semantics
 
 _HEADING_LINE_RE = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*$")
 _LEADING_GLUED_HEADING_RE = re.compile(
     r"^\s*(?:#{1,6}\s+[^\n：:]{1,40}?\s+)+"
 )
-_PROJ_ENTITY_RE = re.compile(
-    r"([\u4e00-\u9fffA-Za-z0-9]{2,12}?(?:研究|项目|实验|试验|课题|方案))"
-)
-_COHORT_RE = re.compile(
-    r"(第\s*[一二三四五六七八九十\d]+\s*[轮期批组]"
-    r"|[一二三四]期"
-    r"|(?:对照|实验|干预|观察|测试|初筛|复筛|正式|预实验|主|[甲乙丙丁ABCD])\s*[组队批]"
-    r"|预实验|正式实验)"
-)
+_PROJ_ENTITY_RE = semantics.PROJ_ENTITY_RE
+_COHORT_RE = semantics.COHORT_RE
 
 _COMPARISON_PRE_RE = re.compile(
     r"(不超过|小于等于|不高于|不少于|大于等于|不低于|不足|少于|低于|小于|未满|未达"
@@ -194,37 +187,9 @@ def strip_leading_heading(text: str) -> str:
     return raw
 
 
-def _normalize_cohort(raw: str) -> str:
-    compact = re.sub(r"\s+", "", raw or "")
-    digit_map = {"1": "一", "2": "二", "3": "三", "4": "四", "5": "五", "6": "六", "7": "七", "8": "八", "9": "九"}
-    for d, zh in digit_map.items():
-        compact = compact.replace(d, zh)
-    return compact
-
-
-def _extract_cohorts(text: str) -> tuple[str, ...]:
-    found: list[str] = []
-    for m in _COHORT_RE.finditer(text or ""):
-        norm = _normalize_cohort(m.group(0))
-        if norm and norm not in found:
-            found.append(norm)
-    return tuple(found)
-
-
-def _extract_project(text: str, heading_context: str = "", doc_name: str = "", scope_topic: str = "") -> str:
-    lead_strip_re = re.compile(r"^(?:用户)?(?:已)?(?:确认|同意|决定|采用|记录|关于|针对|对于|按照|根据|核对|沿用)+")
-    for probe in (text, heading_context, scope_topic, doc_name):
-        cleaned_probe = lead_strip_re.sub("", (probe or "").strip())
-        m = _PROJ_ENTITY_RE.search(cleaned_probe)
-        if m:
-            ent = lead_strip_re.sub("", m.group(1)).strip()
-            for tail in ("规则", "标准", "规范", "问卷"):
-                ent = ent.removesuffix(tail)
-            if len(ent) >= 2:
-                return ent
-    if scope_topic:
-        return scope_topic.strip()
-    return ""
+_normalize_cohort = semantics.normalize_cohort
+_extract_cohorts = semantics.extract_cohorts
+_extract_project = semantics.extract_project
 
 
 def _extract_metric(prefix_text: str) -> tuple[str, str]:

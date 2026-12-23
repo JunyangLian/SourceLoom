@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 
 from shiyuan import db, embeddings, families, indexer, query, retrieval, scanner, search, store
 
+pytestmark = pytest.mark.ranking_gate
+
 
 @pytest.fixture()
 def conn(tmp_path):
@@ -154,6 +156,7 @@ def test_custom_synonyms_are_used(conn, tmp_path):
     assert hits["items"][0]["name"] == "记录.md"
 
 
+@pytest.mark.unit
 def test_chromosome_and_gene_expand_to_english_table_columns():
     """中文问题要能命中英文表头/文件名：染色体→chr、基因→gene。"""
     analysis = query.analyze("基因ID 和染色体编号")
@@ -411,6 +414,7 @@ def test_tsv_is_not_scheduled_for_vectors(conn, tmp_path, monkeypatch):
 
 
 def test_vector_cache_appends_new_rows_without_rebuild(conn, tmp_path, monkeypatch):
+    monkeypatch.setenv("SHIYUAN_PGVECTOR", "off")
     embeddings.update_settings(conn, {"provider": "ollama", "model": "fake-embed"})
     monkeypatch.setattr(embeddings, "embed_texts", lambda settings, texts: _fake_vectors(texts))
     root, source_id = _source(conn, tmp_path, {"a.md": "样本量 42\n"})
@@ -455,6 +459,7 @@ def test_vector_cache_resets_when_all_vectors_removed(conn, tmp_path, monkeypatc
 
 
 def test_vector_cache_compacts_after_mass_delete(conn, tmp_path, monkeypatch):
+    monkeypatch.setenv("SHIYUAN_PGVECTOR", "off")
     embeddings.update_settings(conn, {"provider": "ollama", "model": "fake-embed"})
     monkeypatch.setattr(embeddings, "embed_texts", lambda settings, texts: _fake_vectors(texts))
     _source(conn, tmp_path, {
@@ -713,6 +718,7 @@ def test_query_vector_cache_reuses_embedding(monkeypatch):
     assert len(calls) == 1
 
 
+@pytest.mark.unit
 def test_strip_locative_equivalence_and_boundaries():
     cases = {
         "专利里": "专利",
@@ -738,6 +744,7 @@ def test_strip_locative_equivalence_and_boundaries():
     assert {"实验方案", "中位数"}.issubset(phrases)
 
 
+@pytest.mark.unit
 def test_strip_locative_linear_time_on_repeated_chars():
     for ch, n in (("中", 32_000), ("里", 16_000), ("内", 16_000)):
         payload = ch * n

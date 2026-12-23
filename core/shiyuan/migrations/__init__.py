@@ -638,6 +638,75 @@ def _migrate_v21_hook(conn) -> None:
     followups.compat_v20_records(conn)
 
 
+def _migrate_v22_hook(conn) -> None:
+    """渐进启用 pgvector 0.8.x（halfvec 双读列）；无扩展或无权限时安全跳过并保持 BYTEA/int8 回退。"""
+    conn.execute("SAVEPOINT sp_pgvector_v22")
+    try:
+        conn.execute("CREATE EXTENSION IF NOT EXISTS vector SCHEMA public")
+        conn.execute("ALTER TABLE chunk_embeddings ADD COLUMN IF NOT EXISTS embedding halfvec")
+        conn.execute("RELEASE SAVEPOINT sp_pgvector_v22")
+    except Exception:  # noqa: BLE001 - 外部 PG 未安装 pgvector 或无权限时保持兼容
+        conn.execute("ROLLBACK TO SAVEPOINT sp_pgvector_v22")
+        conn.execute("RELEASE SAVEPOINT sp_pgvector_v22")
+
+
+_MIGRATION_0023_SQL = """
+CREATE TABLE IF NOT EXISTS pa_turn_traces (
+    trace_id              TEXT PRIMARY KEY,
+    conversation_id       TEXT NOT NULL,
+    message_id            TEXT,
+    request_id            TEXT NOT NULL,
+    execution_mode        TEXT NOT NULL DEFAULT 'direct',
+    steps_json            TEXT NOT NULL DEFAULT '[]',
+    excluded_sources_json TEXT NOT NULL DEFAULT '[]',
+    verification_json     TEXT NOT NULL DEFAULT '{}',
+    usage_json            TEXT NOT NULL DEFAULT '{}',
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_pa_turn_traces_conv_msg
+    ON pa_turn_traces (conversation_id, message_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pa_turn_traces_req
+    ON pa_turn_traces (conversation_id, request_id);
+"""
+
+
+_MIGRATION_0024_SQL = """
+ALTER TABLE pa_memories
+    ADD COLUMN IF NOT EXISTS memory_layer TEXT NOT NULL DEFAULT 'project_memory',
+    ADD COLUMN IF NOT EXISTS superseded_by TEXT,
+    ADD COLUMN IF NOT EXISTS last_recalled_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_pa_memories_layer
+    ON pa_memories (memory_layer, status);
+
+CREATE TABLE IF NOT EXISTS pa_skills (
+    skill_id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    trigger_keywords_json TEXT NOT NULL DEFAULT '[]',
+    prompt_template TEXT NOT NULL,
+    allowed_tools_json TEXT NOT NULL DEFAULT '[]',
+    scope_type TEXT NOT NULL DEFAULT 'global',
+    scope_task_id TEXT,
+    is_builtin BOOLEAN NOT NULL DEFAULT FALSE,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    usage_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+_MIGRATION_0025_SQL = """
+ALTER TABLE pa_followups
+    ADD COLUMN IF NOT EXISTS routine_kind TEXT,
+    ADD COLUMN IF NOT EXISTS schedule_cron TEXT,
+    ADD COLUMN IF NOT EXISTS last_digest_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_pa_followups_routine
+    ON pa_followups (routine_kind) WHERE routine_kind IS NOT NULL;
+"""
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         version=9,
@@ -656,6 +725,10 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(version=19, name="0019_personal_agent_followup_review", sql=_MIGRATION_0019_SQL, hook=_migrate_v19_hook),
     Migration(version=20, name="0020_personal_agent_followup_completion", sql=_MIGRATION_0020_SQL, hook=_migrate_v20_hook),
     Migration(version=21, name="0021_personal_agent_followup_review_queue", sql=_MIGRATION_0021_SQL, hook=_migrate_v21_hook),
+    Migration(version=22, name="0022_pgvector_dual_read", sql="SELECT 1;", hook=_migrate_v22_hook),
+    Migration(version=23, name="0023_pa_turn_traces", sql=_MIGRATION_0023_SQL),
+    Migration(version=24, name="0024_pa_memory_layers_and_skills", sql=_MIGRATION_0024_SQL),
+    Migration(version=25, name="0025_pa_routines_extension", sql=_MIGRATION_0025_SQL),
 )
 
 

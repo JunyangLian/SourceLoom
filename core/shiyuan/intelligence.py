@@ -55,16 +55,19 @@ _CAPABILITY_MATRIX = {
 
 def _configured_kind(settings: dict) -> str:
     provider = settings.get("provider")
+    allow_lan = bool(settings.get("allow_lan_local"))
     if provider == "openai":
         if not settings.get("model"):
             return NONE
-        if model_settings.is_local_url(settings.get("base_url")):
+        if model_settings.is_local_url(settings.get("base_url"), allow_lan=allow_lan):
             return LOCAL
         return EXTERNAL if (settings.get("allow_cloud") and settings.get("api_key")) else NONE
     if provider == "ollama":
         if not settings.get("model"):
             return NONE
-        if settings.get("base_url") and not model_settings.is_local_url(settings.get("base_url")):
+        if settings.get("base_url") and not model_settings.is_local_url(
+            settings.get("base_url"), allow_lan=allow_lan
+        ):
             return EXTERNAL if settings.get("allow_cloud") else NONE
         return LOCAL
     return NONE
@@ -89,9 +92,9 @@ def mode(conn: sqlite3.Connection, project_id: str | None = None) -> str:
 
 
 def _ollama_available(conn: sqlite3.Connection) -> bool:
-    """本地模型只看配置，不做网络探测；未配置就按 None 处理。"""
+    """本地模型只看配置，不做网络探测；公网 Ollama 不得视为本地模型。"""
     settings = model_settings.load_settings(conn)
-    return settings.get("provider") == "ollama" and bool(settings.get("model"))
+    return model_settings.is_local_ollama(settings)
 
 
 def capabilities(conn: sqlite3.Connection,
@@ -106,16 +109,20 @@ def capabilities(conn: sqlite3.Connection,
 
 
 def resolve(conn: sqlite3.Connection, task: str, *,
-            project_id: str | None = None) -> dict:
+            project_id: str | None = None,
+            tier: str = "main") -> dict:
     """为任务选择 Provider；不允许时降级为 none 并给出原因。"""
     if task not in TASKS:
         return {"provider": NONE, "task": task, "allowed": False,
                 "reason": "unknown_task"}
-    kind = mode(conn, project_id)
+    settings = model_settings.load_slot_settings(conn, tier)
+    kind = _configured_kind(settings)
+    if kind == EXTERNAL and _project_policy(conn, project_id) == "local_only":
+        kind = LOCAL if _local_available(conn, settings) else NONE
     allowed = bool(_CAPABILITY_MATRIX.get(kind, {}).get(TASKS[task]))
     reason = None
     if kind == NONE:
-        configured = _configured_kind(model_settings.load_settings(conn))
+        configured = _configured_kind(settings)
         reason = ("project_local_only"
                   if configured == EXTERNAL
                   and _project_policy(conn, project_id) == "local_only"
@@ -126,7 +133,14 @@ def resolve(conn: sqlite3.Connection, task: str, *,
         reason = "project_local_only"
         allowed = False
     return {"provider": kind if allowed else NONE, "task": task,
-            "allowed": allowed, "reason": reason}
+            "allowed": allowed, "reason": reason, "tier": tier}
+
+
+def _local_available(conn: sqlite3.Connection, settings: dict) -> bool:
+    if model_settings.is_local_ollama(settings):
+        return True
+    fallback = model_settings.local_fallback_settings(model_settings.load_settings(conn))
+    return fallback is not None
 
 
 def health_check(conn: sqlite3.Connection,

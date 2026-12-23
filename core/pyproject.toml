@@ -1,6 +1,6 @@
 [project]
 name = "shiyuan-core"
-version = "0.12.0"
+version = "0.13.0"
 description = "拾源本地知识工作台 Knowledge Core：授权目录、L0 资产目录与文件名/路径检索"
 requires-python = ">=3.10"
 dependencies = [
@@ -29,4 +29,8 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
     "libreoffice: 需要可用的 LibreOffice 无头转换环境；可用 `pytest -m libreoffice` 单独运行",
+    "unit: 纯单元测试（不依赖 PostgreSQL 与外部模型，离线秒跑）",
+    "pg: 需要 PostgreSQL 18 环境的集成测试",
+    "ranking_gate: 检索排序与召回回归门禁（发布前必过）",
+    "slow_eval: 冻结评测 CLI 子进程慢用例（离线按需单独运行）",
 ]

@@ -45,7 +45,7 @@ _FORMAT = re.compile(r"(?<![a-z0-9])\.?(pdf|docx?|word|xlsx?|excel|pptx?|markdow
 _YEAR = re.compile(r"((?:19|20)\d\d)\s*年?\s*(?:[-~至到–]\s*((?:19|20)\d\d)\s*年?|(以来|及以后|以后|之后|及以前|之前|以前|后|前)|(?=发表|出版|发布|刊发))")
 _RECENT = re.compile(r"(?:最近|近|过去)\s*([一二两三四五六七八九十]|\d{1,2})\s*年")
 _PREFIX = re.compile(
-    r"^(?:请问|请|帮我|给我|我想要|我想|我之前|我记得|之前|看过|记得|有没有|有哪些|哪些|"
+    r"(?:请问|请|帮我|给我|我想要|我想|我之前|我记得|之前|看过|记得|有没有|有哪些|哪些|"
     r"这些|那些|既|那[篇份个]|一[篇份个]|查找|查询|搜索|检索|找出|找到|找一下|找|看看|限定为|只保留|只看|只要|"
     r"在(?:刚才|上次|以上|这些)的?结果(?:里|中)|同时|还要|还需|需要|必须有|必须|要有|带有|具有|"
     r"且(?=(?:有|含|包含|使用|采用|具备|必须|需要|带|涉))|"
@@ -180,12 +180,24 @@ def variants(term: str, synonyms: dict) -> list[str]:
     return out[:10]
 
 
+_STRIP_CHARS = " :：?？!"
+
+
 def _strip(text: str) -> str:
-    while True:
-        clean = _PREFIX.sub("", text.strip(" :：?？!"), count=1)
-        if clean == text:
-            return text
-        text = clean
+    end = len(text)
+    while end > 0 and text[end - 1] in _STRIP_CHARS:
+        end -= 1
+    pos = 0
+    while pos < end:
+        while pos < end and text[pos] in _STRIP_CHARS:
+            pos += 1
+        if pos >= end:
+            break
+        m = _PREFIX.match(text, pos, end)
+        if m is None or m.end() == pos:
+            break
+        pos = m.end()
+    return text[pos:end]
 
 
 def _year(start, end):

@@ -44,7 +44,28 @@ DETECTOR_LABELS = {
     "passport": "护照",
     "plate": "车牌",
     "name": "姓名",
+    "api_key": "密钥",
+    "path": "路径",
 }
+# 两档外发脱敏预设：strict_pii 零语义损；full_entity 额外脱敏人名与自定义词库。
+STRICT_PII_DETECTORS = {
+    "id_card": True,
+    "phone": True,
+    "email": True,
+    "bank_card": True,
+    "uscc": True,
+    "passport": True,
+    "plate": False,
+    "name": False,
+    "api_key": True,
+    "path": True,
+}
+FULL_ENTITY_DETECTORS = {
+    **STRICT_PII_DETECTORS,
+    "name": True,
+    "plate": True,
+}
+REDACTION_PRESETS = ("strict_pii", "full_entity")
 # 重叠时数值越小越优先：词库覆盖内置，证件类优先于银行卡（18 位身份证可能碰巧过 Luhn）。
 PRIORITY = {
     "term": 0,
@@ -56,6 +77,8 @@ PRIORITY = {
     "plate": 6,
     "bank_card": 7,
     "name": 8,
+    "api_key": 9,
+    "path": 10,
 }
 MAX_NAME_SCAN_CHARS = 200_000
 
@@ -79,6 +102,12 @@ _PLATE_RE = re.compile(
     r"(?<![A-Za-z0-9\u4e00-\u9fa5])([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼]"
     r"[A-HJ-NP-Z][A-HJ-NP-Z0-9]{5})(?![A-Za-z0-9])"
 )
+_API_KEY_RE = re.compile(r"(?i)\b(?:sk|pk|rk|ghp|gho|ghs|xox[baprs])[-_][A-Za-z0-9_-]{6,}\b")
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)(?:api[_-]?key|token|password|passwd|secret)\s*[:=]\s*[\"']?([A-Za-z0-9._\-]{6,})"
+)
+_WIN_PATH_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:\\[^\s\"'<>|，。；、]+")
+_UNIX_PATH_RE = re.compile(r"(?<![A-Za-z0-9])/(?:Users|home|root|etc|var|private)/[^\s\"'<>|，。；、]+")
 _LABELS = "姓名|联系人|负责人|作者|患者|申请人|法定代表人|法人代表|股东|董事|经理|主任|医生|教授|讲师|学生|教师|审核人|编制人|批准人|签字人|签名人|经办人|收件人|发件人"
 _LABEL_RE = re.compile(r"(?:" + _LABELS + r")\s*[：:]\s*([\u4e00-\u9fa5]{2,6})")
 _NAME_TAIL = "等的了是在和与及或由对从"
@@ -517,6 +546,17 @@ def detect(text: str, *, settings: dict | None = None,
                 continue
             _add(matches, found.start(1), found.end(1), "bank_card", value)
 
+    if detectors.get("api_key", False):
+        for found in _API_KEY_RE.finditer(text):
+            _add(matches, found.start(), found.end(), "api_key", found.group(0))
+        for found in _SECRET_ASSIGN_RE.finditer(text):
+            _add(matches, found.start(1), found.end(1), "api_key", found.group(1))
+    if detectors.get("path", False):
+        for found in _WIN_PATH_RE.finditer(text):
+            _add(matches, found.start(), found.end(), "path", found.group(0))
+        for found in _UNIX_PATH_RE.finditer(text):
+            _add(matches, found.start(), found.end(), "path", found.group(0))
+
     if detectors.get("name", True):
         mode = settings.get("name_mode", "standard")
         if mode in {"conservative", "standard"}:
@@ -670,6 +710,32 @@ def apply(text: str, *, settings: dict | None = None,
         "warnings": warnings,
         "style": style,
     }
+
+
+def preset_settings(preset: str = "strict_pii", *, placeholder_style: str = "bracket") -> dict:
+    if preset not in REDACTION_PRESETS:
+        raise ValueError(f"未知脱敏预设：{preset}")
+    detectors = FULL_ENTITY_DETECTORS if preset == "full_entity" else STRICT_PII_DETECTORS
+    return {
+        "placeholder_style": placeholder_style if placeholder_style in {"bracket", "plain"} else "bracket",
+        "name_mode": "standard",
+        "detectors": dict(detectors),
+    }
+
+
+def apply_preset(
+    text: str,
+    *,
+    preset: str = "strict_pii",
+    terms: list[dict] | None = None,
+    placeholder_style: str = "bracket",
+) -> dict:
+    """按分级预设执行脱敏：strict_pii 不碰人名/公司名/项目名/术语；full_entity 额外覆盖人名与自定义词库。"""
+    settings = preset_settings(preset, placeholder_style=placeholder_style)
+    use_terms = list(terms or []) if preset == "full_entity" else []
+    result = apply(text, settings=settings, terms=use_terms)
+    result["preset"] = preset
+    return result
 
 
 def build_prompt(labels: list[str]) -> str:

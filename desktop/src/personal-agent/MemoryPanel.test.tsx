@@ -789,4 +789,129 @@ describe("Personal Agent Beta 5.2 MemoryPanel", () => {
     await screen.findByText("该条个人记忆已彻底删除。");
     expect(screen.queryByText(/\[M1\] 科研测试标注 FIXMARK/)).toBeNull();
   });
+
+  it("四层记忆与技能抽屉：4 标签切换、技能停用与 Markdown 预览", async () => {
+    const userMem = makeMem("mem_user", {
+      title: "用户偏好记忆", memory_layer: "user", category: "preference",
+    });
+    const projectMem = makeMem("mem_proj", {
+      title: "项目决定记忆", memory_layer: "project_memory", category: "task_decision",
+      category_label: "项目进展与决定",
+    });
+    let skillEnabled = true;
+    mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+      const method = init?.method || "GET";
+      if (path.startsWith("/api/personal-agent/tasks") || path.startsWith("/api/personal-agent/conversations")) {
+        return { items: [], total: 0, limit: 20, offset: 0 };
+      }
+      if (path.startsWith("/api/personal-agent/memories?")) {
+        return { items: [userMem, projectMem], total: 2, limit: 50, offset: 0 };
+      }
+      if (path.startsWith("/api/personal-agent/maintenance")) {
+        return { enabled: true, unresolved_conflicts: 0, items: [] };
+      }
+      if (path === "/api/personal-agent/skills" && method === "GET") {
+        return {
+          items: [{
+            skill_id: "sk_1", slug: "version-diff-audit", name: "多版本差异核查",
+            description: "按条款对比新旧版本", trigger_keywords: ["版本差异"],
+            prompt_template: "对比新旧版本", allowed_tools: ["search_kb"],
+            scope_type: "global", scope_task_id: null, is_builtin: true,
+            enabled: skillEnabled, usage_count: 0,
+            created_at: "2026-12-23T10:00:00+08:00", updated_at: "2026-12-23T10:00:00+08:00",
+          }],
+          total: 1,
+        };
+      }
+      if (path === "/api/personal-agent/skills/sk_1" && method === "PATCH") {
+        skillEnabled = false;
+        return {
+          skill_id: "sk_1", slug: "version-diff-audit", name: "多版本差异核查",
+          description: "按条款对比新旧版本", trigger_keywords: ["版本差异"],
+          prompt_template: "对比新旧版本", allowed_tools: ["search_kb"],
+          scope_type: "global", scope_task_id: null, is_builtin: true,
+          enabled: false, usage_count: 0,
+          created_at: "2026-12-23T10:00:00+08:00", updated_at: "2026-12-23T10:00:00+08:00",
+        };
+      }
+      if (path.startsWith("/api/personal-agent/memories/markdown-view")) {
+        return {
+          markdown: "# 拾源个人记忆总览\n## USER.md · 用户偏好\n- 用户偏好记忆",
+          generated_at: "2026-12-23T10:00:00+08:00",
+          counts: { user: 1, project_memory: 1 },
+        };
+      }
+      return {};
+    });
+
+    render(<Workspace active ready />);
+    fireEvent.click(screen.getByRole("button", { name: "我的记忆" }));
+
+    expect(await screen.findByRole("tab", { name: "项目记忆" })).toBeTruthy();
+    expect(await screen.findByText("项目决定记忆")).toBeTruthy();
+    expect(screen.queryByText("用户偏好记忆")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "用户偏好" }));
+    expect(await screen.findByText("用户偏好记忆")).toBeTruthy();
+    expect(screen.queryByText("项目决定记忆")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "技能库" }));
+    expect(await screen.findByText("多版本差异核查")).toBeTruthy();
+    expect(screen.getByText("/version-diff-audit")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "停用" }));
+    expect(await screen.findByText("已停用")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Markdown 预览" }));
+    expect(await screen.findByText(/## USER\.md · 用户偏好/)).toBeTruthy();
+  });
+
+  it("技能库可新建自定义技能并切换启停", async () => {
+    let created: Record<string, unknown> | null = null;
+    mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+      const method = init?.method || "GET";
+      if (path.startsWith("/api/personal-agent/tasks") || path.startsWith("/api/personal-agent/conversations")) {
+        return { items: [], total: 0, limit: 20, offset: 0 };
+      }
+      if (path.startsWith("/api/personal-agent/memories?")) {
+        return { items: [], total: 0, limit: 50, offset: 0 };
+      }
+      if (path.startsWith("/api/personal-agent/maintenance")) {
+        return { enabled: true, unresolved_conflicts: 0, items: [] };
+      }
+      if (path === "/api/personal-agent/skills" && method === "GET") {
+        return { items: created ? [created] : [], total: created ? 1 : 0 };
+      }
+      if (path === "/api/personal-agent/skills" && method === "POST") {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        created = {
+          skill_id: "sk_custom", slug: "payment-check", name: body.name,
+          description: body.description, trigger_keywords: body.trigger_keywords,
+          prompt_template: body.prompt_template, allowed_tools: [],
+          scope_type: "global", scope_task_id: null, is_builtin: false,
+          enabled: true, usage_count: 0,
+          created_at: "2026-12-23T10:00:00+08:00", updated_at: "2026-12-23T10:00:00+08:00",
+        };
+        return created;
+      }
+      if (path === "/api/personal-agent/skills/sk_custom" && method === "PATCH") {
+        const body = JSON.parse(String(init?.body)) as { enabled?: boolean };
+        created = { ...(created || {}), enabled: Boolean(body.enabled) };
+        return created;
+      }
+      return {};
+    });
+
+    render(<Workspace active ready />);
+    fireEvent.click(screen.getByRole("button", { name: "我的记忆" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "技能库" }));
+    fireEvent.click(await screen.findByRole("button", { name: "+ 新建技能" }));
+    fireEvent.change(screen.getByLabelText("技能名称"), { target: { value: "付款条款核查" } });
+    fireEvent.change(screen.getByLabelText("触发词"), { target: { value: "付款条款, 合同核查" } });
+    fireEvent.change(screen.getByLabelText("提示模板"), { target: { value: "按条款核对付款条件。" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存技能" }));
+
+    expect(await screen.findByText("付款条款核查")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "停用" }));
+    expect(await screen.findByText("已停用")).toBeTruthy();
+  });
 });

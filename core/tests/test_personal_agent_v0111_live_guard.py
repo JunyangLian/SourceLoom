@@ -616,6 +616,7 @@ def test_verification_summary_and_memory_breakdown():
     assert k02["model_declared_used"] == [] and k02["local_adopted"] == ["pamem_1", "pamem_2"]
 
 
+@pytest.mark.slow_eval
 def test_cli_guard_stop_exit_code_and_partial_output(monkeypatch, tmp_path, capsys):
     mini = _mini(["C-01", "R-01"])
     monkeypatch.setattr(bench, "load_dataset", lambda path: mini)

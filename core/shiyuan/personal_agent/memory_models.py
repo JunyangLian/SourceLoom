@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MemoryCategory = Literal["preference", "task_decision", "source_note", "entity_link"]
 MemoryScopeType = Literal["global", "task", "topic"]
+MemoryLayer = Literal["user", "project_memory"]
 MemorySourceKind = Literal[
     "user_input",
     "conversation_message",
@@ -37,6 +38,7 @@ class CreateMemoryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     category: MemoryCategory = "preference"
+    memory_layer: MemoryLayer = "project_memory"
     title: str = Field(min_length=1, max_length=160)
     content: str = Field(min_length=1, max_length=2000)
     why_remembered: str = Field(default="", max_length=500)
@@ -62,6 +64,7 @@ class UpdateMemoryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     base_revision: int = Field(ge=1)
+    memory_layer: MemoryLayer | None = None
     title: str | None = Field(default=None, min_length=1, max_length=160)
     content: str | None = Field(default=None, min_length=1, max_length=2000)
     why_remembered: str | None = Field(default=None, max_length=500)

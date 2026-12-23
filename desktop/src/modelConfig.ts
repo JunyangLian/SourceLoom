@@ -1,15 +1,23 @@
 import type { AnswerSettings } from "./api";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const LAN_V4 = [
+  /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/,
+  /^192\.168\.\d{1,3}\.\d{1,3}$/,
+  /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/,
+];
 
 /** 判断填写的模型服务地址是否为本机回环地址（如本地 Ollama / vLLM / LM Studio）。 */
-export function isLocalModelUrl(rawUrl: string): boolean {
+export function isLocalModelUrl(rawUrl: string, allowLan = false): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed) return false;
   const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
   try {
     const parsed = new URL(candidate);
-    return LOCAL_HOSTS.has(parsed.hostname.toLowerCase());
+    const host = parsed.hostname.toLowerCase();
+    if (LOCAL_HOSTS.has(host)) return true;
+    if (!allowLan) return false;
+    return LAN_V4.some((pattern) => pattern.test(host));
   } catch {
     return false;
   }

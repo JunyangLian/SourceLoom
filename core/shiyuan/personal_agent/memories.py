@@ -335,10 +335,22 @@ def _scope_label(row, conn) -> str:
     return f"限定主题：{topic}" if topic else "限定场景"
 
 
+def _row_has(row, key: str) -> bool:
+    try:
+        return key in row.keys()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _project_summary(conn, row) -> dict[str, Any]:
     return {
         "memory_id": row["memory_id"],
         "category": row["category"],
+        "memory_layer": str(row["memory_layer"] or "project_memory") if _row_has(row, "memory_layer") else "project_memory",
+        "superseded_by": row["superseded_by"] if _row_has(row, "superseded_by") else None,
+        "last_recalled_at": (
+            str(row["last_recalled_at"]) if _row_has(row, "last_recalled_at") and row["last_recalled_at"] else None
+        ),
         "category_label": _CATEGORY_LABELS.get(row["category"], row["category"]),
         "title": row["title"],
         "content": row["content"],
@@ -417,6 +429,55 @@ def _has_source_heading_col(conn) -> bool:
     return row is not None
 
 
+def _trim_superseded_decisions(conn, new_memory_id: str, now: str) -> dict[str, Any]:
+    """新确认的项目决定与同范围旧未锁定决定冲突时，旧决定标记 superseded_by 并写审计；锁定项只提示冲突。"""
+    new_row = conn.execute("SELECT * FROM pa_memories WHERE memory_id = ?", (new_memory_id,)).fetchone()
+    if new_row is None:
+        return {"superseded": [], "conflicts": []}
+    new_en, new_zh = _extract_match_terms(f"{new_row['title']} {new_row['content']}")
+    new_topic = str(new_row["scope_topic"] or "").strip()
+    new_task = str(new_row["scope_task_id"] or "").strip()
+    rows = conn.execute(
+        "SELECT * FROM pa_memories WHERE memory_id != ? AND status = 'active' AND category = 'task_decision'"
+        " AND COALESCE(superseded_by, '') = '' AND scope_type = ? ORDER BY updated_at DESC",
+        (new_memory_id, new_row["scope_type"]),
+    ).fetchall()
+    superseded: list[str] = []
+    conflicts: list[str] = []
+    for old in rows:
+        old_topic = str(old["scope_topic"] or "").strip()
+        old_task = str(old["scope_task_id"] or "").strip()
+        same_scope = (
+            (bool(new_task) and new_task == old_task)
+            or (bool(new_topic) and new_topic == old_topic)
+        )
+        if not same_scope:
+            continue
+        old_en, old_zh = _extract_match_terms(f"{old['title']} {old['content']}")
+        overlap = len(new_en & old_en) + len(new_zh & old_zh)
+        if overlap < 2:
+            continue
+        if bool(old["locked"]):
+            conflicts.append(str(old["memory_id"]))
+            conn.execute(
+                "INSERT INTO pa_memory_events (event_id, memory_id, event_type, actor, reason, created_at)"
+                " VALUES (?, ?, 'conflict_pending', 'system', ?, ?)",
+                (_uid("pamev"), new_memory_id, f"与已锁定决定 {old['memory_id']} 冲突，需用户确认", now),
+            )
+            continue
+        conn.execute(
+            "UPDATE pa_memories SET superseded_by = ?, updated_at = ? WHERE memory_id = ?",
+            (new_memory_id, now, old["memory_id"]),
+        )
+        conn.execute(
+            "INSERT INTO pa_memory_events (event_id, memory_id, event_type, actor, reason, created_at)"
+            " VALUES (?, ?, 'superseded', 'system', ?, ?)",
+            (_uid("pamev"), old["memory_id"], f"被新决定 {new_memory_id} 替代", now),
+        )
+        superseded.append(str(old["memory_id"]))
+    return {"superseded": superseded, "conflicts": conflicts}
+
+
 def create_memory(conn, raw: CreateMemoryRequest | dict[str, Any], *, created_by: str = "user") -> dict[str, Any]:
     req = raw if isinstance(raw, CreateMemoryRequest) else CreateMemoryRequest.model_validate(raw)
     if req.idempotency_key:
@@ -450,17 +511,18 @@ def create_memory(conn, raw: CreateMemoryRequest | dict[str, Any], *, created_by
         conn.execute(
             """
             INSERT INTO pa_memories (
-                memory_id, category, title, content, norm_key, why_remembered,
+                memory_id, category, memory_layer, title, content, norm_key, why_remembered,
                 scope_type, scope_task_id, scope_topic, use_cases_json,
                 status, locked, user_edited, auto_override_paused, user_confirmed,
                 current_revision, created_by, updated_by, source_summary,
                 last_verified_at, verify_state, verify_reason, search_text,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, 'active', ?, FALSE, FALSE, ?, 1, ?, ?, ?, ?, 'current', NULL, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, 'active', ?, FALSE, FALSE, ?, 1, ?, ?, ?, ?, 'current', NULL, ?, ?, ?)
             """,
             (
                 mem_id,
                 req.category,
+                req.memory_layer,
                 req.title.strip(),
                 req.content.strip(),
                 norm_key,
@@ -562,6 +624,8 @@ def create_memory(conn, raw: CreateMemoryRequest | dict[str, Any], *, created_by
                 now,
             ),
         )
+        if req.category == "task_decision" and req.user_confirmed:
+            _trim_superseded_decisions(conn, mem_id, now)
     return get_memory(conn, mem_id)
 
 
@@ -690,6 +754,7 @@ def list_memories(
     *,
     q: str = "",
     category: str | None = None,
+    layer: str | None = None,
     status: str | None = None,
     topic: str | None = None,
     source_kind: str | None = None,
@@ -709,6 +774,10 @@ def list_memories(
     if category:
         clauses.append("m.category = ?")
         params.append(category)
+
+    if layer:
+        clauses.append("m.memory_layer = ?")
+        params.append(layer)
 
     if topic and topic.strip():
         tpat = f"%{topic.strip()}%"
@@ -786,11 +855,15 @@ def update_memory(conn, memory_id: str, raw: UpdateMemoryRequest | dict[str, Any
 
         norm_key = normalize_memory_key(row["category"], scope_type, scope_task_id, scope_topic, content)
         search_text = _build_search_text(title, content, scope_topic, " ".join(use_cases))
+        memory_layer = (
+            req.memory_layer if req.memory_layer is not None
+            else (str(row["memory_layer"]) if _row_has(row, "memory_layer") and row["memory_layer"] else "project_memory")
+        )
 
         conn.execute(
             """
             UPDATE pa_memories
-            SET title = ?, content = ?, norm_key = ?, why_remembered = ?,
+            SET title = ?, content = ?, norm_key = ?, why_remembered = ?, memory_layer = ?,
                 scope_type = ?, scope_task_id = ?, scope_topic = ?, use_cases_json = ?::jsonb,
                 user_edited = ?, auto_override_paused = ?, current_revision = ?,
                 updated_by = ?, search_text = ?, updated_at = ?
@@ -801,6 +874,7 @@ def update_memory(conn, memory_id: str, raw: UpdateMemoryRequest | dict[str, Any
                 content,
                 norm_key,
                 why,
+                memory_layer,
                 scope_type,
                 scope_task_id,
                 scope_topic,
@@ -884,6 +958,8 @@ def confirm_memory(conn, memory_id: str, req: ConfirmMemoryRequest) -> dict[str,
             "INSERT INTO pa_memory_events (event_id, memory_id, event_type, actor, reason, created_at) VALUES (?, ?, ?, 'user', ?, ?)",
             (_uid("pamev"), memory_id, "confirm" if req.confirm else "reject", "用户确认有效" if req.confirm else "用户拒绝候选", now),
         )
+        if req.confirm and str(row["category"]) == "task_decision":
+            _trim_superseded_decisions(conn, memory_id, now)
     return get_memory(conn, memory_id)
 
 
@@ -1607,7 +1683,8 @@ def recall_memories(
 ) -> dict[str, Any]:
     """按主题/任务范围/时效与来源复核召回最多 N 条个人记忆（M1..M5），无关记忆绝不进模型。"""
     rows = conn.execute(
-        "SELECT * FROM pa_memories WHERE status = 'active' ORDER BY user_confirmed DESC, updated_at DESC"
+        "SELECT * FROM pa_memories WHERE status = 'active' AND COALESCE(superseded_by, '') = ''"
+        " ORDER BY user_confirmed DESC, updated_at DESC"
     ).fetchall()
     q_en, q_zh = _extract_match_terms(query)
     q_low = (query or "").lower()
@@ -1693,6 +1770,7 @@ def recall_memories(
                 "revision": int(row["current_revision"]),
                 "category": row["category"],
                 "category_label": _CATEGORY_LABELS.get(row["category"], row["category"]),
+                "memory_layer": str(row["memory_layer"] or "project_memory") if _row_has(row, "memory_layer") else "project_memory",
                 "title": row["title"],
                 "content": row["content"],
                 "why_remembered": row["why_remembered"],
@@ -1712,6 +1790,101 @@ def recall_memories(
         "items": selected,
         "has_local_only": any_local_only,
         "total_chars": used_chars,
+    }
+
+
+_LAYER_LABELS = {
+    "user": "用户偏好",
+    "project_memory": "项目记忆",
+}
+
+
+def compact_memory_line(item: dict[str, Any]) -> str:
+    """渐进披露：仅一行紧凑索引（编号/层级/确认态/范围/标题/短摘要），细节由 recall_memory 按需拉取。"""
+    code = str(item.get("id") or "M?")
+    layer = str(item.get("memory_layer") or "project_memory")
+    layer_label = _LAYER_LABELS.get(layer, layer)
+    confirmed = "已确认" if item.get("user_confirmed") else "未确认"
+    scope = str(item.get("scope_label") or "")
+    title = " ".join(str(item.get("title") or "").split())[:40]
+    content = " ".join(str(item.get("content") or "").split())
+    summary = content[:36] + ("…" if len(content) > 36 else "")
+    return f"[{code}] ({layer_label}·{confirmed}·{scope}) {title} — {summary}"
+
+
+def compact_memory_index(items: list[dict[str, Any]] | None) -> list[str]:
+    return [compact_memory_line(m) for m in (items or []) if isinstance(m, dict)]
+
+
+def render_memories_markdown(
+    conn,
+    *,
+    task_id: str | None = None,
+    layer: str | None = None,
+) -> dict[str, Any]:
+    """实时渲染人类可读的 Markdown 记忆总览（USER.md / MEMORY.md 风格）。"""
+    clauses = ["status != 'deleted'"]
+    params: list[Any] = []
+    if task_id:
+        clauses.append("scope_task_id = ?")
+        params.append(task_id)
+    if layer:
+        clauses.append("memory_layer = ?")
+        params.append(layer)
+    rows = conn.execute(
+        f"SELECT * FROM pa_memories WHERE {' AND '.join(clauses)} ORDER BY memory_layer ASC, updated_at DESC",
+        tuple(params),
+    ).fetchall()
+    lines: list[str] = [
+        "# 拾源个人记忆总览",
+        "",
+        f"> 生成时间：{store.now_iso()} · 共 {len(rows)} 条（不含回收站）",
+        "",
+    ]
+    counts = {"user": 0, "project_memory": 0, "superseded": 0}
+    sections = [
+        ("user", "USER.md · 用户偏好"),
+        ("project_memory", "MEMORY.md · 项目记忆"),
+    ]
+    by_layer: dict[str, list[Any]] = {"user": [], "project_memory": []}
+    superseded_rows: list[Any] = []
+    for r in rows:
+        layer_key = str(r["memory_layer"] or "project_memory") if _row_has(r, "memory_layer") else "project_memory"
+        if _row_has(r, "superseded_by") and r["superseded_by"]:
+            superseded_rows.append(r)
+            counts["superseded"] += 1
+            continue
+        by_layer.setdefault(layer_key, []).append(r)
+    for layer_key, heading in sections:
+        entries = by_layer.get(layer_key) or []
+        counts[layer_key] = len(entries)
+        lines.append(f"## {heading}")
+        lines.append("")
+        if not entries:
+            lines.append("- （暂无）")
+        for r in entries:
+            confirmed = "用户已确认" if r["user_confirmed"] else "未确认"
+            locked = " · 已锁定" if r["locked"] else ""
+            source = f" · 来源：{r['source_summary']}" if r["source_summary"] else ""
+            scope = _scope_label(r, conn)
+            lines.append(
+                f"- `{r['memory_id']}`（{r['status']} · {confirmed}{locked} · 第 {int(r['current_revision'])} 版 · {scope}{source}）"
+                f" **{r['title']}** — {' '.join(str(r['content'] or '').split())}"
+            )
+        lines.append("")
+    if superseded_rows:
+        lines.append("## 已替代历史")
+        lines.append("")
+        for r in superseded_rows:
+            lines.append(
+                f"- `{r['memory_id']}`（已被 `{r['superseded_by']}` 替代 · 第 {int(r['current_revision'])} 版）"
+                f" **{r['title']}** — {' '.join(str(r['content'] or '').split())}"
+            )
+        lines.append("")
+    return {
+        "markdown": "\n".join(lines).strip() + "\n",
+        "generated_at": store.now_iso(),
+        "counts": counts,
     }
 
 
@@ -1755,6 +1928,7 @@ def refresh_recalled_items(
             "revision": int(checked_row["current_revision"]),
             "category": checked_row["category"],
             "category_label": _CATEGORY_LABELS.get(checked_row["category"], checked_row["category"]),
+            "memory_layer": str(checked_row["memory_layer"] or "project_memory") if _row_has(checked_row, "memory_layer") else "project_memory",
             "title": checked_row["title"],
             "content": checked_row["content"],
             "why_remembered": checked_row["why_remembered"],

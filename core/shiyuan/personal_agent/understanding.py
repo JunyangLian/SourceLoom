@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from .. import query as query_tools
+from . import semantics
 
 _DIRECT_LOOKUP_RE = re.compile(
     r"(?:在哪|在哪里|在哪儿|哪儿|位置|路径|第几页|第几行|原文|出自|找一下|找一找|查一下|查一查|帮我找|找出|列出来)"
@@ -26,9 +27,7 @@ _SUPPRESS_EXT_RE = re.compile(
     r"只给原文|只要原文|仅给原文|只列原文|仅列原文)"
 )
 _REPORT_INTENT_RE = re.compile(r"(?:汇报|整理|复盘|总结|输出|建议|定稿|进展)")
-_UNCONFIRMED_SNIP_RE = re.compile(
-    r"(?:尚未确认|未确认|待确认|尚未确定|未确定|待定|尚未纳入|未纳入|尚未决定|还没确认|未明确|尚未明确|待核对|待核实)"
-)
+_UNCONFIRMED_SNIP_RE = semantics.UNCONFIRMED_SNIP_RE
 _DESIGN_RE = re.compile(
     r"(?:分两[组个]|两个(?:水平|组|点|端点)|高[、,，和与及]?低|两[个]?水平|两组|双组|两个条件|两种条件)"
 )
@@ -342,23 +341,21 @@ def _pending_block(
     citations: list[dict[str, Any]],
     recalled_memories: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
-    from . import rule_matcher as _rm
-
     pending = [c for c in citations if _UNCONFIRMED_SNIP_RE.search(str(c.get("snippet") or ""))]
     if not pending:
         return None
-    msg_cohorts = set(_rm._extract_cohorts(message or ""))  # noqa: SLF001
+    msg_cohorts = set(semantics.extract_cohorts(message or ""))
     matched_mem = None
     matched_term = ""
     for cit in pending:
         snip = str(cit.get("snippet") or "")
-        cit_cohorts = set(_rm._extract_cohorts(f"{cit.get('name', '')} {snip}"))  # noqa: SLF001
+        cit_cohorts = set(semantics.extract_cohorts(f"{cit.get('name', '')} {snip}"))
         ref_cohorts = msg_cohorts or cit_cohorts
         for mem in recalled_memories:
             if not mem.get("content"):
                 continue
             mem_cohorts = set(
-                _rm._extract_cohorts(  # noqa: SLF001
+                semantics.extract_cohorts(
                     f"{mem.get('title', '')} {mem.get('scope_topic', '')} {mem.get('content', '')}"
                 )
             )

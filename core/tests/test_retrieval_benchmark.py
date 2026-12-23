@@ -13,6 +13,8 @@ import pytest
 
 from shiyuan import db, indexer, scanner, search, store
 
+pytestmark = [pytest.mark.pg, pytest.mark.ranking_gate]
+
 CHARS = "紫杉银杏松柏槐柳杨桐枫桦楠樟榕桂梅兰竹菊荷莲菱藻蕨苔藓藤萝"
 SHORT_TOKENS = [
     CHARS[i] + CHARS[j]

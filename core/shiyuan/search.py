@@ -566,7 +566,7 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
     # 说明文件名命中缺乏唯一区分度，需适度降权，避免压过正文命中稀有关键词的真正目标文件。
     shared_name_hits = sum(
         1 for pm in path_index.values()
-        if pm.name_matched and pm.specific and pm.name_strength >= 3
+        if pm.name_matched and pm.specific and (pm.name_strength >= 3 or pm.name_phrases >= 1)
     )
     name_bonus_scale = 0.25 if shared_name_hits >= 8 else 1.0
 
@@ -583,6 +583,8 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
             score = path_match.score if path_match else 0
         if not use_rrf:
             score += retrieval.name_prior(row["path"], analysis)
+        content = content_hits.get(location_id)
+        semantic = vector_hits.get(location_id)
         if (not use_rrf and path_match is not None and path_match.name_matched
                 and path_match.specific and path_match.name_strength >= 3
                 and path_match.concepts >= 2):
@@ -590,12 +592,16 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int = 50, offset: int = 0
             # 只命中 2 字 gram（如「染色」之于「染色体」）不算，否则染色体论文会抢走
             # 「性染色体」的查询；命中的概念越多，越像“就是这份文件”。
             score += int((200 + 80 * min(int(path_match.concepts), 4)) * name_bonus_scale)
+        elif (not use_rrf and path_match is not None and path_match.name_matched
+              and path_match.specific and path_match.name_phrases >= 1
+              and content is not None):
+            # 文件名命中独立主题词（如「专利的创新点」中的「专利」，而非长词拆出的 2 字 gram），
+            # 且正文也命中该查询，补主题文件名分避免被泛文档高频正文压过。
+            score += int(200 * name_bonus_scale)
         if (not _CODE_QUERY.search(text)
                 and (row["ext"] or "").lower() in CODE_EXTS):
             # 用户没在找代码时，脚本/源码不应压过同名的数据或文档。
             score -= 140
-        content = content_hits.get(location_id)
-        semantic = vector_hits.get(location_id)
         name_matched = path_match is not None
         if identifiers:
             # 查询带编号（JL1 / hap1 / Chr41）时：正文含编号最可信，

@@ -170,6 +170,11 @@ export default function EvidenceReview({
                               sheet: item.sheet,
                               snippet: item.snippet || "",
                               match: "",
+                              asset_id: item.ref.asset_id,
+                              version_id: item.ref.version_id,
+                              start: item.ref.start,
+                              end: item.ref.end,
+                              quote: item.snippet || "",
                             },
                           })
                         }
@@ -290,6 +295,11 @@ export default function EvidenceReview({
                               sheet: item.sheet,
                               snippet: item.snippet || "",
                               match: "",
+                              asset_id: item.ref.asset_id,
+                              version_id: item.ref.version_id,
+                              start: item.ref.start,
+                              end: item.ref.end,
+                              quote: item.snippet || "",
                             },
                           })
                         }

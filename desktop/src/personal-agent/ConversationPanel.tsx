@@ -12,8 +12,10 @@ import type { KnowledgeLibrary } from "../api";
 import Icon from "../Icon";
 import type { PreviewTarget } from "../views/DocumentPreviewModal";
 import { ApiError, newRequestId, paApi } from "./api";
+import ArtifactDrawer from "./ArtifactDrawer";
 import FollowupEditor from "./FollowupEditor";
 import FollowupsPanel from "./FollowupsPanel";
+import TurnTraceCard from "./TurnTraceCard";
 import type {
   ConversationBlock,
   ConversationCitation,
@@ -23,7 +25,9 @@ import type {
   FollowupCard,
   FollowupDetail,
   SavedTaskSummary,
+  SkillSummary,
   TurnSseEvent,
+  UsageSummary,
 } from "./types";
 
 const ACTIVE_CONV_STORAGE_KEY = "pa_active_conversation_v1";
@@ -58,6 +62,43 @@ function isAbortError(err: unknown): boolean {
 function formatShortTime(ts?: string | null): string {
   if (!ts) return "";
   return ts.slice(0, 16).replace("T", " ");
+}
+
+function formatUsageLine(usage: UsageSummary): string {
+  const total = (usage.input_tokens || 0) + (usage.output_tokens || 0);
+  const cost = Number(usage.estimated_cost || 0);
+  const parts = [`${usage.calls} 次调用`, `${total.toLocaleString()} tokens`];
+  if (cost > 0) parts.push(`≈¥${cost.toFixed(4)}`);
+  return parts.join(" · ");
+}
+
+function BlockContentWithCitations({
+  text,
+  onJump,
+}: {
+  text: string;
+  onJump: (n: number) => void;
+}) {
+  const parts = String(text || "").split(/(\[E\d+\])/g);
+  return (
+    <p className="pa-chat-block-text">
+      {parts.map((part, idx) => {
+        const match = /^\[E(\d+)\]$/.exec(part);
+        if (!match) return <Fragment key={idx}>{part}</Fragment>;
+        return (
+          <button
+            key={idx}
+            type="button"
+            className="pa-cite-jump"
+            aria-label={`跳转到原文引用 ${part}`}
+            onClick={() => onJump(Number(match[1]))}
+          >
+            {part}
+          </button>
+        );
+      })}
+    </p>
+  );
 }
 
 function locationLabel(page: number | null, sheet: string | null): string {
@@ -173,6 +214,10 @@ export default function ConversationPanel({
   const creatingTurnRef = useRef(false);
 
   const [citationAlerts, setCitationAlerts] = useState<Record<string, string>>({});
+  const [availableSkills, setAvailableSkills] = useState<SkillSummary[]>([]);
+  const [savedSkillNoticeByMsg, setSavedSkillNoticeByMsg] = useState<Record<string, string>>({});
+  const [artifactMessageId, setArtifactMessageId] = useState<string | null>(null);
+  const skillsLoadedRef = useRef(false);
   const [reviewBusyKey, setReviewBusyKey] = useState<string | null>(null);
   const [turnErrorByConv, setTurnErrorByConv] = useState<Record<string, string>>({});
 
@@ -334,6 +379,20 @@ export default function ConversationPanel({
       void loadConversations(convSearch, true);
     }
   }, [active, ready, convSearch, loadConversations]);
+
+  // M3：仅当用户输入 `/` 时懒加载启用中的技能，避免无谓网络请求
+  useEffect(() => {
+    if (!active || !ready) return;
+    if (!currentDraft.trimStart().startsWith("/") || skillsLoadedRef.current) return;
+    skillsLoadedRef.current = true;
+    paApi.listSkills(false)
+      .then((res) => {
+        setAvailableSkills(Array.isArray(res?.items) ? res.items : []);
+      })
+      .catch(() => {
+        skillsLoadedRef.current = false;
+      });
+  }, [active, ready, currentDraft]);
 
   // 切换标签离开或失活时中断列表与分页请求
   useEffect(() => {
@@ -1071,6 +1130,11 @@ export default function ConversationPanel({
           sheet: verified.sheet ?? cite.sheet,
           snippet: verified.snippet || cite.excerpt,
           match: "",
+          asset_id: verified.ref.asset_id,
+          version_id: verified.ref.version_id,
+          start: verified.ref.start,
+          end: verified.ref.end,
+          quote: verified.snippet || cite.excerpt,
         },
       });
     } catch (err) {
@@ -1128,6 +1192,18 @@ export default function ConversationPanel({
       }));
     } catch (err) {
       setConvError(err instanceof ApiError ? err.message : "记住该条内容失败。");
+    }
+  }
+
+  async function handleQuickSaveSkill(convId: string, msg: ConversationMessage) {
+    try {
+      const saved = await paApi.saveAsSkill(convId, msg.message_id, {});
+      setSavedSkillNoticeByMsg((prev) => ({
+        ...prev,
+        [msg.message_id]: `已存为 Skill：${saved.name}`,
+      }));
+    } catch (err) {
+      setConvError(err instanceof ApiError ? err.message : "存为 Skill 失败。");
     }
   }
 
@@ -1532,6 +1608,16 @@ export default function ConversationPanel({
                   className={`pa-chat-assistant-card ${hasInvalidation ? "is-invalidated" : ""} ${highlightMessageId === msg.message_id ? "is-highlighted" : ""}`}
                   aria-label="助手整理结果"
                 >
+                  {msg.trace_summary && (
+                    <TurnTraceCard
+                      summary={msg.trace_summary}
+                      onLoadDetail={
+                        activeConvId
+                          ? () => paApi.getMessageTrace(activeConvId, msg.message_id)
+                          : undefined
+                      }
+                    />
+                  )}
                   <div className="pa-chat-card-meta">
                     <span className="pa-badge">范围：{msg.scope?.source_label || "全部知识库"}</span>
                     {msg.mode === "assisted" && <span className="pa-badge">模型辅助</span>}
@@ -1547,6 +1633,24 @@ export default function ConversationPanel({
                         onClick={() => void handleQuickRemember(activeConvId, msg)}
                       >
                         记住这条
+                      </button>
+                    )}
+                    {activeConvId && msg.status === "completed" && (
+                      <button
+                        type="button"
+                        className="ghost small"
+                        onClick={() => void handleQuickSaveSkill(activeConvId, msg)}
+                      >
+                        {savedSkillNoticeByMsg[msg.message_id] || "存为 Skill"}
+                      </button>
+                    )}
+                    {activeConvId && msg.status === "completed" && (
+                      <button
+                        type="button"
+                        className="ghost small"
+                        onClick={() => setArtifactMessageId(msg.message_id)}
+                      >
+                        导出成品
                       </button>
                     )}
                     {savedMemNoticeByMsg[msg.message_id] && (
@@ -1594,12 +1698,26 @@ export default function ConversationPanel({
                       {msg.blocks.map((blk, idx) => (
                         <section key={idx} className={`pa-chat-block pa-chat-block-${blk.kind}`}>
                           <strong className="pa-chat-block-label">{blk.label}</strong>
-                          <p className="pa-chat-block-text">{blk.content}</p>
+                          <BlockContentWithCitations
+                            text={blk.content}
+                            onJump={(n) => {
+                              const cite = msg.citations.find((c) => c.n === n);
+                              if (cite && activeConvId) void handleReviewCitation(activeConvId, msg, cite);
+                            }}
+                          />
                         </section>
                       ))}
                     </div>
                   ) : (
-                    msg.content && <p className="pa-chat-block-text">{msg.content}</p>
+                    msg.content && (
+                      <BlockContentWithCitations
+                        text={msg.content}
+                        onJump={(n) => {
+                          const cite = msg.citations.find((c) => c.n === n);
+                          if (cite && activeConvId) void handleReviewCitation(activeConvId, msg, cite);
+                        }}
+                      />
+                    )
                   )}
 
                   {msg.clarification && (
@@ -1787,6 +1905,25 @@ export default function ConversationPanel({
                       </div>
                     </details>
                   )}
+
+                  {msg.usage_summary && msg.usage_summary.calls > 0 && (
+                    <details className="pa-usage-details small-text">
+                      <summary>{formatUsageLine(msg.usage_summary)}</summary>
+                      <div className="pa-usage-rows">
+                        {msg.usage_summary.by_model.map((item, idx) => (
+                          <div key={`${item.model}-${item.tier}-${idx}`} className="pa-row">
+                            <span>
+                              {item.tier === "fast" ? "快速" : "主模型"} · {item.model || "未知模型"}
+                            </span>
+                            <span>
+                              {item.calls} 次 · {(item.input_tokens + item.output_tokens).toLocaleString()} tokens
+                              {item.estimated_cost > 0 ? ` · ≈¥${item.estimated_cost.toFixed(4)}` : ""}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </article>
                 {followupEditor?.messageId === msg.message_id && activeConvId && (
                   <FollowupEditor
@@ -1870,6 +2007,29 @@ export default function ConversationPanel({
         </div>
 
         <form className="pa-chat-composer" onSubmit={handleFormSubmit} aria-label="对话发送栏">
+          {currentDraft.trimStart().startsWith("/") && availableSkills.length > 0 && (
+            <div className="pa-skill-quick" role="listbox" aria-label="可用技能快捷列表">
+              {availableSkills
+                .filter((sk) => {
+                  const q = currentDraft.trim().slice(1).toLowerCase();
+                  return !q || sk.slug.toLowerCase().includes(q) || sk.name.toLowerCase().includes(q);
+                })
+                .slice(0, 5)
+                .map((sk) => (
+                  <button
+                    key={sk.skill_id}
+                    type="button"
+                    className="ghost small"
+                    onClick={() => setDraftsByConv((prev) => ({
+                      ...prev,
+                      [convKey]: `/${sk.slug} `,
+                    }))}
+                  >
+                    /{sk.slug} · {sk.name}
+                  </button>
+                ))}
+            </div>
+          )}
           <textarea
             ref={inputRef}
             className="pa-resume-input"
@@ -1931,6 +2091,13 @@ export default function ConversationPanel({
           </div>
         </form>
       </div>
+      )}
+      {artifactMessageId && activeConvId && (
+        <ArtifactDrawer
+          conversationId={activeConvId}
+          messageId={artifactMessageId}
+          onClose={() => setArtifactMessageId(null)}
+        />
       )}
     </section>
   );

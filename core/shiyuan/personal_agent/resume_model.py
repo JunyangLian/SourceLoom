@@ -200,6 +200,41 @@ class ResumeBudget:
         self.max_retrieval_calls = max_retrieval_calls
         self.model_calls = 0
         self.retrieval_calls = 0
+        self.usage_by_model: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def record_model_usage(self, *, model: str, tier: str,
+                           input_tokens: int, output_tokens: int) -> dict[str, Any]:
+        cost = usage_ledger.estimate_cost(model, input_tokens, output_tokens)
+        key = (model, tier)
+        entry = self.usage_by_model.setdefault(key, {
+            "model": model, "tier": tier, "calls": 0,
+            "input_tokens": 0, "output_tokens": 0, "estimated_cost": 0.0,
+        })
+        entry["calls"] += 1
+        entry["input_tokens"] += max(0, int(input_tokens))
+        entry["output_tokens"] += max(0, int(output_tokens))
+        entry["estimated_cost"] = round(entry["estimated_cost"] + cost, 6)
+        return entry
+
+    def usage_summary(self) -> dict[str, Any]:
+        rows = list(self.usage_by_model.values())
+        rows.sort(key=lambda item: (0 if item["tier"] == "fast" else 1, -item["input_tokens"]))
+        calls = sum(item["calls"] for item in rows)
+        input_tokens = sum(item["input_tokens"] for item in rows)
+        output_tokens = sum(item["output_tokens"] for item in rows)
+        cost = round(sum(item["estimated_cost"] for item in rows), 6)
+        models: list[str] = []
+        for item in rows:
+            if item["model"] and item["model"] not in models:
+                models.append(item["model"])
+        return {
+            "calls": calls,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "estimated_cost": cost,
+            "models_used": models,
+            "by_model": [dict(item) for item in rows],
+        }
 
     def elapsed_s(self) -> float:
         return max(0.0, self._clock() - self.started)
@@ -235,6 +270,7 @@ def authorize_resume_model(
     *,
     source_id: str | None,
     asset_ids: list[str] | None = None,
+    tier: str = "main",
 ) -> dict[str, Any]:
     """统一核对任务范围、实际命中资产与日额度；不通过时保证零模型请求。"""
     auth = privacy_gate.authorize_model(
@@ -242,6 +278,7 @@ def authorize_resume_model(
         "agentic_rag",
         source_id=source_id,
         asset_ids=asset_ids,
+        tier=tier,
     )
     provider = auth["provider"]
     privacy_blocked = bool(auth.get("privacy_blocked"))
@@ -262,22 +299,35 @@ def authorize_resume_model(
                     privacy_blocked = True
 
         if privacy_blocked:
-            settings = model_settings.load_settings(conn)
-            if settings.get("provider") == "ollama" and settings.get("model"):
+            fallback = model_settings.local_fallback_settings(
+                model_settings.load_settings(conn))
+            if fallback is not None:
                 auth = {
                     "allowed": True,
                     "provider": intelligence.LOCAL,
-                    "reason": "project_local_only_fallback_local",
+                    "reason": "project_local_only_fallback_slot",
                     "privacy_blocked": True,
                     "blocked_assets": auth.get("blocked_assets") or [],
+                    "settings": fallback,
                 }
             else:
-                return {
-                    "allowed": False,
-                    "provider": intelligence.NONE,
-                    "code": "privacy_blocked",
-                    "reason": "当前范围包含仅本地使用的资料，已按隐私策略拦截云端模型，以下为本地整理结果。",
-                }
+                settings = model_settings.load_settings(conn)
+                if settings.get("provider") == "ollama" and settings.get("model"):
+                    auth = {
+                        "allowed": True,
+                        "provider": intelligence.LOCAL,
+                        "reason": "project_local_only_fallback_local",
+                        "privacy_blocked": True,
+                        "blocked_assets": auth.get("blocked_assets") or [],
+                        "settings": settings,
+                    }
+                else:
+                    return {
+                        "allowed": False,
+                        "provider": intelligence.NONE,
+                        "code": "privacy_blocked",
+                        "reason": "当前范围包含仅本地使用的资料，已按隐私策略拦截云端模型，以下为本地整理结果。",
+                    }
 
     if not auth["allowed"]:
         if privacy_blocked or auth.get("reason") == "project_local_only":
@@ -307,7 +357,9 @@ def authorize_resume_model(
         "allowed": True,
         "provider": auth["provider"],
         "code": None,
-        "reason": None,
+        "reason": auth.get("reason"),
+        "settings": auth.get("settings"),
+        "tier": tier,
     }
 
 
@@ -379,13 +431,18 @@ def _invoke_json_model(
     budget: ResumeBudget,
     system_prompt: str,
     untrusted_blocks: list[tuple[str, str]],
+    tier: str = "main",
+    max_tokens: int | None = None,
 ) -> tuple[dict[str, Any] | None, str | None, str | None]:
     """执行一次受控模型调用并记账。返回 (json_dict, error_code, error_reason)。"""
     if not budget.can_call_model():
         return None, "time_budget_cutoff", "已接近响应时间上限，已降级为本地整理结果。"
 
-    settings = model_settings.load_settings(conn)
+    settings = auth.get("settings") or model_settings.load_slot_settings(conn, tier)
     provider = auth["provider"]
+    effective_tier = "fast" if str(settings.get("tier") or tier) == "fast" else "main"
+    if str(settings.get("tier") or "") == "local_fallback":
+        effective_tier = "main"
     redacted_flag = False
     mapping: list[dict] = []
     style = "bracket"
@@ -407,6 +464,11 @@ def _invoke_json_model(
     hard_system = prompt_guard.harden_system_prompt(system_prompt)
     user_payload = "\n\n".join(wrapped_parts)
     timeout = budget.model_timeout_s()
+    effective_max_tokens = (
+        max(200, min(int(max_tokens), 4000))
+        if max_tokens is not None
+        else max(1600, min(int(settings.get("max_tokens") or 2400), 4000))
+    )
 
     # 无论成功或失败，本次请求均计入调用上限，避免无限重试
     budget.model_calls += 1
@@ -420,7 +482,7 @@ def _invoke_json_model(
             ],
             timeout,
             json_mode=True,
-            max_tokens=800,
+            max_tokens=effective_max_tokens,
         )
     except Exception as exc:
         msg = str(exc).lower()
@@ -430,12 +492,20 @@ def _invoke_json_model(
             return None, "model_timeout", "模型响应超时，已降级为本地整理结果。"
         return None, "model_error", "模型调用暂时不可用，已降级为本地整理结果。"
 
+    in_tokens = usage_ledger.estimate_tokens(hard_system + "\n" + user_payload)
+    out_tokens = usage_ledger.estimate_tokens(reply_text)
+    budget.record_model_usage(
+        model=str(settings.get("model") or ""),
+        tier=effective_tier,
+        input_tokens=in_tokens,
+        output_tokens=out_tokens,
+    )
     _safe_commit_usage(
         conn,
         provider=provider,
         model=str(settings.get("model") or ""),
-        input_tokens=usage_ledger.estimate_tokens(hard_system + "\n" + user_payload),
-        output_tokens=usage_ledger.estimate_tokens(reply_text),
+        input_tokens=in_tokens,
+        output_tokens=out_tokens,
         redacted=redacted_flag,
     )
 
@@ -478,6 +548,7 @@ def plan_queries(
         budget=budget,
         system_prompt=PLAN_QUERIES_SYSTEM,
         untrusted_blocks=[("task_context", "\n".join(context_lines))],
+        tier="fast",
     )
     if data is None:
         return [], err_code, err_reason

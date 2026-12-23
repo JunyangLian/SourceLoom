@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import array
+import hashlib
 import json
 import math
+import os
 import re
 import sqlite3
 import threading
@@ -249,6 +251,336 @@ def _cosine(left, right) -> float:
     return dot / (math.sqrt(norm_left) * math.sqrt(norm_right))
 
 
+# ---------------------------------------------------------------- pgvector 双写/回填/双读（v0.13 Track C）
+
+PGVECTOR_MAX_DIM = 4000
+USE_PGVECTOR = True
+
+
+def _pgvector_enabled() -> bool:
+    if not USE_PGVECTOR:
+        return False
+    flag = os.environ.get("SHIYUAN_PGVECTOR", "").strip().lower()
+    return flag not in {"0", "off", "false", "no"}
+
+
+def _in_transaction(conn) -> bool:
+    raw = getattr(conn, "_conn", None)
+    info = getattr(raw, "info", None)
+    status = getattr(info, "transaction_status", None)
+    # psycopg.pq.TransactionStatus.INTRANS == 2
+    return int(status or 0) == 2
+
+
+def _halfvec_literal(vector) -> str | None:
+    """将浮点向量格式化为 pgvector halfvec 字面量；维度越界或含非有限值时返回 None。"""
+    n = len(vector)
+    if n <= 0 or n > PGVECTOR_MAX_DIM:
+        return None
+    parts: list[str] = []
+    for v in vector:
+        fv = float(v)
+        if not math.isfinite(fv):
+            return None
+        parts.append(f"{fv:.7g}")
+    return "[" + ",".join(parts) + "]"
+
+
+def pgvector_available(conn) -> bool:
+    """探测当前连接是否启用了 pgvector 扩展且 chunk_embeddings.embedding 列已就绪。"""
+    if not _pgvector_enabled():
+        return False
+    in_tx = _in_transaction(conn)
+    if in_tx:
+        conn.execute("SAVEPOINT sp_pgv_probe")
+    try:
+        ext_row = conn.execute(
+            "SELECT 1 FROM pg_extension WHERE extname = 'vector'"
+        ).fetchone()
+        if ext_row is None:
+            if in_tx:
+                conn.execute("RELEASE SAVEPOINT sp_pgv_probe")
+            return False
+        col_row = conn.execute(
+            "SELECT 1 FROM information_schema.columns"
+            " WHERE table_schema = current_schema()"
+            " AND table_name = 'chunk_embeddings'"
+            " AND column_name = 'embedding'"
+        ).fetchone()
+        if in_tx:
+            conn.execute("RELEASE SAVEPOINT sp_pgv_probe")
+        return col_row is not None
+    except Exception:  # noqa: BLE001
+        if in_tx:
+            try:
+                conn.execute("ROLLBACK TO SAVEPOINT sp_pgv_probe")
+                conn.execute("RELEASE SAVEPOINT sp_pgv_probe")
+            except Exception:  # noqa: BLE001
+                pass
+        return False
+
+
+def pgvector_status(conn, model: str | None = None) -> dict:
+    enabled_flag = _pgvector_enabled()
+    avail = pgvector_available(conn)
+    if not avail:
+        total = count(conn)
+        return {
+            "available": False,
+            "enabled": enabled_flag,
+            "total": int(total),
+            "pgvector_ready": 0,
+            "pending_backfill": int(total),
+        }
+    where = " WHERE model = ?" if model else ""
+    params = (model,) if model else None
+    row = conn.execute(
+        f"SELECT COUNT(*) AS total, COUNT(embedding) AS ready FROM chunk_embeddings{where}",
+        params,
+    ).fetchone()
+    total = int(row["total"] or 0)
+    ready = int(row["ready"] or 0)
+    return {
+        "available": True,
+        "enabled": enabled_flag,
+        "total": total,
+        "pgvector_ready": ready,
+        "pending_backfill": max(0, total - ready),
+    }
+
+
+def ensure_pgvector_index(conn, model: str, dim: int) -> bool:
+    """为指定 (model, dim) 创建部分 HNSW cosine 索引（幂等、失败安全）。"""
+    dim_i = int(dim)
+    if dim_i <= 0 or dim_i > PGVECTOR_MAX_DIM or not pgvector_available(conn):
+        return False
+    digest = hashlib.sha1(f"{model}:{dim_i}".encode("utf-8")).hexdigest()[:12]
+    idx_name = f"idx_ce_hnsw_{digest}"
+    escaped_model = str(model).replace("'", "''")
+    ddl = (
+        f"CREATE INDEX IF NOT EXISTS {idx_name}"
+        f" ON chunk_embeddings USING hnsw ((embedding::halfvec({dim_i})) halfvec_cosine_ops)"
+        f" WHERE model = '{escaped_model}' AND dim = {dim_i} AND embedding IS NOT NULL"
+    )
+    in_tx = _in_transaction(conn)
+    if in_tx:
+        conn.execute("SAVEPOINT sp_pgv_idx")
+    try:
+        conn.execute(ddl)
+        if in_tx:
+            conn.execute("RELEASE SAVEPOINT sp_pgv_idx")
+        return True
+    except Exception:  # noqa: BLE001 - 只读连接或并发 DDL 不影响检索
+        if in_tx:
+            try:
+                conn.execute("ROLLBACK TO SAVEPOINT sp_pgv_idx")
+                conn.execute("RELEASE SAVEPOINT sp_pgv_idx")
+            except Exception:  # noqa: BLE001
+                pass
+        return False
+
+
+def backfill_pgvector(conn, model: str | None = None, limit: int = 2000) -> dict:
+    """从旧 BYTEA vector 列渐进回填 pgvector halfvec 列，并确保对应部分 HNSW 索引。"""
+    if not pgvector_available(conn):
+        return {"available": False, "backfilled": 0, "remaining": 0}
+    clauses = ["embedding IS NULL", "dim > 0", "dim <= ?"]
+    params: list = [PGVECTOR_MAX_DIM]
+    if model:
+        clauses.append("model = ?")
+        params.append(model)
+    where_sql = " AND ".join(clauses)
+    rows = conn.execute(
+        f"SELECT chunk_id, model, dim, vector FROM chunk_embeddings"
+        f" WHERE {where_sql} LIMIT ?",
+        [*params, max(1, int(limit))],
+    ).fetchall()
+    backfilled = 0
+    touched_pairs: set[tuple[str, int]] = set()
+    for row in rows:
+        values = _unpack(row["vector"])
+        lit = _halfvec_literal(values)
+        if lit is None:
+            continue
+        conn.execute(
+            "UPDATE chunk_embeddings SET embedding = ?::halfvec WHERE chunk_id = ?",
+            (lit, row["chunk_id"]),
+        )
+        backfilled += 1
+        touched_pairs.add((str(row["model"]), int(row["dim"])))
+    if backfilled:
+        conn.commit()
+    for m_name, d_val in sorted(touched_pairs):
+        ensure_pgvector_index(conn, m_name, d_val)
+    rem_row = conn.execute(
+        f"SELECT COUNT(*) FROM chunk_embeddings WHERE {where_sql}",
+        params,
+    ).fetchone()
+    return {
+        "available": True,
+        "backfilled": backfilled,
+        "remaining": int(rem_row[0] or 0) if rem_row else 0,
+    }
+
+
+def _try_enable_iterative_scan(conn) -> None:
+    in_tx = _in_transaction(conn)
+    if in_tx:
+        conn.execute("SAVEPOINT sp_pgv_iter")
+    try:
+        conn.execute("SET hnsw.iterative_scan = relaxed_order")
+        if in_tx:
+            conn.execute("RELEASE SAVEPOINT sp_pgv_iter")
+    except Exception:  # noqa: BLE001 - 旧版 pgvector 或只读权限限制时忽略
+        if in_tx:
+            try:
+                conn.execute("ROLLBACK TO SAVEPOINT sp_pgv_iter")
+                conn.execute("RELEASE SAVEPOINT sp_pgv_iter")
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def _pgvector_scores(
+    conn,
+    model: str,
+    query_vector: list[float],
+    top_k: int,
+    *,
+    source_id: str | None = None,
+    ext: str | None = None,
+    allowed_assets: set[str] | None = None,
+    excluded_assets: set[str] | None = None,
+    mtime_after_ns: int | None = None,
+) -> list[tuple[float, float, str]] | None:
+    """使用 pgvector halfvec + HNSW 执行作用域下推检索。
+
+    返回 None 表示当前无法走 pgvector（未启用、维度越界、尚有未回填旧行），
+    调用方应无缝回退至内存 int8 缓存 / BYTEA 全表扫描。
+    """
+    if not pgvector_available(conn):
+        return None
+    dim = len(query_vector)
+    if dim <= 0 or dim > PGVECTOR_MAX_DIM:
+        return None
+    q_lit = _halfvec_literal(query_vector)
+    if q_lit is None:
+        return None
+
+    # 校验当前模型维度是否已全部回填，避免漏召回旧 BYTEA-only 向量
+    stats = conn.execute(
+        "SELECT COUNT(*) AS total, COUNT(embedding) AS ready"
+        " FROM chunk_embeddings WHERE model = ? AND dim = ?",
+        (model, dim),
+    ).fetchone()
+    total_rows = int(stats["total"] or 0) if stats else 0
+    ready_rows = int(stats["ready"] or 0) if stats else 0
+    if total_rows == 0:
+        return []
+    if ready_rows < total_rows:
+        return None
+
+    q_norm = math.sqrt(sum(float(v) * float(v) for v in query_vector))
+    if q_norm <= 0:
+        return []
+
+    _try_enable_iterative_scan(conn)
+    sql = [
+        f"SELECT e.chunk_id, (1.0 - (e.embedding::halfvec({dim}) <=> ?::halfvec({dim}))) AS similarity",
+        "FROM chunk_embeddings e",
+        "JOIN chunks c ON c.chunk_id = e.chunk_id",
+        "JOIN content_versions v ON v.version_id = c.version_id",
+        "JOIN asset_locations l ON l.asset_id = c.asset_id",
+        "JOIN sources s ON s.source_id = l.source_id",
+        "JOIN assets ast ON ast.asset_id = c.asset_id",
+        "WHERE e.model = ? AND e.dim = ? AND e.embedding IS NOT NULL"
+        " AND v.is_current = 1"
+        " AND l.selected = 1"
+        " AND (ast.superseded_by IS NULL OR ast.superseded_by = '')"
+        " AND l.availability = 'AVAILABLE' AND s.state = 'active'",
+    ]
+    params: list = [q_lit, model, dim]
+    if source_id:
+        sql.append("AND l.source_id = ?")
+        params.append(source_id)
+    if ext:
+        sql.append("AND l.ext = ?")
+        params.append(ext.lower().lstrip("."))
+    if mtime_after_ns:
+        sql.append("AND l.mtime_ns >= ?")
+        params.append(int(mtime_after_ns))
+    if allowed_assets is not None:
+        sql.append("AND e.asset_id = ANY(?)")
+        params.append(list(allowed_assets))
+    if excluded_assets:
+        sql.append("AND NOT (e.asset_id = ANY(?))")
+        params.append(list(excluded_assets))
+    cand_limit = max(top_k * 4, 64)
+    sql.append(f"ORDER BY e.embedding::halfvec({dim}) <=> ?::halfvec({dim}) LIMIT {cand_limit}")
+    params.append(q_lit)
+
+    in_tx = _in_transaction(conn)
+    if in_tx:
+        conn.execute("SAVEPOINT sp_pgv_query")
+    try:
+        rows = conn.execute(" ".join(sql), params).fetchall()
+        if in_tx:
+            conn.execute("RELEASE SAVEPOINT sp_pgv_query")
+    except Exception:  # noqa: BLE001 - 任意 pgvector 运行期异常安全回退至 BYTEA/int8
+        if in_tx:
+            try:
+                conn.execute("ROLLBACK TO SAVEPOINT sp_pgv_query")
+                conn.execute("RELEASE SAVEPOINT sp_pgv_query")
+            except Exception:  # noqa: BLE001
+                pass
+        return None
+
+    if not rows:
+        return []
+
+    dedup: dict[str, float] = {}
+    for row in rows:
+        cid = str(row["chunk_id"])
+        sim = float(row["similarity"] or 0.0)
+        if not math.isfinite(sim):
+            continue
+        prev = dedup.get(cid)
+        if prev is None or sim > prev:
+            dedup[cid] = sim
+    if not dedup:
+        return []
+
+    if total_rows < Z_MIN_POPULATION:
+        scored = [
+            (sim, sim, cid)
+            for cid, sim in dedup.items()
+            if sim > 0
+        ]
+    else:
+        stride = max(1, total_rows // 500)
+        sample_rows = conn.execute(
+            f"SELECT (1.0 - (embedding::halfvec({dim}) <=> ?::halfvec({dim}))) AS sim"
+            " FROM chunk_embeddings"
+            " WHERE model = ? AND dim = ? AND embedding IS NOT NULL AND (seq % ?) = 0"
+            " LIMIT 500",
+            (q_lit, model, dim, stride),
+        ).fetchall()
+        sample_sims = [float(r["sim"]) for r in sample_rows if r["sim"] is not None and math.isfinite(float(r["sim"]))]
+        if len(sample_sims) >= 20:
+            mean = sum(sample_sims) / len(sample_sims)
+            var = sum((v - mean) ** 2 for v in sample_sims) / len(sample_sims)
+            deviation = max(math.sqrt(var), 0.02)
+            scored = [
+                (sim, (sim - mean) / deviation, cid)
+                for cid, sim in dedup.items()
+                if (sim - mean) / deviation >= Z_GATE
+            ]
+        else:
+            scored = [(sim, sim, cid) for cid, sim in dedup.items() if sim > 0]
+
+    scored.sort(key=lambda item: (-item[1], item[2]))
+    return scored[: top_k * 2]
+
+
 # ---------------------------------------------------------------- 索引
 
 def _pending_sql(model: str, source_id: str | None) -> tuple[str, list]:
@@ -304,6 +636,8 @@ def index_pending(conn: sqlite3.Connection, source_id: str | None = None,
     processed = 0
     skipped = 0
     scanned = 0
+    use_pgv = pgvector_available(conn)
+    indexed_dims: set[int] = set()
     while scanned < limit:
         rows = _pending_chunks(conn, settings["model"], source_id,
                                min(BATCH, limit - scanned))
@@ -339,18 +673,36 @@ def index_pending(conn: sqlite3.Connection, source_id: str | None = None,
             raise
         _set_last_error(conn, None)
         for row, vector in zip(embeddable, vectors):
-            conn.execute(
-                "INSERT INTO chunk_embeddings"
-                " (chunk_id, asset_id, model, dim, vector, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(chunk_id) DO UPDATE SET asset_id = excluded.asset_id,"
-                " model = excluded.model, dim = excluded.dim, vector = excluded.vector,"
-                " updated_at = excluded.updated_at",
-                (row["chunk_id"], row["asset_id"], settings["model"], len(vector),
-                 _pack(vector), store.now_iso()),
-            )
+            lit = _halfvec_literal(vector) if use_pgv else None
+            if lit is not None:
+                conn.execute(
+                    "INSERT INTO chunk_embeddings"
+                    " (chunk_id, asset_id, model, dim, vector, embedding, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?::halfvec, ?)"
+                    " ON CONFLICT(chunk_id) DO UPDATE SET asset_id = excluded.asset_id,"
+                    " model = excluded.model, dim = excluded.dim, vector = excluded.vector,"
+                    " embedding = excluded.embedding, updated_at = excluded.updated_at",
+                    (row["chunk_id"], row["asset_id"], settings["model"], len(vector),
+                     _pack(vector), lit, store.now_iso()),
+                )
+                indexed_dims.add(len(vector))
+            else:
+                conn.execute(
+                    "INSERT INTO chunk_embeddings"
+                    " (chunk_id, asset_id, model, dim, vector, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)"
+                    " ON CONFLICT(chunk_id) DO UPDATE SET asset_id = excluded.asset_id,"
+                    " model = excluded.model, dim = excluded.dim, vector = excluded.vector,"
+                    " updated_at = excluded.updated_at",
+                    (row["chunk_id"], row["asset_id"], settings["model"], len(vector),
+                     _pack(vector), store.now_iso()),
+                )
         conn.commit()
         processed += len(embeddable)
+
+    if use_pgv and indexed_dims:
+        for dim_val in sorted(indexed_dims):
+            ensure_pgvector_index(conn, settings["model"], dim_val)
 
     counters["indexed"] = processed
     counters["skipped"] = skipped
@@ -446,9 +798,9 @@ Z_GATE = 2.0            # 高于均值两个标准差才算语义命中
 Z_MIN_POPULATION = 200  # 向量太少时分布不稳定，退回相似度判断
 
 
-def _new_cache(model: str | None = None, dim: int = 0) -> dict:
+def _new_cache(model: str | None = None, dim: int = 0, schema: str | None = None) -> dict:
     return {
-        "model": model, "dim": dim, "ids": [], "asset_ids": [], "matrix": None,
+        "model": model, "schema": schema, "dim": dim, "ids": [], "asset_ids": [], "matrix": None,
         "scales": None, "norms": None, "rows": 0, "count": 0, "max_rowid": 0,
     }
 
@@ -481,11 +833,11 @@ def _query_vector(settings: dict, text: str) -> list[float]:
 
 
 def _vector_cache_key(conn: sqlite3.Connection, model: str) -> tuple:
-    """只查总数与 rowid 水位；MAX(updated_at) 会退化成全表扫描，约 0.6 秒。"""
+    """只查总数与 rowid 水位（同时绑定当前 schema，避免多 schema 串缓存）。"""
     row = conn.execute(
-        "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS r"
+        "SELECT current_schema() AS s, COUNT(*) AS n, COALESCE(MAX(seq), 0) AS r"
         " FROM chunk_embeddings WHERE model = ?", (model,)).fetchone()
-    return (model, int(row["n"]), int(row["r"]))
+    return (model, int(row["n"]), int(row["r"]), row["s"])
 
 
 def _quantize(numpy, values):
@@ -549,7 +901,7 @@ def _build_cache(conn: sqlite3.Connection, model: str) -> dict | None:
     if numpy is None:
         return None
     key = _vector_cache_key(conn, model)
-    cache = _new_cache(model)
+    cache = _new_cache(model, schema=key[3])
     cache["count"] = key[1]
     cache["max_rowid"] = key[2]
     if key[1] == 0:
@@ -623,15 +975,16 @@ def _refresh_cache(conn: sqlite3.Connection, model: str) -> dict:
     """确保缓存跟上数据库；新增走追加，过期片段过多才后台重建。调用方需持锁。"""
     key = _vector_cache_key(conn, model)
     cache = _VECTOR_CACHE
-    if (cache["model"] == model and cache["count"] == key[1]
-            and cache["max_rowid"] == key[2]):
+    if (cache["model"] == model and cache.get("schema") == key[3]
+            and cache["count"] == key[1] and cache["max_rowid"] == key[2]):
         return cache
     if key[1] == 0:
         cache.clear()
-        cache.update(_new_cache(model))
+        cache.update(_new_cache(model, schema=key[3]))
         return cache
-    # 换模型、无缓存，或 rowid 水位回退（VACUUM 重排）时只能整库重建。
-    if cache["model"] != model or cache["matrix"] is None or key[2] < cache["max_rowid"]:
+    # 换模型、换 schema、无缓存，或 rowid 水位回退（VACUUM 重排）时只能整库重建。
+    if (cache["model"] != model or cache.get("schema") != key[3]
+            or cache["matrix"] is None or key[2] < cache["max_rowid"]):
         built = _build_cache(conn, model)
         if built is None:
             return cache
@@ -763,8 +1116,34 @@ def _cached_scores(conn: sqlite3.Connection, model: str, query_vector: list[floa
                  cache["ids"][candidates[index]]) for index in order]
 
 
+def backfill_pgvector_async(
+    model: str | None = None,
+    *,
+    batch: int = 2000,
+    max_batches: int = 25,
+) -> None:
+    """后台渐进回填旧 BYTEA 向量到 pgvector halfvec 列（失败不影响主流程）。"""
+    def worker() -> None:
+        conn = None
+        try:
+            conn = db.connect()
+            if not pgvector_available(conn):
+                return
+            for _ in range(max(1, int(max_batches))):
+                res = backfill_pgvector(conn, model=model, limit=batch)
+                if not res.get("available") or int(res.get("remaining") or 0) <= 0 or int(res.get("backfilled") or 0) <= 0:
+                    break
+        except Exception:  # noqa: BLE001
+            return
+        finally:
+            if conn is not None:
+                conn.close()
+
+    threading.Thread(target=worker, daemon=True, name="pgvector-backfill").start()
+
+
 def warm_cache() -> None:
-    """同步预热向量缓存与本地向量模型；失败不影响功能，查询时会再处理。
+    """同步预热向量缓存与本地向量模型；若 pgvector 已就绪则自动回填旧行并跳过 int8 内存矩阵。
 
     基准测试也调用它，把本地模型冷启动从首个查询里剥离出来单独计量。
     """
@@ -780,6 +1159,17 @@ def warm_cache() -> None:
                 embed_texts(settings, ["检索预热"])
             except EmbeddingError:
                 pass
+        if pgvector_available(conn):
+            st = pgvector_status(conn, settings["model"])
+            if st["pending_backfill"] > 0:
+                for _ in range(10):
+                    bf = backfill_pgvector(conn, model=settings["model"], limit=2000)
+                    if not bf.get("available") or int(bf.get("remaining") or 0) <= 0 or int(bf.get("backfilled") or 0) <= 0:
+                        break
+                st = pgvector_status(conn, settings["model"])
+            if st["pending_backfill"] == 0:
+                # pgvector 已完整覆盖当前模型：跳过常驻 int8 内存缓存构建
+                return
         with _VECTOR_CACHE_LOCK:
             _refresh_cache(conn, settings["model"])
     except Exception:  # noqa: BLE001 - 预热失败不影响功能，查询时会再处理
@@ -878,8 +1268,18 @@ def semantic_chunks(conn: sqlite3.Connection, text: str, *, source_id: str | Non
         params.append(int(mtime_after_ns))
 
     scoped = allowed_assets is not None or bool(excluded_assets)
-    scored: list[tuple[float, float, str]] | None = None
-    if source_id is None and ext is None and mtime_after_ns is None:
+    scored: list[tuple[float, float, str]] | None = _pgvector_scores(
+        conn,
+        settings["model"],
+        query_vector,
+        top_k,
+        source_id=source_id,
+        ext=ext,
+        allowed_assets=allowed_assets,
+        excluded_assets=excluded_assets,
+        mtime_after_ns=mtime_after_ns,
+    )
+    if scored is None and source_id is None and ext is None and mtime_after_ns is None:
         cached = _cached_scores(
             conn, settings["model"], query_vector, top_k * 2,
             allowed_assets, excluded_assets)

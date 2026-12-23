@@ -362,7 +362,7 @@ def test_v20_to_v21_migration_marks_legacy_without_auto_resend(tmp_path, monkeyp
 
             applied = migrations.apply_all(upg)
             assert 21 in applied and migrations.apply_all(upg) == []
-            assert migrations.current_version(upg) == db.SCHEMA_VERSION == 21
+            assert migrations.current_version(upg) == db.SCHEMA_VERSION and db.SCHEMA_VERSION >= 21
             rows = {
                 r["finding_id"]: r
                 for r in upg.execute("SELECT finding_id, state, summary, review_state, seen_at FROM pa_findings").fetchall()
@@ -440,7 +440,7 @@ def test_v20_to_v21_migration_failure_rolls_back(tmp_path, monkeypatch):
 
             applied = migrations.apply_all(upg)
             assert 21 in applied and migrations.apply_all(upg) == []
-            assert migrations.current_version(upg) == db.SCHEMA_VERSION == 21
+            assert migrations.current_version(upg) == db.SCHEMA_VERSION and db.SCHEMA_VERSION >= 21
             after = upg.execute("SELECT review_state FROM pa_findings WHERE finding_id = 'pf_fail'").fetchone()
             assert after["review_state"] == "legacy"
         finally:

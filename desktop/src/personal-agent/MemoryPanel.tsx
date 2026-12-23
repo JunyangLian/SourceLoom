@@ -6,11 +6,22 @@ import type {
   MaintenanceStatus,
   MemoryCategory,
   MemoryDetail,
+  MemoryMarkdownView,
   MemoryScopeType,
   MemoryStatus,
   MemorySummary,
   SavedTaskSummary,
+  SkillSummary,
 } from "./types";
+
+type MemoryTab = "user" | "project_memory" | "skills" | "markdown";
+
+const MEMORY_TABS: Array<{ key: MemoryTab; label: string }> = [
+  { key: "user", label: "用户偏好" },
+  { key: "project_memory", label: "项目记忆" },
+  { key: "skills", label: "技能库" },
+  { key: "markdown", label: "Markdown 预览" },
+];
 
 interface MemoryPanelProps {
   active: boolean;
@@ -135,6 +146,21 @@ export default function MemoryPanel({
   const [maintActions, setMaintActions] = useState<MaintenanceAction[]>([]);
   const [maintBusy, setMaintBusy] = useState(false);
 
+  const [activeTab, setActiveTab] = useState<MemoryTab>("project_memory");
+  const [skillsList, setSkillsList] = useState<SkillSummary[]>([]);
+  const [skillsLoading, setSkillsLoading] = useState(false);
+  const [skillsError, setSkillsError] = useState("");
+  const [skillCreating, setSkillCreating] = useState(false);
+  const [newSkillName, setNewSkillName] = useState("");
+  const [newSkillDescription, setNewSkillDescription] = useState("");
+  const [newSkillKeywords, setNewSkillKeywords] = useState("");
+  const [newSkillPrompt, setNewSkillPrompt] = useState("");
+  const [skillSaving, setSkillSaving] = useState(false);
+  const [markdownView, setMarkdownView] = useState<MemoryMarkdownView | null>(null);
+  const [markdownLoading, setMarkdownLoading] = useState(false);
+  const [markdownError, setMarkdownError] = useState("");
+  const [markdownCopied, setMarkdownCopied] = useState(false);
+
   const listSeqRef = useRef(0);
   const listAbortRef = useRef<AbortController | null>(null);
   const detailSeqRef = useRef(0);
@@ -219,6 +245,101 @@ export default function MemoryPanel({
     }
   }, [active, ready]);
 
+  const loadSkills = useCallback(async () => {
+    if (!active || !ready) return;
+    setSkillsLoading(true);
+    setSkillsError("");
+    try {
+      const res = await paApi.listSkills(true);
+      setSkillsList(Array.isArray(res?.items) ? res.items : []);
+    } catch (err) {
+      setSkillsError(err instanceof ApiError ? err.message : "读取技能库失败，请重试。");
+    } finally {
+      setSkillsLoading(false);
+    }
+  }, [active, ready]);
+
+  const loadMarkdownView = useCallback(async () => {
+    if (!active || !ready) return;
+    setMarkdownLoading(true);
+    setMarkdownError("");
+    try {
+      const res = await paApi.memoriesMarkdownView();
+      setMarkdownView(res);
+      setMarkdownCopied(false);
+    } catch (err) {
+      setMarkdownError(err instanceof ApiError ? err.message : "生成 Markdown 视图失败，请重试。");
+    } finally {
+      setMarkdownLoading(false);
+    }
+  }, [active, ready]);
+
+  function switchTab(tab: MemoryTab) {
+    setActiveTab(tab);
+    if (tab === "skills") void loadSkills();
+    if (tab === "markdown") void loadMarkdownView();
+  }
+
+  async function handleToggleSkill(skill: SkillSummary) {
+    setSkillsError("");
+    try {
+      const updated = await paApi.updateSkill(skill.skill_id, { enabled: !skill.enabled });
+      setSkillsList((prev) => prev.map((s) => (s.skill_id === skill.skill_id ? updated : s)));
+    } catch (err) {
+      setSkillsError(err instanceof ApiError ? err.message : "更新技能失败，请重试。");
+    }
+  }
+
+  async function handleCreateSkill(event: FormEvent) {
+    event.preventDefault();
+    const name = newSkillName.trim();
+    const prompt = newSkillPrompt.trim();
+    if (!name || !prompt) {
+      setSkillsError("请填写技能名称与提示模板。");
+      return;
+    }
+    setSkillSaving(true);
+    setSkillsError("");
+    try {
+      const keywords = newSkillKeywords
+        .split(/[,，、\s]+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const created = await paApi.createSkill({
+        name,
+        description: newSkillDescription.trim(),
+        trigger_keywords: keywords,
+        prompt_template: prompt,
+      });
+      setSkillsList((prev) => [...prev, created]);
+      setSkillCreating(false);
+      setNewSkillName("");
+      setNewSkillDescription("");
+      setNewSkillKeywords("");
+      setNewSkillPrompt("");
+    } catch (err) {
+      setSkillsError(err instanceof ApiError ? err.message : "新建技能失败，请重试。");
+    } finally {
+      setSkillSaving(false);
+    }
+  }
+
+  async function handleDeleteSkill(skill: SkillSummary) {
+    setSkillsError("");
+    try {
+      const res = await paApi.deleteSkill(skill.skill_id);
+      if (res.deleted) {
+        setSkillsList((prev) => prev.filter((s) => s.skill_id !== skill.skill_id));
+      } else {
+        setSkillsList((prev) => prev.map((s) => (
+          s.skill_id === skill.skill_id ? { ...s, enabled: false } : s
+        )));
+      }
+    } catch (err) {
+      setSkillsError(err instanceof ApiError ? err.message : "删除技能失败，请重试。");
+    }
+  }
+
   useEffect(() => {
     if (!active || !ready) return;
     if (!hidden) {
@@ -271,6 +392,7 @@ export default function MemoryPanel({
         .filter(Boolean);
       const created = await paApi.createMemory({
         category: newCategory,
+        memory_layer: activeTab === "user" ? "user" : "project_memory",
         title: newTitle.trim(),
         content: newContent.trim(),
         why_remembered: newWhy.trim() || "用户在我的记忆中主动保存",
@@ -548,6 +670,22 @@ export default function MemoryPanel({
 
   return (
     <section className="pa-mem-shell" aria-label="我的记忆" hidden={hidden}>
+      <div className="pa-mem-tabs" role="tablist" aria-label="记忆与技能分类">
+        {MEMORY_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.key}
+            className={activeTab === tab.key ? "pa-mem-tab is-active" : "pa-mem-tab"}
+            onClick={() => switchTab(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      {activeTab !== "skills" && activeTab !== "markdown" && (
+      <>
       <aside className="pa-mem-sidebar" aria-label="记忆筛选与列表">
         <div className="pa-mem-toolbar">
           <button
@@ -615,7 +753,10 @@ export default function MemoryPanel({
         )}
 
         <ul className="pa-mem-list">
-          {items.map((item) => {
+          {(activeTab === "user"
+            ? items.filter((it) => (it.memory_layer || "project_memory") === "user")
+            : items.filter((it) => (it.memory_layer || "project_memory") !== "user")
+          ).map((item) => {
             const activeItem = item.memory_id === selectedId && !creating;
             return (
               <li key={item.memory_id} className={`pa-conv-item ${activeItem ? "is-active" : ""}`}>
@@ -1220,6 +1361,163 @@ export default function MemoryPanel({
           </div>
         )}
       </div>
+      </>
+      )}
+      {activeTab === "skills" && (
+        <div className="pa-mem-panel pa-mem-skills" role="tabpanel" aria-label="技能库">
+          <div className="pa-row">
+            <h3>技能库（程序性记忆）</h3>
+            <div className="pa-actions">
+              <button
+                type="button"
+                className="ghost small"
+                onClick={() => setSkillCreating((prev) => !prev)}
+              >
+                + 新建技能
+              </button>
+              <button type="button" className="ghost small" onClick={() => void loadSkills()} disabled={skillsLoading}>
+                刷新
+              </button>
+            </div>
+          </div>
+          <p className="muted small-text">
+            每轮最多按需激活 1–2 个技能，只允许调用已注册的只读工具，不能绕过 local_only 与核验。
+          </p>
+          {skillCreating && (
+            <form className="pa-mem-form" aria-label="新建技能" onSubmit={handleCreateSkill}>
+              <h3>新建自定义技能</h3>
+              <label>
+                技能名称
+                <input
+                  type="text"
+                  value={newSkillName}
+                  placeholder="例如：合同付款条款核查"
+                  onChange={(event) => setNewSkillName(event.target.value)}
+                />
+              </label>
+              <label>
+                技能描述
+                <input
+                  type="text"
+                  value={newSkillDescription}
+                  placeholder="一句话说明这个技能做什么"
+                  onChange={(event) => setNewSkillDescription(event.target.value)}
+                />
+              </label>
+              <label>
+                触发词
+                <input
+                  type="text"
+                  value={newSkillKeywords}
+                  placeholder="用逗号分隔，例如：付款条款, 合同核查"
+                  onChange={(event) => setNewSkillKeywords(event.target.value)}
+                />
+              </label>
+              <label>
+                提示模板
+                <textarea
+                  rows={3}
+                  value={newSkillPrompt}
+                  placeholder="按条款核对付款条件，并标注每份资料的生效状态。"
+                  onChange={(event) => setNewSkillPrompt(event.target.value)}
+                />
+              </label>
+              <div className="pa-actions">
+                <button type="submit" className="primary small" disabled={skillSaving}>
+                  {skillSaving ? "保存中…" : "保存技能"}
+                </button>
+                <button
+                  type="button"
+                  className="ghost small"
+                  disabled={skillSaving}
+                  onClick={() => setSkillCreating(false)}
+                >
+                  取消
+                </button>
+              </div>
+            </form>
+          )}
+          {skillsError && <div className="alert error">{skillsError}</div>}
+          {skillsLoading ? (
+            <p className="muted small-text">正在读取技能库…</p>
+          ) : skillsList.length === 0 ? (
+            <p className="muted small-text">暂无技能</p>
+          ) : (
+            <ul className="pa-skill-list">
+              {skillsList.map((sk) => (
+                <li key={sk.skill_id} className="pa-skill-row">
+                  <div className="pa-row">
+                    <div className="pa-row-inline">
+                      <span className="pa-badge">/{sk.slug}</span>
+                      {sk.is_builtin && <span className="pa-badge">内置</span>}
+                      <strong>{sk.name}</strong>
+                      <span className={`pa-badge ${sk.enabled ? "pa-badge-ok" : "pa-badge-warn"}`}>
+                        {sk.enabled ? "已启用" : "已停用"}
+                      </span>
+                    </div>
+                    <div className="pa-actions">
+                      <button
+                        type="button"
+                        className="ghost small"
+                        onClick={() => void handleToggleSkill(sk)}
+                      >
+                        {sk.enabled ? "停用" : "启用"}
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost small"
+                        onClick={() => void handleDeleteSkill(sk)}
+                      >
+                        {sk.is_builtin ? "停用内置" : "删除"}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="pa-muted small-text">{sk.description}</p>
+                  <small className="pa-muted">
+                    触发词：{sk.trigger_keywords.join("、") || "无"} · 可用工具：
+                    {sk.allowed_tools.join("、") || "默认只读工具"}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {activeTab === "markdown" && (
+        <div className="pa-mem-panel pa-mem-markdown" role="tabpanel" aria-label="Markdown 预览">
+          <div className="pa-row">
+            <h3>Markdown 记忆总览</h3>
+            <div className="pa-actions">
+              <button
+                type="button"
+                className="ghost small"
+                disabled={!markdownView?.markdown}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(markdownView?.markdown || "").then(() => {
+                    setMarkdownCopied(true);
+                  }).catch(() => undefined);
+                }}
+              >
+                {markdownCopied ? "已复制" : "复制 Markdown"}
+              </button>
+              <button
+                type="button"
+                className="ghost small"
+                onClick={() => void loadMarkdownView()}
+                disabled={markdownLoading}
+              >
+                刷新
+              </button>
+            </div>
+          </div>
+          {markdownError && <div className="alert error">{markdownError}</div>}
+          {markdownLoading ? (
+            <p className="muted small-text">正在生成 Markdown 视图…</p>
+          ) : (
+            <pre className="pa-markdown-preview">{markdownView?.markdown || "暂无记忆内容"}</pre>
+          )}
+        </div>
+      )}
     </section>
   );
 }

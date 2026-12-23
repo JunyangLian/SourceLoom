@@ -520,4 +520,133 @@ describe("Personal Agent Beta 5.1 ConversationPanel", () => {
     expect(log.scrollTop).toBe(1200);
     expect(screen.queryByRole("button", { name: "回到底部" })).toBeNull();
   });
+
+  it("回答底栏展示单轮调用次数、Token 与分模型费用明细", async () => {
+    const conv = makeConv("conv_usage", { title: "费用会话", message_count: 2 });
+    localStorage.setItem("pa_active_conversation_v1", "conv_usage");
+
+    mocks.request.mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/personal-agent/tasks")) {
+        return { items: [], total: 0, limit: 20, offset: 0 };
+      }
+      if (path.startsWith("/api/personal-agent/conversations?")) {
+        return { items: [conv], total: 1, limit: 50, offset: 0 };
+      }
+      if (path.includes("/messages")) {
+        return {
+          conversation: conv,
+          items: [
+            makeAssistantMessage("conv_usage", {
+              mode: "assisted",
+              usage_summary: {
+                calls: 2,
+                input_tokens: 1840,
+                output_tokens: 410,
+                estimated_cost: 0.0023,
+                models_used: ["deepseek-chat", "kimi-k3.2-flash"],
+                by_model: [
+                  {
+                    model: "kimi-k3.2-flash",
+                    tier: "fast",
+                    calls: 1,
+                    input_tokens: 620,
+                    output_tokens: 90,
+                    estimated_cost: 0.0002,
+                  },
+                  {
+                    model: "deepseek-chat",
+                    tier: "main",
+                    calls: 1,
+                    input_tokens: 1220,
+                    output_tokens: 320,
+                    estimated_cost: 0.0021,
+                  },
+                ],
+              },
+            }),
+          ],
+          next_cursor: null,
+          has_more: false,
+        };
+      }
+      return {};
+    });
+
+    render(<Workspace active ready />);
+    const summaryLine = await screen.findByText(/2 次调用 · 2,250 tokens · ≈¥0.0023/);
+    fireEvent.click(summaryLine);
+    expect(await screen.findByText(/快速 · kimi-k3\.2-flash/)).toBeTruthy();
+    expect(screen.getByText(/主模型 · deepseek-chat/)).toBeTruthy();
+  });
+
+  it("回答顶部展示过程工作单摘要，点击正文 [E1] 触发实时核验并带偏移打开原文", async () => {
+    const conv = makeConv("conv_trace", { title: "轨迹会话", message_count: 2 });
+    localStorage.setItem("pa_active_conversation_v1", "conv_trace");
+    const reviewed: string[] = [];
+
+    mocks.request.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith("/api/personal-agent/tasks")) {
+        return { items: [], total: 0, limit: 20, offset: 0 };
+      }
+      if (path.startsWith("/api/personal-agent/conversations?")) {
+        return { items: [conv], total: 1, limit: 50, offset: 0 };
+      }
+      if (path.includes("/citations/1/review") && init?.method === "POST") {
+        reviewed.push(path);
+        return {
+          checked_at: "2026-12-23T10:05:00+08:00",
+          state: "current",
+          reason: null,
+          notice: null,
+          name: "正式通知.md",
+          current_name: "正式通知.md",
+          ext: "md",
+          path: "D:/safe/正式通知.md",
+          page: 1,
+          sheet: null,
+          snippet: "验收前不得支付任何预付款项",
+          ref: makeRef("formal"),
+        };
+      }
+      if (path.includes("/messages")) {
+        return {
+          conversation: conv,
+          items: [
+            makeAssistantMessage("conv_trace", {
+              mode: "assisted",
+              content: "先验收再付款。[E1]",
+              blocks: [
+                { kind: "fact", label: "原文依据", content: "先验收再付款。[E1]", citations: [1] },
+              ],
+              trace_summary: {
+                trace_id: "trace_1",
+                execution_mode: "direct",
+                doc_count: 1,
+                steps_count: 2,
+                excluded_count: 0,
+                excluded_draft_count: 0,
+                memory_recalled_count: 0,
+                memory_used_count: 0,
+                verified_passed: 1,
+                verified_blocked: 0,
+                verified_total: 1,
+                has_blocked: false,
+              },
+            }),
+          ],
+          next_cursor: null,
+          has_more: false,
+        };
+      }
+      return {};
+    });
+
+    render(<Workspace active ready />);
+    expect(await screen.findByText(/检索 1 份文档 · 排除 0 份 · 采纳 0 条记忆 · 核验 1\/1 通过/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "跳转到原文引用 [E1]" }));
+    await screen.findByRole("dialog", { name: "正式通知.md 的预览" });
+    expect(reviewed.length).toBe(1);
+    expect(await screen.findByText("命中原文 · 第 1 页")).toBeTruthy();
+    expect(screen.getByText("验收前不得支付任何预付款项")).toBeTruthy();
+  });
 });

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -42,12 +42,21 @@ class TurnRequest(BaseModel):
     task_id: str | None = Field(default=None, min_length=1, max_length=128)
     base_revision: int | None = Field(default=None, ge=1, strict=True)
     reply_to_message_id: str | None = Field(default=None, min_length=1, max_length=128)
+    execution_mode: Literal["auto", "direct", "plan_first"] = "auto"
 
     @model_validator(mode="after")
     def validate_semantics(self) -> "TurnRequest":
         if self.base_revision is not None and self.task_id is None:
             raise ValueError("指定任务版本时必须同时提供任务标识")
         return self
+
+
+class ConfirmTurnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    confirmed: bool = True
+    override_scope: str | None = Field(default=None, max_length=128)
+    override_mode: Literal["direct", "cancel"] | None = None
 
 
 def clean_ref_dict(raw: dict[str, Any]) -> dict[str, Any]:
