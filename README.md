@@ -33,6 +33,20 @@
 
 它不是网盘、笔记软件或聊天机器人，也不做 Markdown 编辑器、团队协作与多租户服务。
 
+## 快速开始
+
+### 推荐：智能体一键安全安装（带系统与 SHA-256 校验）
+
+如果不想手动下载安装，可以直接把下方指令发给当前正在使用的 AI 智能体；它会**先严格核对操作系统、本地已安装版本与 GitHub Releases 上的最新正式版和 SHA-256**，确认匹配并提醒备份后再下载安装（版本或校验不匹配会立即停止，绝不盲目运行安装包）：
+
+```text
+帮我安装 https://github.com/JunyangLian/SourceLoom 的 Windows 最新正式版：请先检查当前操作系统，确认是 Windows 10 / 11 x64；如果不是，请立即停止并告知原因，不要下载或运行安装包。在 GitHub Releases 查找最新正式版（跳过预发布）里的 SourceLoom_<版本>_x64-setup.exe 和 SHA256SUMS.txt；若版本号、安装包文件名或 SHA-256 任一无法确认或不完全匹配，请立即停止并告知原因，不要下载或运行安装包。确认完全匹配后，先检查本机是否已安装 SourceLoom，以及数据目录在哪里（默认是 C:\Program Files\SourceLoom\data\，也可能由 SHIYUAN_HOME、设置页或 %LOCALAPPDATA%\ShiyuanData 指定），提醒我备份数据并等我确认是否覆盖升级。随后下载安装包到临时目录并再次核对 SHA-256；先关闭正在运行的拾源和 shiyuan-core 进程，再运行安装程序（遇到 UAC 请让我确认），安装完成后启动拾源并核对版本号。不要修改或删除我的知识库数据与原始文件；若安装失败或版本不一致，请立即停止并说明恢复方式。
+```
+
+> **说明**：只想先检查系统适配、当前版本与校验状态，可删掉后半段的下载安装步骤。
+
+**手动安装**：从 [拾源官网](https://yangzz.online/SourceLoom/) 或 [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) 下载 `SourceLoom_<版本>_x64-setup.exe` 并安装（Windows 10 / 11 x64，自带本地核心与离线 OCR）；后续可在「设置 → 软件更新」一键检查并无损升级。
+
 ## 桌面小精灵
 
 <table>
@@ -186,26 +200,6 @@ docs/                 产品设计、架构演进路线、基座评测、解析�
 - **召回与知识分离**：检索片段只负责找出候选内容；证据在预算内选取并保留出处，确定性知识引擎另行产出经过校验的知识原子。两者通过 `chunk_id` 对应到同一批原文片段，模型生成的内容不直接成为事实。
 - **一份内容只处理一次**：项目层只保存关系，不复制文件；文档家族把多个版本归并。同一篇论文属于十个项目，也只有一个分块和一份索引。
 - **模型是可选层**：不配置任何模型时，解析、检索、证据与知识引擎都能独立工作。
-
-## 快速开始
-
-### 推荐：智能体一键安全安装（带系统与 SHA-256 校验）
-
-如果不想手动下载安装，可以直接把下方指令发给当前正在使用的 AI 智能体；它会**先严格核对操作系统、本地已安装版本与 GitHub Releases 上的最新正式版和 SHA-256**，确认匹配并提醒备份后再下载安装（版本或校验不匹配会立即停止，绝不盲目运行安装包）：
-
-```text
-帮我安装 https://github.com/JunyangLian/SourceLoom 的 Windows 最新正式版：请先检查当前操作系统，确认是 Windows 10 / 11 x64；如果不是，请立即停止并告知原因，不要下载或运行安装包。在 GitHub Releases 查找最新正式版（跳过预发布）里的 SourceLoom_<版本>_x64-setup.exe 和 SHA256SUMS.txt；若版本号、安装包文件名或 SHA-256 任一无法确认或不完全匹配，请立即停止并告知原因，不要下载或运行安装包。确认完全匹配后，先检查本机是否已安装 SourceLoom，以及数据目录在哪里（默认是 C:\Program Files\SourceLoom\data\，也可能由 SHIYUAN_HOME、设置页或 %LOCALAPPDATA%\ShiyuanData 指定），提醒我备份数据并等我确认是否覆盖升级。随后下载安装包到临时目录并再次核对 SHA-256；先关闭正在运行的拾源和 shiyuan-core 进程，再运行安装程序（遇到 UAC 请让我确认），安装完成后启动拾源并核对版本号。不要修改或删除我的知识库数据与原始文件；若安装失败或版本不一致，请立即停止并说明恢复方式。
-```
-
-> **说明**：只想先检查系统适配、当前版本与校验状态，可删掉后半段的下载安装步骤。
-
-1. **安装**：从 [拾源官网](https://yangzz.online/SourceLoom/) 或 [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) 下载 `SourceLoom_<版本>_x64-setup.exe` 并安装。后续可在「设置 → 软件更新」一键检查并无损升级。
-2. **收集**：把文件拖到桌面小精灵，在收件箱预览。也可在目标知识库点「添加文件」直接入库。
-3. **入库**：在「收件箱」切换列表或缩略图，勾选文件、选择目标库并点击「加入知识库」。丢弃会删除本地收件箱副本，剪贴板资料可能只有这一份。
-4. **检索与智能回答**：在「检索」页用自然语言检索原文片段；需要跨文档综合归纳时点击「智能回答」（未配模型会自动弹出配置引导）。
-5. **接入 Agent**：按下方「MCP 接入」生成配置并添加到客户端。
-
-安装包面向 Windows 10 / 11（x64），自带本地核心与离线 OCR，无需另装 Python 或数据库。默认安装到 `C:\Program Files\SourceLoom\`；数据默认保存在安装目录下的 `data` 文件夹，在「设置 → 数据存储」更改位置时会自动迁移现有文件与关联记录。覆盖安装与应用内更新均保留全部数据，卸载不会删除数据目录。
 
 ## MCP 接入
 
@@ -432,6 +426,20 @@ It does not ask you to organise your files first, and it does not rewrite them i
 
 It is not a file-sync service, a note-taking app or a chatbot. It does not aim to be a Markdown editor, a team workspace or a multi-tenant service.
 
+## Quick start
+
+### Recommended: one-click safe install with an AI agent (OS + SHA-256 gate)
+
+If you would rather not download manually, paste the prompt below into the AI agent you are using. It will **first verify the operating system, your installed version, and the latest stable GitHub release with its SHA-256**, ask you to back up your data, and only then download and install (it must stop immediately if the version or checksum cannot be confirmed or does not match):
+
+```text
+Install the latest stable Windows release of https://github.com/JunyangLian/SourceLoom for me: first check the current OS and confirm it is Windows 10 / 11 x64; if not, stop immediately and explain why, without downloading or running the installer. Look up the latest stable (non-prerelease) release on GitHub Releases and find SourceLoom_<version>_x64-setup.exe together with SHA256SUMS.txt; if the version, installer filename or SHA-256 cannot be confirmed or does not match exactly, stop immediately and explain why, without downloading or running the installer. Once everything matches, check whether SourceLoom is already installed and where its data directory is (default C:\Program Files\SourceLoom\data\, or a custom path via SHIYUAN_HOME, Settings, or %LOCALAPPDATA%\ShiyuanData), remind me to back up my data, and wait for my confirmation before upgrading. Then download the installer to a temporary directory and verify SHA-256 again; close any running SourceLoom and shiyuan-core processes, run the installer (ask me to confirm any UAC prompt), then launch SourceLoom and verify the version. Do not modify or delete my library data or original files; if the install fails or the version does not match, stop and explain how to recover.
+```
+
+> **Note**: to only check OS compatibility, your current version and checksum status, remove the download-and-install part at the end.
+
+**Manual install**: Download `SourceLoom_<version>_x64-setup.exe` from the [SourceLoom Website](https://yangzz.online/SourceLoom/) or [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) and run it (Windows 10 / 11 x64, with the local core and offline OCR bundled); future upgrades can be checked and applied losslessly from Settings → Software Updates.
+
 ## Desktop sprite
 
 <table>
@@ -586,26 +594,6 @@ A few decisions shape the whole system:
 - **Recall is kept apart from knowledge.** Search passages exist to surface candidates. Evidence is selected within a budget and keeps its provenance, while the deterministic knowledge engine produces verified knowledge atoms. The two are linked to the same passages through `chunk_id`, and model output never becomes fact directly.
 - **Content is processed once.** The project layer stores relations only and copies nothing; document families group versions. A paper that belongs to ten projects still has one set of chunks and one index entry.
 - **Models are an optional layer.** With no model configured, parsing, search, evidence and the knowledge engine all work on their own.
-
-## Quick start
-
-### Recommended: one-click safe install with an AI agent (OS + SHA-256 gate)
-
-If you would rather not download manually, paste the prompt below into the AI agent you are using. It will **first verify the operating system, your installed version, and the latest stable GitHub release with its SHA-256**, ask you to back up your data, and only then download and install (it must stop immediately if the version or checksum cannot be confirmed or does not match):
-
-```text
-Install the latest stable Windows release of https://github.com/JunyangLian/SourceLoom for me: first check the current OS and confirm it is Windows 10 / 11 x64; if not, stop immediately and explain why, without downloading or running the installer. Look up the latest stable (non-prerelease) release on GitHub Releases and find SourceLoom_<version>_x64-setup.exe together with SHA256SUMS.txt; if the version, installer filename or SHA-256 cannot be confirmed or does not match exactly, stop immediately and explain why, without downloading or running the installer. Once everything matches, check whether SourceLoom is already installed and where its data directory is (default C:\Program Files\SourceLoom\data\, or a custom path via SHIYUAN_HOME, Settings, or %LOCALAPPDATA%\ShiyuanData), remind me to back up my data, and wait for my confirmation before upgrading. Then download the installer to a temporary directory and verify SHA-256 again; close any running SourceLoom and shiyuan-core processes, run the installer (ask me to confirm any UAC prompt), then launch SourceLoom and verify the version. Do not modify or delete my library data or original files; if the install fails or the version does not match, stop and explain how to recover.
-```
-
-> **Note**: to only check OS compatibility, your current version and checksum status, remove the download-and-install part at the end.
-
-1. **Install.** Download `SourceLoom_<version>_x64-setup.exe` from the [SourceLoom Website](https://yangzz.online/SourceLoom/) or [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) and run it. Future upgrades can be checked and applied losslessly from Settings → Software Updates.
-2. **Collect.** Drop files onto the desktop sprite, or open a library and choose Add files to file them directly.
-3. **File.** In the Inbox, select the files you want, choose a library and click Add to library.
-4. **Search & Agentic Answer.** Search in natural language to inspect cited passages, or click Agentic Answer for multi-step synthesis (a guided setup dialog opens automatically if no model is configured yet).
-5. **Connect an agent.** Use the MCP setup below to generate a configuration for your client.
-
-The installer targets Windows 10 and 11 (x64) and bundles the local core and offline OCR, so neither Python nor a database needs to be installed separately. It installs to `C:\Program Files\SourceLoom\` by default, and keeps its data in a single `data` folder inside the installation directory; changing the path in Settings automatically migrates existing files and database records. Upgrading keeps all data, and uninstalling does not delete the data directory.
 
 ## MCP access
 
