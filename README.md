@@ -189,6 +189,16 @@ docs/                 产品设计、架构演进路线、基座评测、解析�
 
 ## 快速开始
 
+### 推荐：智能体一键安全安装（带系统与 SHA-256 校验）
+
+如果不想手动下载安装，可以直接把下方指令发给当前正在使用的 AI 智能体；它会**先严格核对操作系统、本地已安装版本与 GitHub Releases 上的最新正式版和 SHA-256**，确认匹配并提醒备份后再下载安装（版本或校验不匹配会立即停止，绝不盲目运行安装包）：
+
+```text
+帮我安装 https://github.com/JunyangLian/SourceLoom 的 Windows 最新正式版：请先检查当前操作系统，确认是 Windows 10 / 11 x64；如果不是，请立即停止并告知原因，不要下载或运行安装包。在 GitHub Releases 查找最新正式版（跳过预发布）里的 SourceLoom_<版本>_x64-setup.exe 和 SHA256SUMS.txt；若版本号、安装包文件名或 SHA-256 任一无法确认或不完全匹配，请立即停止并告知原因，不要下载或运行安装包。确认完全匹配后，先检查本机是否已安装 SourceLoom，以及数据目录在哪里（默认是 C:\Program Files\SourceLoom\data\，也可能由 SHIYUAN_HOME、设置页或 %LOCALAPPDATA%\ShiyuanData 指定），提醒我备份数据并等我确认是否覆盖升级。随后下载安装包到临时目录并再次核对 SHA-256；先关闭正在运行的拾源和 shiyuan-core 进程，再运行安装程序（遇到 UAC 请让我确认），安装完成后启动拾源并核对版本号。不要修改或删除我的知识库数据与原始文件；若安装失败或版本不一致，请立即停止并说明恢复方式。
+```
+
+> **说明**：只想先检查系统适配、当前版本与校验状态，可删掉后半段的下载安装步骤。
+
 1. **安装**：从 [拾源官网](https://yangzz.online/SourceLoom/) 或 [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) 下载 `SourceLoom_<版本>_x64-setup.exe` 并安装。后续可在「设置 → 软件更新」一键检查并无损升级。
 2. **收集**：把文件拖到桌面小精灵，在收件箱预览。也可在目标知识库点「添加文件」直接入库。
 3. **入库**：在「收件箱」切换列表或缩略图，勾选文件、选择目标库并点击「加入知识库」。丢弃会删除本地收件箱副本，剪贴板资料可能只有这一份。
@@ -578,6 +588,16 @@ A few decisions shape the whole system:
 - **Models are an optional layer.** With no model configured, parsing, search, evidence and the knowledge engine all work on their own.
 
 ## Quick start
+
+### Recommended: one-click safe install with an AI agent (OS + SHA-256 gate)
+
+If you would rather not download manually, paste the prompt below into the AI agent you are using. It will **first verify the operating system, your installed version, and the latest stable GitHub release with its SHA-256**, ask you to back up your data, and only then download and install (it must stop immediately if the version or checksum cannot be confirmed or does not match):
+
+```text
+Install the latest stable Windows release of https://github.com/JunyangLian/SourceLoom for me: first check the current OS and confirm it is Windows 10 / 11 x64; if not, stop immediately and explain why, without downloading or running the installer. Look up the latest stable (non-prerelease) release on GitHub Releases and find SourceLoom_<version>_x64-setup.exe together with SHA256SUMS.txt; if the version, installer filename or SHA-256 cannot be confirmed or does not match exactly, stop immediately and explain why, without downloading or running the installer. Once everything matches, check whether SourceLoom is already installed and where its data directory is (default C:\Program Files\SourceLoom\data\, or a custom path via SHIYUAN_HOME, Settings, or %LOCALAPPDATA%\ShiyuanData), remind me to back up my data, and wait for my confirmation before upgrading. Then download the installer to a temporary directory and verify SHA-256 again; close any running SourceLoom and shiyuan-core processes, run the installer (ask me to confirm any UAC prompt), then launch SourceLoom and verify the version. Do not modify or delete my library data or original files; if the install fails or the version does not match, stop and explain how to recover.
+```
+
+> **Note**: to only check OS compatibility, your current version and checksum status, remove the download-and-install part at the end.
 
 1. **Install.** Download `SourceLoom_<version>_x64-setup.exe` from the [SourceLoom Website](https://yangzz.online/SourceLoom/) or [GitHub Releases](https://github.com/JunyangLian/SourceLoom/releases/latest) and run it. Future upgrades can be checked and applied losslessly from Settings → Software Updates.
 2. **Collect.** Drop files onto the desktop sprite, or open a library and choose Add files to file them directly.
